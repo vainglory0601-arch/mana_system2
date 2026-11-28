@@ -95,6 +95,9 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   (`ChatProfile.handle_key`, unique in the database), so @maria.santos blocks @mariasantos / @maria_santos; names
   containing support / loanportal / official / admin / staff / moderator are reserved. The setup page checks live
   (`/chat/api/handle/`) and offers free names with numbers (`services.suggest_free`: @maria1, @maria.santos7 …).
+- Page change inside the chat (owner: "it's still sliding"): from one `/chat/` page to another there is **no slide**;
+  base.html adds the view-transition type `rise` (old page fades out .18 s, new page fades in and rises 14 px, .4 s).
+  Entering or leaving the chat area still slides forward / back like the rest of the app.
 - Motion in chat (owner's pick "like News + keep slide"): the page slide from base.html stays; inside chat pages
   cards / rows marked `data-rise` fade in and rise one by one as they scroll into view (`CH.reveal`, same 0.4 s
   `translateY(12px)` + easing as the Explore page), new messages rise in, and loading spots show the Explore pulse

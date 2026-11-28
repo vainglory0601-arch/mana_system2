@@ -74,9 +74,23 @@
       var nav = performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
       return (nav && nav.type === "back_forward") ? "back" : "forward";
     }
+    /* Inside the chat (from one /chat/ page to another) pages do not slide: the new page fades in
+       and rises a little, like the News cards ("rise"). Entering or leaving the chat still slides. */
+    function inChat(){
+      if (location.pathname.indexOf("/chat/") !== 0) return false;
+      var from = "";
+      try {
+        var act = window.navigation && navigation.activation;
+        if (act && act.from && act.from.url) from = new URL(act.from.url).pathname;
+        else if (document.referrer && new URL(document.referrer).origin === location.origin) from = new URL(document.referrer).pathname;
+      } catch (e) {}
+      return from.indexOf("/chat/") === 0 && from !== location.pathname;
+    }
     if (window.CSSViewTransitionRule) {
       window.addEventListener("pagereveal", function (e) {
-        if (e.viewTransition && e.viewTransition.types) e.viewTransition.types.add(direction());
+        if (!e.viewTransition || !e.viewTransition.types) return;
+        var dir = direction();
+        e.viewTransition.types.add(inChat() ? "rise" : dir);
       });
     } else {
       root.classList.add("no-vt");
@@ -524,6 +538,11 @@ html:active-view-transition-type(back)::view-transition-new(root){ animation-nam
 @keyframes vt-old-left{ to{ transform: translateX(-28%); opacity: .55; } }
 @keyframes vt-old-right{ to{ transform: translateX(100%); } }
 @keyframes vt-new-left{ from{ transform: translateX(-28%); opacity: .55; } }
+/* chat to chat: no slide, the new page fades in and rises (News style) */
+html:active-view-transition-type(rise)::view-transition-old(root){ animation: vt-fade-out .18s ease-out both; }
+html:active-view-transition-type(rise)::view-transition-new(root){ animation: vt-rise-in .4s cubic-bezier(.22,1,.36,1) both; }
+@keyframes vt-fade-out{ to{ opacity: 0; } }
+@keyframes vt-rise-in{ from{ opacity: 0; transform: translateY(14px); } }
 .no-vt .page-enter{ animation: page-in .3s ease-out; }
 @keyframes page-in{ from{ opacity: 0; } }
 @media (prefers-reduced-motion: reduce){
