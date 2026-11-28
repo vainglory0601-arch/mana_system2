@@ -84,7 +84,9 @@
         if (act && act.from && act.from.url) from = new URL(act.from.url).pathname;
         else if (document.referrer && new URL(document.referrer).origin === location.origin) from = new URL(document.referrer).pathname;
       } catch (e) {}
-      return from.indexOf("/chat/") === 0 && from !== location.pathname;
+      /* any page change that starts inside the chat (also tabs such as Followers / Following on the same
+         page, and forms that come back to the same page) */
+      return from.indexOf("/chat/") === 0;
     }
     if (window.CSSViewTransitionRule) {
       window.addEventListener("pagereveal", function (e) {

@@ -209,8 +209,11 @@ def room(request, conv_id):
         "messages": [S.serialize(m, request.user) for m in msgs],
         "more": len(msgs) == PAGE, "read_upto": S.others_read_upto(conv, request.user),
     }
+    mem = Membership.objects.get(conversation=conv, user=request.user)
+    data.update(pinned=S.pinned_of(conv, request.user), can_pin=conv.kind == Conversation.GROUP and S.can(conv, mem, "pin"),
+                slow=conv.slow_mode if conv.kind == Conversation.GROUP and not mem.is_admin else 0)
     return render(request, "chat/room.html", {
-        "conv": conv, "head": head, "data": data,
+        "conv": conv, "head": head, "data": data, "can_send": S.can(conv, mem, "send"), "can_media": S.can(conv, mem, "media"),
         "can_call": conv.kind == Conversation.SUPPORT or (conv.kind == Conversation.DIRECT and head.get("other") is not None),
         "stickers": S.STICKERS, "max_voice": S.MAX_VOICE_SECONDS,
     })
@@ -234,7 +237,7 @@ def api_messages(request, conv_id):
     head = S.header_of(conv, request.user)
     return JsonResponse({"ok": True, "messages": [S.serialize(m, request.user) for m in msgs], "more": more,
                          "read_upto": S.others_read_upto(conv, request.user), "sub": head["sub"],
-                         "online": head.get("online", False)})
+                         "online": head.get("online", False), "pinned": S.pinned_of(conv, request.user)})
 
 
 @require_POST
@@ -246,6 +249,14 @@ def api_send(request, conv_id):
     body = (request.POST.get("body") or "").replace("\r\n", "\n").strip()
     img = request.FILES.get("image")
     kind = request.POST.get("kind", "")
+    mem = Membership.objects.get(conversation=conv, user=request.user)
+    if not S.can(conv, mem, "send"):
+        return JsonResponse({"ok": False, "error": "Only admins can send messages in this group."}, status=403)
+    if (img or kind in (Message.AUDIO, Message.FILE, Message.STICKER)) and not S.can(conv, mem, "media"):
+        return JsonResponse({"ok": False, "error": "Only admins can send photos, files, voice messages or stickers here."}, status=403)
+    wait = S.slow_wait(conv, mem)
+    if wait:
+        return JsonResponse({"ok": False, "error": f"Slow mode is on. You can send again in {wait} s.", "wait": wait}, status=429)
     if kind in (Message.AUDIO, Message.FILE, Message.STICKER, Message.LOCATION):
         try:
             m = _send_rich(conv, request.user, kind, request)
@@ -397,6 +408,7 @@ def group_new(request):
     title = ""
     if request.method == "POST":
         title = " ".join((request.POST.get("title") or "").split())[:40]
+        description = " ".join((request.POST.get("description") or "").split())[:255]
         members = _users_from_handles(me, request.POST.getlist("members"))
         if len(title) < 2:
             error = "Give your group a name (at least 2 characters)."
@@ -405,7 +417,13 @@ def group_new(request):
         elif throttled(me, "group", 10, 3600):
             error = "You created many groups just now. Please try again later."
         else:
-            conv = S.create_group(me, title, members)
+            photo = None
+            if request.FILES.get("photo"):
+                try:
+                    photo = _clean_image(request.FILES["photo"])
+                except Exception:
+                    photo = None
+            conv = S.create_group(me, title, members, description, photo)
             return redirect("chat_room", conv.pk)
     following = [S.person(f.following, me) for f in Follow.objects.filter(follower=me)
                  .select_related("following__chat_profile").order_by("-id")[:200]]
@@ -422,6 +440,24 @@ def api_people(request):
                                                 for u in users if S.profile_of(u)]})
 
 
+def _member_cards(conv, viewer):
+    out = []
+    order = {Membership.OWNER: 0, Membership.ADMIN: 1, Membership.MEMBER: 2}
+    mems = sorted(conv.memberships.select_related("user__chat_profile"), key=lambda m: (order.get(m.role, 3), m.joined_at))
+    for m in mems:
+        p = S.person(m.user, viewer)
+        if p:
+            p.update(role=m.role, me=m.user_id == viewer.pk, admin=m.is_admin)
+            out.append(p)
+    return out
+
+
+def _following_for_picker(user):
+    following = [S.person(f.following, user) for f in Follow.objects.filter(follower=user)
+                 .select_related("following__chat_profile").order_by("-id")[:200]]
+    return [{k: v for k, v in p.items() if k != "last_seen"} for p in following if p]
+
+
 @client_page
 def group_info(request, conv_id):
     conv = my_conversation(request, conv_id)
@@ -432,65 +468,175 @@ def group_info(request, conv_id):
     if conv.kind != Conversation.GROUP:
         return redirect("chat_room", conv.pk)
     mine = Membership.objects.get(conversation=conv, user=request.user)
-    members = []
-    for m in conv.memberships.select_related("user__chat_profile").order_by("joined_at"):
-        p = S.person(m.user, request.user)
-        if p:
-            p["owner"] = m.role == Membership.OWNER
-            p["me"] = m.user_id == request.user.pk
-            members.append(p)
-    following = []
-    if mine.role == Membership.OWNER:
-        following = [S.person(f.following, request.user) for f in Follow.objects.filter(follower=request.user)
-                     .select_related("following__chat_profile").order_by("-id")[:200]]
-        following = [{k: v for k, v in p.items() if k != "last_seen"} for p in following if p]
+    members = _member_cards(conv, request.user)
+    can_add = S.can(conv, mine, "add")
     return render(request, "chat/group_info.html", {
-        "conv": conv, "members": members, "is_owner": mine.role == Membership.OWNER,
-        "head": S.header_of(conv, request.user), "max": S.MAX_GROUP, "following": following,
-        "member_handles": ",".join(p["handle"] for p in members),
-        "room_left": max(S.MAX_GROUP - len(members), 0),
+        "conv": conv, "mine": mine, "members": members, "head": S.header_of(conv, request.user), "max": S.MAX_GROUP,
+        "can_add": can_add, "can_info": S.can(conv, mine, "info"), "is_admin": mine.is_admin,
+        "is_owner": mine.role == Membership.OWNER, "pinned": S.pinned_of(conv, request.user),
+        "invite_url": request.build_absolute_uri(reverse("chat_join", args=[conv.invite_token])) if conv.invite_token and mine.is_admin else "",
+        "requests": conv.join_requests.count() if mine.is_admin else 0,
+        "following": _following_for_picker(request.user) if can_add else [],
+        "member_handles": ",".join(p["handle"] for p in members), "room_left": max(S.MAX_GROUP - len(members), 0),
     })
 
 
 @require_POST
 @client_page
 def group_action(request, conv_id):
+    """Member actions from the group info page: leave, mute, add, remove, make / remove admin."""
     conv = my_conversation(request, conv_id)
     if conv.kind != Conversation.GROUP:
         return redirect("chat_room", conv.pk)
     me = request.user
     mine = Membership.objects.get(conversation=conv, user=me)
-    name = S.profile_of(me).display_name
     action = request.POST.get("action")
+    back = redirect("chat_group_info", conv.pk)
     if action == "leave":
-        mine.delete()
-        S.post(conv, None, Message.SYSTEM, f"{name} left the group")
-        if mine.role == Membership.OWNER:
-            nxt = conv.memberships.order_by("joined_at").first()
-            if nxt:
-                nxt.role = Membership.OWNER
-                nxt.save(update_fields=["role"])
+        S.leave_group(conv, mine)
         return redirect("chat_inbox")
-    if mine.role != Membership.OWNER:
-        return HttpResponseForbidden("Only the group owner can do that.")
-    if action == "rename":
-        title = " ".join((request.POST.get("title") or "").split())[:40]
-        if len(title) >= 2 and title != conv.title:
-            conv.title = title
-            conv.save(update_fields=["title"])
-            S.post(conv, None, Message.SYSTEM, f"{name} renamed the group to “{title}”")
-    elif action == "add":
+    if action == "mute":
+        mine.muted = not mine.muted
+        mine.save(update_fields=["muted"])
+        return back
+    if action == "add":
+        if not S.can(conv, mine, "add"):
+            return HttpResponseForbidden("Only admins can add members to this group.")
         room_left = S.MAX_GROUP - conv.memberships.count()
         for u in _users_from_handles(me, request.POST.getlist("members"))[:max(room_left, 0)]:
-            _, made = Membership.objects.get_or_create(conversation=conv, user=u)
-            if made:
-                S.post(conv, None, Message.SYSTEM, f"{name} added {u.chat_profile.display_name}")
-    elif action == "remove":
-        m = conv.memberships.filter(user_id=request.POST.get("user")).exclude(user=me).select_related("user__chat_profile").first()
-        if m:
-            m.delete()
-            S.post(conv, None, Message.SYSTEM, f"{name} removed {m.user.chat_profile.display_name}")
-    return redirect("chat_group_info", conv.pk)
+            S.add_member(conv, u, by=me)
+        return back
+    target = conv.memberships.filter(user_id=request.POST.get("user")).exclude(user=me).select_related("user__chat_profile").first()
+    if target is None:
+        return back
+    if action == "remove":
+        # admins remove members; only the owner removes admins; nobody removes the owner
+        if not mine.is_admin or target.role == Membership.OWNER or (target.role == Membership.ADMIN and mine.role != Membership.OWNER):
+            return HttpResponseForbidden("You can't remove this member.")
+        target.delete()
+        S.post(conv, None, Message.SYSTEM, f"{S.name_of(me)} removed {S.name_of(target.user)}")
+    elif action in ("promote", "demote"):
+        if mine.role != Membership.OWNER:
+            return HttpResponseForbidden("Only the group owner can change admins.")
+        target.role = Membership.ADMIN if action == "promote" else Membership.MEMBER
+        target.save(update_fields=["role"])
+        S.post(conv, None, Message.SYSTEM, f"{S.name_of(target.user)} is {'now an admin' if action == 'promote' else 'no longer an admin'}")
+    return back
+
+
+@client_page
+def group_settings(request, conv_id):
+    """Edit group (Telegram "Edit"): info for admins (or members when allowed); permissions, slow mode,
+    invite link, join requests and delete for admins / the owner."""
+    conv = my_conversation(request, conv_id)
+    if conv.kind != Conversation.GROUP:
+        return redirect("chat_room", conv.pk)
+    mine = Membership.objects.get(conversation=conv, user=request.user)
+    if not S.can(conv, mine, "info"):
+        return redirect("chat_group_info", conv.pk)
+    error = ""
+    if request.method == "POST":
+        action = request.POST.get("action")
+        name = S.name_of(request.user)
+        if action == "info":
+            title = " ".join((request.POST.get("title") or "").split())[:40]
+            desc = " ".join((request.POST.get("description") or "").split())[:255]
+            if len(title) < 2:
+                error = "The group name needs at least 2 characters."
+            else:
+                changed = []
+                if title != conv.title:
+                    conv.title = title
+                    changed.append("title")
+                    S.post(conv, None, Message.SYSTEM, f"{name} renamed the group to “{title}”")
+                if desc != conv.description:
+                    conv.description = desc
+                    changed.append("description")
+                if request.FILES.get("photo"):
+                    try:
+                        conv.photo = _clean_image(request.FILES["photo"])
+                        changed.append("photo")
+                        S.post(conv, None, Message.SYSTEM, f"{name} changed the group photo")
+                    except Exception:
+                        error = "Could not use that photo. Please try another one."
+                elif request.POST.get("remove_photo") == "1" and conv.photo:
+                    conv.photo = None
+                    changed.append("photo")
+                    S.post(conv, None, Message.SYSTEM, f"{name} removed the group photo")
+                if changed:
+                    conv.save(update_fields=changed)
+        elif not mine.is_admin:
+            return HttpResponseForbidden("Only admins can change these settings.")
+        elif action == "perms":
+            for key, field in S.PERMS.items():
+                setattr(conv, field, request.POST.get(key) == "1")
+            slow = int(request.POST.get("slow_mode") or 0)
+            conv.slow_mode = slow if slow in S.SLOW_MODES else 0
+            conv.save(update_fields=list(S.PERMS.values()) + ["slow_mode"])
+        elif action == "invite_new":
+            S.new_invite(conv)
+        elif action == "invite_off":
+            conv.invite_token = None
+            conv.save(update_fields=["invite_token"])
+        elif action == "approval":
+            conv.invite_approval = request.POST.get("on") == "1"
+            conv.save(update_fields=["invite_approval"])
+        elif action in ("approve", "decline"):
+            jr = conv.join_requests.filter(pk=request.POST.get("req")).select_related("user").first()
+            if jr:
+                if action == "approve" and conv.memberships.count() < S.MAX_GROUP:
+                    S.add_member(conv, jr.user, by=request.user)
+                jr.delete()
+        elif action == "delete":
+            if mine.role != Membership.OWNER:
+                return HttpResponseForbidden("Only the group owner can delete the group.")
+            conv.delete()
+            return redirect("chat_inbox")
+        if not error:
+            return redirect(f"{reverse('chat_group_settings', args=[conv.pk])}#{request.POST.get('anchor', '')}")
+    reqs = [{"id": jr.pk, **(S.person(jr.user, request.user) or {}), "at": jr.created_at}
+            for jr in conv.join_requests.select_related("user__chat_profile").order_by("created_at")] if mine.is_admin else []
+    return render(request, "chat/group_settings.html", {
+        "conv": conv, "mine": mine, "head": S.header_of(conv, request.user), "error": error, "is_admin": mine.is_admin,
+        "is_owner": mine.role == Membership.OWNER, "requests": reqs, "slow_modes": [(s, S.slow_label(s)) for s in S.SLOW_MODES],
+        "perm_rows": [("send", "Send messages", conv.perm_send), ("media", "Send photos, files, voice and stickers", conv.perm_media),
+                      ("add", "Add members", conv.perm_add), ("pin", "Pin messages", conv.perm_pin),
+                      ("info", "Change group name, photo and description", conv.perm_info)],
+        "invite_url": request.build_absolute_uri(reverse("chat_join", args=[conv.invite_token])) if conv.invite_token else "",
+    })
+
+
+@client_page
+def join(request, token):
+    """Invite link: preview the group, then join (or ask to join when approval is on)."""
+    conv = Conversation.objects.filter(invite_token=token, kind=Conversation.GROUP).first()
+    if conv is None:
+        return render(request, "chat/join.html", {"gone": True}, status=404)
+    member = Membership.objects.filter(conversation=conv, user=request.user).exists()
+    if member:
+        return redirect("chat_room", conv.pk)
+    state = "requested" if conv.join_requests.filter(user=request.user).exists() else ""
+    if request.method == "POST":
+        if throttled(request.user, "join", 20, 3600):
+            return HttpResponseForbidden("Too many tries. Please try again later.")
+        state = S.join_by_link(conv, request.user)
+        if state == "joined":
+            return redirect("chat_room", conv.pk)
+    return render(request, "chat/join.html", {"conv": conv, "head": S.header_of(conv, request.user), "state": state,
+                                              "max": S.MAX_GROUP})
+
+
+@require_POST
+@api
+def api_pin(request, conv_id):
+    conv = my_conversation(request, conv_id)
+    mine = Membership.objects.get(conversation=conv, user=request.user)
+    if conv.kind != Conversation.GROUP or not S.can(conv, mine, "pin"):
+        return JsonResponse({"ok": False, "error": "Only admins can pin messages here."}, status=403)
+    mid = request.POST.get("message")
+    msg = conv.messages.filter(pk=mid).exclude(kind=Message.SYSTEM).first() if mid else None
+    S.pin(conv, msg, request.user)
+    return JsonResponse({"ok": True, "pinned": S.pinned_of(conv, request.user)})
 
 
 # ── voice calls (one to one) ───────────────────────────────────────────────

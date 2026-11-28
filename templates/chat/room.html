@@ -132,6 +132,24 @@ html #chRoot .rm-in:focus{border-color:var(--ch-primary)!important;background:#f
 .rm-stks button b{display:block;font-size:10.5px;font-weight:700;color:var(--ch-ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .rm-sheet h3{display:flex;align-items:center;justify-content:space-between;margin:0 4px 12px;font-size:16px;font-weight:800;color:var(--ch-ink);}
 .rm-sheet h3 button{border:0;background:none;font-size:13px;font-weight:700;color:var(--ch-gold-dk);}
+/* pinned bar, read-only composer, message actions */
+.rm-pin{flex-shrink:0;display:flex;align-items:center;gap:6px;margin:-6px 12px 0;padding:8px 8px 8px 12px;border-radius:0 0 18px 18px;background:#fff;
+  border:1px solid var(--ch-line2);border-top:0;box-shadow:0 8px 16px -12px rgba(17,24,39,.25);}
+.rm-pin[hidden]{display:none;}
+.rm-pin-go{flex:1;min-width:0;display:flex;align-items:center;gap:10px;border:0;background:none;padding:0;text-align:left;}
+.rm-pin-i{width:30px;height:30px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:13px;color:#0A2470;background:linear-gradient(to top right,#E9B52A,#FCE27A);}
+.rm-pin-m{min-width:0;}
+.rm-pin-m b{display:block;font-size:11.5px;font-weight:800;color:var(--ch-gold-dk);}
+.rm-pin-m span{display:block;font-size:13px;color:var(--ch-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.rm-pin-x{width:32px;height:32px;border-radius:50%;border:0;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--ch-mut2);background:var(--ch-bg);}
+.rm-msg.is-flash .rm-b,.rm-msg.is-flash .rm-stk,.rm-msg.is-flash .rm-file,.rm-msg.is-flash .rm-voice{animation:rmFlash 1.2s ease;}
+@keyframes rmFlash{0%,100%{opacity:1}30%{opacity:.45}60%{opacity:1}80%{opacity:.7}}
+.rm-ro{flex-shrink:0;display:flex;align-items:center;justify-content:center;gap:8px;padding:16px 12px calc(16px + env(safe-area-inset-bottom,0px));font-size:13.5px;font-weight:600;color:var(--ch-mut2);background:#fff;border-top:1px solid var(--ch-line);}
+.rm-ro svg{font-size:13px;}
+.rm-actlist{display:grid;gap:4px;}
+.rm-actlist button{display:flex;align-items:center;gap:12px;width:100%;padding:14px 12px;border:0;border-radius:14px;background:none;font-size:15px;font-weight:700;color:var(--ch-ink);text-align:left;}
+.rm-actlist button:hover{background:var(--ch-bg);}
+.rm-actlist svg{font-size:16px;color:var(--ch-primary);}
 /* photo viewer */
 .rm-view{position:fixed;inset:0;z-index:9995;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(4,14,43,.92);
   opacity:0;visibility:hidden;transition:opacity .2s,visibility 0s linear .2s;}
@@ -146,7 +164,7 @@ html #chRoot .rm-in:focus{border-color:var(--ch-primary)!important;background:#f
   <div class="ch-bar">
     <a class="ch-ib" href="{% url 'chat_inbox' %}" aria-label="Back to messages">{% icon "back" %}</a>
     <a class="rm-who" href="{% if conv.kind == 'SUPPORT' %}#{% else %}{% url 'chat_group_info' conv.pk %}{% endif %}">
-      <span class="ch-av {% if head.official %}is-official{% elif head.photo %}is-photo{% else %}t{{ head.tone }}{% endif %}{% if head.group %} is-group{% endif %}" {% if head.photo %}style="background-image:url('{{ head.photo }}')"{% endif %} aria-hidden="true">{% if head.official %}{% icon "headset" %}{% elif head.group %}{% icon "users" %}{% else %}{{ head.initials }}{% endif %}</span>
+      <span class="ch-av {% if head.official %}is-official{% elif head.photo %}is-photo{% else %}t{{ head.tone }}{% endif %}{% if head.group %} is-group{% endif %}" {% if head.photo %}style="background-image:url('{{ head.photo }}')"{% endif %} aria-hidden="true">{% if head.official %}{% icon "headset" %}{% elif head.group and not head.photo %}{% icon "users" %}{% elif not head.group %}{{ head.initials }}{% endif %}</span>
       <div><b><span class="rm-nm">{{ head.name }}</span>{% if head.verified %}{% icon "circle-check" "ch-vf" %}{% endif %}{% if head.official %}<span class="ch-tag">{% icon "shield" %}Official</span>{% endif %}</b><small id="rmSub" class="{% if head.online %}is-on{% endif %}">{{ head.sub }}</small></div>
     </a>
     <div class="ch-bar-r">
@@ -156,6 +174,10 @@ html #chRoot .rm-in:focus{border-color:var(--ch-primary)!important;background:#f
   </div>
 </header>
 
+<div class="rm-pin" id="rmPin" hidden>
+  <button type="button" class="rm-pin-go" id="rmPinGo"><span class="rm-pin-i">{% icon "pin" %}</span><span class="rm-pin-m"><b>Pinned message</b><span id="rmPinT"></span></span></button>
+  {% if data.can_pin %}<button type="button" class="rm-pin-x" id="rmPinX" aria-label="Unpin">{% icon "x" %}</button>{% endif %}
+</div>
 <div class="rm-scroll" id="rmScroll" aria-live="polite">
   {% if conv.kind == 'SUPPORT' %}<p class="rm-official">{% icon "headset" %}<span><b>Welcome to Loan Portal Support 👋</b> Ask us anything about your loan, wallet or account. We respond as soon as possible.</span></p>{% endif %}
   <button type="button" class="rm-more" id="rmMore" hidden>Load earlier messages</button>
@@ -163,13 +185,16 @@ html #chRoot .rm-in:focus{border-color:var(--ch-primary)!important;background:#f
 </div>
 
 <div class="rm-preview" id="rmPrev"><img alt="" id="rmPrevImg"><span>Photo ready to send</span><button type="button" id="rmPrevX" aria-label="Remove photo">{% icon "x" %}</button></div>
-<form class="rm-bar" id="rmForm" autocomplete="off">
-  <button type="button" class="rm-att" id="rmPlus" aria-label="Photo, file, sticker and more" aria-haspopup="dialog">{% icon "plus" %}</button>
+{% if not can_send %}
+<div class="rm-ro">{% icon "lock" %}Only admins can send messages in this group.</div>
+{% endif %}
+<form class="rm-bar" id="rmForm" autocomplete="off" {% if not can_send %}hidden{% endif %}>
+  {% if can_media or conv.kind == 'SUPPORT' %}<button type="button" class="rm-att" id="rmPlus" aria-label="Photo, file, sticker and more" aria-haspopup="dialog">{% icon "plus" %}</button>{% endif %}
   <input type="file" accept="image/*" id="rmFile" hidden>
   <input type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.pptx,application/pdf" id="rmDoc" hidden>
-  <textarea class="rm-in" id="rmIn" rows="1" maxlength="2000" placeholder="Type a message" aria-label="Message"></textarea>
+  <textarea class="rm-in" id="rmIn" rows="1" maxlength="2000" placeholder="{% if data.slow %}Message · slow mode {{ data.slow }} s{% else %}Type a message{% endif %}" aria-label="Message"></textarea>
   <button class="rm-send" id="rmSend" type="submit" aria-label="Send" hidden>{% icon "send" %}</button>
-  <button class="rm-send" id="rmMic" type="button" aria-label="Record a voice message">{% icon "mic" %}</button>
+  {% if can_media %}<button class="rm-send" id="rmMic" type="button" aria-label="Record a voice message">{% icon "mic" %}</button>{% endif %}
 </form>
 <div class="rm-rec" id="rmRec" hidden>
   <button type="button" class="rm-rec-x" id="rmRecX" aria-label="Delete recording">{% icon "trash" %}</button>
@@ -183,9 +208,11 @@ html #chRoot .rm-in:focus{border-color:var(--ch-primary)!important;background:#f
     <div class="rm-handle"></div>
     <h3><span id="rmSheetT">Send</span><button type="button" id="rmStkBack" hidden>Back</button></h3>
     <div class="rm-opts">
+      {% if can_media %}
       <button type="button" class="rm-opt" data-act="photo"><span class="o-photo">{% icon "image" %}</span>Photo</button>
       <button type="button" class="rm-opt" data-act="file"><span class="o-file">{% icon "clip" %}</span>File</button>
       <button type="button" class="rm-opt" data-act="sticker"><span class="o-stk">{% icon "sticker" %}</span>Sticker</button>
+      {% endif %}
       {% if conv.kind == 'SUPPORT' %}
       <button type="button" class="rm-opt" data-act="location"><span class="o-loc">{% icon "pin" %}</span>Location</button>
       <button type="button" class="rm-opt" data-act="callback"><span class="o-cb">{% icon "phone-back" %}</span>Call me back</button>
@@ -195,6 +222,15 @@ html #chRoot .rm-in:focus{border-color:var(--ch-primary)!important;background:#f
   </div>
 </div>
 {{ stickers|json_script:"rmStkData" }}
+<div class="rm-sheet" id="rmAct" role="dialog" aria-modal="true" aria-label="Message">
+  <div class="rm-panel">
+    <div class="rm-handle"></div>
+    <div class="rm-actlist">
+      <button type="button" data-do="copy">{% icon "clip" %}Copy text</button>
+      {% if data.can_pin %}<button type="button" data-do="pin">{% icon "pin" %}Pin message</button>{% endif %}
+    </div>
+  </div>
+</div>
 
 <div class="rm-view" id="rmView" role="dialog" aria-modal="true" aria-label="Photo"><button type="button" class="ch-ib" id="rmViewX" aria-label="Close">{% icon "x" %}</button><img alt=""></div>
 {{ data|json_script:"rmData" }}
@@ -294,6 +330,36 @@ html #chRoot .rm-in:focus{border-color:var(--ch-primary)!important;background:#f
     }).catch(function(){ sk.remove(); more.disabled=false; CH.toast('No connection. Please try again.'); });
   });
 
+  /* pinned message bar (groups) */
+  var pinBar=document.getElementById('rmPin');
+  function showPin(p){ pinBar.hidden=!p; if(p){ pinBar.dataset.id=p.id; document.getElementById('rmPinT').textContent=(p.who?p.who+': ':'')+p.text; } }
+  showPin(D.pinned);
+  document.getElementById('rmPinGo').addEventListener('click',function(){
+    var el=list.querySelector('.rm-msg[data-id="'+pinBar.dataset.id+'"]');
+    if(!el){ CH.toast('Scroll up and tap “Load earlier messages” to find it.'); return; }
+    el.scrollIntoView({behavior:'smooth',block:'center'}); el.classList.remove('is-flash'); void el.offsetWidth; el.classList.add('is-flash');
+  });
+  function setPin(id){ var fd=new FormData(); if(id) fd.append('message',id);
+    CH.post('{% url "chat_api_pin" conv.pk %}',fd).then(function(j){ if(j.ok){ showPin(j.pinned); CH.toast(j.pinned?'Message pinned':'Unpinned'); poll(); } else CH.toast(j.error||'Please try again.'); }); }
+  var unpin=document.getElementById('rmPinX'); if(unpin) unpin.addEventListener('click',function(){ setPin(null); });
+
+  /* tap a message: copy text / pin it */
+  var act=document.getElementById('rmAct'), actMsg=null, actAt=0;
+  list.addEventListener('click',function(e){
+    if(e.target.closest('a,button,audio')) return;
+    var row=e.target.closest('.rm-msg'); if(!row||!e.target.closest('.rm-b,.rm-stk')) return;
+    actMsg=msgs.find(function(x){ return String(x.id)===row.dataset.id; }); if(!actMsg||actMsg.pending) return;
+    var cp=act.querySelector('[data-do=copy]'); cp.hidden=!actMsg.body||actMsg.kind!=='TEXT';
+    if(cp.hidden&&!act.querySelector('[data-do=pin]')) return;
+    act.classList.add('is-open'); actAt=Date.now();
+  });
+  act.addEventListener('click',function(e){
+    if(Date.now()-actAt<400){ e.preventDefault(); return; }
+    var b=e.target.closest('[data-do]'); act.classList.remove('is-open'); if(!b||!actMsg) return;
+    if(b.dataset.do==='copy') (navigator.clipboard?navigator.clipboard.writeText(actMsg.body):Promise.reject()).then(function(){ CH.toast('Copied'); },function(){});
+    if(b.dataset.do==='pin') setPin(actMsg.id);
+  },true);
+
   /* polling */
   var sub=document.getElementById('rmSub');
   function poll(){
@@ -302,6 +368,7 @@ html #chRoot .rm-in:focus{border-color:var(--ch-primary)!important;background:#f
       var stick=nearBottom(), changed=add(j.messages)||j.read_upto!==readUpto;
       readUpto=j.read_upto; if(changed){ render(); if(stick) toBottom(); }
       if(sub&&j.sub){ sub.textContent=j.sub; sub.classList.toggle('is-on',!!j.online); }
+      if('pinned' in j&&String(j.pinned&&j.pinned.id)!==String(pinBar.hidden?null:pinBar.dataset.id)) showPin(j.pinned);
     });
   }
   CH.every(3000,poll);
@@ -309,7 +376,7 @@ html #chRoot .rm-in:focus{border-color:var(--ch-primary)!important;background:#f
   /* composer */
   function grow(){ input.style.height='44px'; var h=input.scrollHeight+3; input.style.height=Math.min(h,120)+'px'; input.style.overflowY=h>120?'auto':'hidden'; }
   var mic=document.getElementById('rmMic');
-  function ready(){ var has=!!(input.value.trim()||photo); send.disabled=sending||!has; send.hidden=!has; mic.hidden=has; }
+  function ready(){ var has=!!(input.value.trim()||photo); send.disabled=sending||!has; send.hidden=mic?!has:false; if(mic) mic.hidden=has; }
   input.addEventListener('input',function(){ grow(); ready(); });
   input.addEventListener('keydown',function(e){ if(e.key==='Enter'&&!e.shiftKey&&!('ontouchstart' in window)){ e.preventDefault(); form.requestSubmit(); } });
   fileIn.addEventListener('change',function(){
@@ -351,7 +418,7 @@ html #chRoot .rm-in:focus{border-color:var(--ch-primary)!important;background:#f
   function openSheet(stk){ sheet.classList.toggle('is-stk',!!stk); document.getElementById('rmSheetT').textContent=stk?'Stickers':'Send';
     document.getElementById('rmStkBack').hidden=!stk; if(!sheet.classList.contains('is-open')){ sheet.classList.add('is-open'); openedAt=Date.now(); } }
   function closeSheet(){ sheet.classList.remove('is-open'); }
-  document.getElementById('rmPlus').addEventListener('click',function(){ openSheet(false); });
+  var plus=document.getElementById('rmPlus'); if(plus) plus.addEventListener('click',function(){ openSheet(false); });
   document.getElementById('rmStkBack').addEventListener('click',function(){ openSheet(false); });
   sheet.addEventListener('click',function(e){
     if(Date.now()-openedAt<400){ e.preventDefault(); e.stopPropagation(); return; }
@@ -367,7 +434,7 @@ html #chRoot .rm-in:focus{border-color:var(--ch-primary)!important;background:#f
     else if(a==='location') shareLocation();
     else if(a==='callback') CH.post('{% url "chat_api_callback" %}',{}).then(function(j){ CH.toast(j.ok?(j.new?'Done! Our team will call you back soon.':'You already asked us to call you back.'):'Please try again.'); poll(); });
   },true);
-  document.addEventListener('keydown',function(e){ if(e.key==='Escape') closeSheet(); });
+  document.addEventListener('keydown',function(e){ if(e.key==='Escape'){ closeSheet(); document.getElementById('rmAct').classList.remove('is-open'); } });
   document.getElementById('rmDoc').addEventListener('change',function(){
     var f=this.files[0]; this.value=''; if(!f) return;
     if(!/\.(pdf|docx?|xlsx?|pptx)$/i.test(f.name)){ CH.toast('Only PDF, Word, Excel or PowerPoint files.'); return; }
@@ -408,7 +475,7 @@ html #chRoot .rm-in:focus{border-color:var(--ch-primary)!important;background:#f
     var b=wav(r.chunks,r.rate); b.name='voice.wav';
     sendRich('AUDIO',{file:new File([b],'voice.wav',{type:'audio/wav'})},{duration:Math.round(secs),file:''});
   }
-  mic.addEventListener('click',function(){
+  if(mic) mic.addEventListener('click',function(){
     if(rec) return;
     if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ CH.toast('Voice messages are not supported in this browser.'); return; }
     navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}}).then(function(stream){

@@ -8,12 +8,16 @@
 .gn-card{margin:-46px 16px 0;padding:18px 16px;}
 .gn-card + .gn-card{margin-top:14px;}
 .gn-foot{position:sticky;bottom:0;z-index:5;margin-top:16px;padding:12px 16px calc(14px + env(safe-area-inset-bottom,0px));background:linear-gradient(to top,var(--ch-bg) 70%,rgba(249,250,251,0));}
+.gn-ph{display:flex;align-items:flex-end;gap:12px;}
+.gn-av{width:64px;height:64px;border-radius:30%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:22px;cursor:pointer;
+  color:#0A2470;background:linear-gradient(to top right,#E9B52A,#FCE27A) center/cover no-repeat;margin-bottom:2px;}
+.gn-av.has-photo svg{display:none;}
 .gn-err{margin:14px 16px 0;padding:12px 14px;border-radius:14px;font-size:13px;font-weight:600;color:#991b1b;background:#fef2f2;}
 </style>
 {% endblock %}
 
 {% block chat_body %}
-<form method="post" id="gnForm" novalidate>
+<form method="post" id="gnForm" enctype="multipart/form-data" novalidate>
   {% csrf_token %}
   <header class="ch-top gn-top">
     <div class="ch-bar">
@@ -25,8 +29,14 @@
     <p class="ch-sub">Name it and pick who to add. You can add more people later.</p>
   </header>
   <div class="ch-card gn-card" data-rise>
-    <label class="ch-field"><span>Group name</span>
-      <input class="ch-in" name="title" id="gnTitle" value="{{ title }}" maxlength="40" placeholder="e.g. Family, Savings club" required></label>
+    <div class="gn-ph">
+      <label for="gnPhoto" class="gn-av" id="gnAv" aria-label="Add a group photo">{% icon "camera" %}</label>
+      <label class="ch-field" style="flex:1"><span>Group name</span>
+        <input class="ch-in" name="title" id="gnTitle" value="{{ title }}" maxlength="40" placeholder="e.g. Family, Savings club" required></label>
+      <input type="file" name="photo" id="gnPhoto" accept="image/*" hidden>
+    </div>
+    <label class="ch-field" style="margin-top:12px"><span>Description (optional)</span>
+      <textarea class="ch-in" name="description" maxlength="255" rows="2" placeholder="What is this group about?"></textarea></label>
   </div>
   {% if error %}<p class="gn-err" role="alert">{{ error }}</p>{% endif %}
   <div class="ch-card gn-card" data-rise>
@@ -44,7 +54,17 @@
   function ready(){ go.disabled=!(title.value.trim().length>=2&&n>0); document.getElementById('gnGoT').textContent=n?'Create group · '+(n+1)+' people':'Create group'; }
   document.getElementById('pk').addEventListener('pick',function(e){ n=e.detail.count; ready(); });
   title.addEventListener('input',ready); ready();
-  document.getElementById('gnForm').addEventListener('submit',function(){ go.disabled=true; });
+  var form=document.getElementById('gnForm'), file=document.getElementById('gnPhoto'), av=document.getElementById('gnAv'), picked=null;
+  file.addEventListener('change',function(){ var f=file.files[0]; if(!f) return;
+    CH.shrink(f).then(function(s){ picked=s; av.style.backgroundImage="url('"+URL.createObjectURL(s)+"')"; av.classList.add('has-photo'); }); });
+  form.addEventListener('submit',function(e){
+    go.disabled=true;
+    if(!picked) return;
+    e.preventDefault(); var fd=new FormData(form); fd.set('photo',picked,'group.jpg');
+    fetch(location.pathname,{method:'POST',body:fd,credentials:'same-origin'}).then(function(r){
+      if(r.redirected){ location.href=r.url; return; } return r.text().then(function(h){ document.open(); document.write(h); document.close(); });
+    }).catch(function(){ go.disabled=false; CH.toast('No connection. Please try again.'); });
+  });
 })();
 </script>
 {% endblock %}

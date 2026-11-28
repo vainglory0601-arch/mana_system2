@@ -514,3 +514,135 @@ class UsernameTests(TestCase):
         from django.db import IntegrityError, transaction
         with self.assertRaises(IntegrityError), transaction.atomic():
             ChatProfile.objects.create(user=self.new, display_name="X", handle="maria_santos")
+
+
+class GroupTests(TestCase):
+    """Telegram-style groups: roles, permissions, slow mode, invite link, join requests, pin, mute, delete."""
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.o = client_user("09170000001", "Olive Owner", "olive")
+        self.a = client_user("09170000002", "Adam Admin", "adam")
+        self.m = client_user("09170000003", "Mia Member", "mia")
+        self.x = client_user("09170000004", "Xavi Outsider", "xavi")
+        self.g = S.create_group(self.o, "Savings club", [self.a, self.m], "We save together")
+        self.go(self.o)
+        self.act("promote", user=self.a.pk)
+
+    def go(self, u):
+        self.client.force_login(u)
+
+    def act(self, action, **data):
+        return self.client.post(reverse("chat_group_action", args=[self.g.pk]), {"action": action, **data})
+
+    def settings(self, action, **data):
+        return self.client.post(reverse("chat_group_settings", args=[self.g.pk]), {"action": action, **data})
+
+    def send(self, **data):
+        return self.client.post(reverse("chat_api_send", args=[self.g.pk]), data)
+
+    def role(self, u):
+        return Membership.objects.get(conversation=self.g, user=u).role
+
+    def test_roles(self):
+        self.assertEqual(self.role(self.a), "ADMIN")
+        self.go(self.a)                                       # admin cannot make admins
+        self.assertEqual(self.act("promote", user=self.m.pk).status_code, 403)
+        self.go(self.m)                                       # member cannot remove
+        self.assertEqual(self.act("remove", user=self.a.pk).status_code, 403)
+        self.go(self.a)                                       # admin cannot remove the owner
+        self.assertEqual(self.act("remove", user=self.o.pk).status_code, 403)
+        self.act("remove", user=self.m.pk)                    # admin removes a member
+        self.assertFalse(Membership.objects.filter(conversation=self.g, user=self.m).exists())
+
+    def test_member_permissions_and_slow_mode(self):
+        self.go(self.o)
+        self.settings("perms", send="1", add="1", slow_mode="30")        # media off, slow mode 30 s
+        self.go(self.m)
+        self.assertTrue(self.send(body="hi").json()["ok"])
+        r = self.send(body="again")
+        self.assertEqual(r.status_code, 429)
+        self.assertIn("Slow mode", r.json()["error"])
+        self.assertEqual(self.send(kind="STICKER", body="ok").status_code, 403)
+        self.go(self.a)                                                   # admins are not limited
+        self.assertTrue(self.send(kind="STICKER", body="ok").json()["ok"])
+        self.assertTrue(self.send(kind="STICKER", body="ok").json()["ok"])
+        self.go(self.o)
+        self.settings("perms", slow_mode="0")                             # everything off for members
+        self.go(self.m)
+        self.assertEqual(self.send(body="x").status_code, 403)
+        self.assertContains(self.client.get(reverse("chat_room", args=[self.g.pk])), "Only admins can send messages")
+
+    def test_group_info_edit_rights(self):
+        self.go(self.m)
+        self.assertRedirects(self.client.get(reverse("chat_group_settings", args=[self.g.pk])),
+                             reverse("chat_group_info", args=[self.g.pk]), fetch_redirect_response=False)
+        self.go(self.a)
+        self.settings("info", title="Savings club PH", description="New")
+        self.g.refresh_from_db()
+        self.assertEqual((self.g.title, self.g.description), ("Savings club PH", "New"))
+        self.go(self.o)
+        self.settings("perms", send="1", media="1", info="1")
+        self.go(self.m)
+        self.assertEqual(self.client.get(reverse("chat_group_settings", args=[self.g.pk])).status_code, 200)
+        self.assertEqual(self.settings("perms", send="1").status_code, 403)   # info yes, permissions no
+
+    def test_invite_link_and_approval(self):
+        self.go(self.o)
+        self.settings("invite_new")
+        self.g.refresh_from_db()
+        link = reverse("chat_join", args=[self.g.invite_token])
+        self.go(self.x)
+        self.assertContains(self.client.get(link), "Savings club")
+        self.client.post(link)
+        self.assertTrue(Membership.objects.filter(conversation=self.g, user=self.x).exists())
+        self.go(self.o)
+        self.act("remove", user=self.x.pk)
+        self.settings("approval", on="1")
+        self.go(self.x)
+        self.client.post(link)
+        self.assertFalse(Membership.objects.filter(conversation=self.g, user=self.x).exists())
+        self.assertContains(self.client.get(link), "Request sent")
+        self.go(self.o)
+        req = self.g.join_requests.get()
+        self.settings("approve", req=req.pk)
+        self.assertTrue(Membership.objects.filter(conversation=self.g, user=self.x).exists())
+        self.settings("invite_new")                                          # old link stops working
+        self.go(self.m)
+        self.assertEqual(self.client.get(link).status_code, 404)
+
+    def test_pin_mute_leave_delete(self):
+        self.go(self.m)
+        msg = self.send(body="Meeting Saturday 3pm").json()["message"]
+        self.assertEqual(self.client.post(reverse("chat_api_pin", args=[self.g.pk]), {"message": msg["id"]}).status_code, 403)
+        self.go(self.a)
+        r = self.client.post(reverse("chat_api_pin", args=[self.g.pk]), {"message": msg["id"]}).json()
+        self.assertEqual(r["pinned"]["id"], msg["id"])
+        self.go(self.m)
+        self.assertEqual(self.client.get(reverse("chat_api_messages", args=[self.g.pk])).json()["pinned"]["id"], msg["id"])
+        # mute: unread in this group no longer counts
+        self.act("mute")
+        self.go(self.a)
+        self.send(body="hello all")
+        self.assertEqual(S.unread_total(self.m), 0)
+        self.assertGreater(S.unread_total(self.o), 0)
+        # owner leaves -> the admin becomes owner
+        self.go(self.o)
+        self.act("leave")
+        self.assertEqual(self.role(self.a), "OWNER")
+        # only the owner deletes the group
+        self.go(self.m)
+        self.assertEqual(self.client.post(reverse("chat_group_settings", args=[self.g.pk]), {"action": "delete"}).status_code, 302)
+        self.assertTrue(Conversation.objects.filter(pk=self.g.pk).exists())
+        self.go(self.a)
+        self.settings("delete")
+        self.assertFalse(Conversation.objects.filter(pk=self.g.pk).exists())
+
+    def test_group_photo(self):
+        self.go(self.o)
+        self.client.post(reverse("chat_group_settings", args=[self.g.pk]), {"action": "info", "title": "Savings club",
+                                                                             "photo": _jpeg("purple")})
+        self.g.refresh_from_db()
+        self.assertTrue(self.g.photo)
+        self.assertIn(self.g.photo.url, S.inbox(self.m)[0]["photo"] if S.inbox(self.m)[0]["kind"] == "GROUP" else
+                      [r["photo"] for r in S.inbox(self.m) if r["kind"] == "GROUP"][0])

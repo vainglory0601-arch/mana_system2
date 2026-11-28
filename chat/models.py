@@ -88,17 +88,36 @@ class Conversation(models.Model):
     last_message_at = models.DateTimeField(null=True, blank=True, db_index=True)
     staff_last_read_id = models.BigIntegerField(default=0)                  # support chats: staff side
 
+    # ── group settings (Telegram-style) ──
+    photo = models.ImageField(upload_to="chat_group_photos/", blank=True, null=True)
+    description = models.CharField(max_length=255, blank=True, default="")
+    # what ordinary members may do (owner and admins can always do everything)
+    perm_send = models.BooleanField(default=True)      # send messages
+    perm_media = models.BooleanField(default=True)     # photos, files, voice, stickers
+    perm_add = models.BooleanField(default=True)       # add members
+    perm_pin = models.BooleanField(default=False)      # pin messages
+    perm_info = models.BooleanField(default=False)     # change name, photo, description
+    slow_mode = models.PositiveIntegerField(default=0)  # seconds between messages for members, 0 = off
+    invite_token = models.CharField(max_length=32, unique=True, null=True, blank=True)
+    invite_approval = models.BooleanField(default=False)  # people joining by link wait for an admin
+    pinned = models.ForeignKey("Message", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
     def __str__(self):
         return f"{self.kind} #{self.pk} {self.title}".strip()
 
 
 class Membership(models.Model):
-    OWNER, MEMBER = "OWNER", "MEMBER"
+    OWNER, ADMIN, MEMBER = "OWNER", "ADMIN", "MEMBER"
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="memberships")
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="chat_memberships")
     role = models.CharField(max_length=10, default=MEMBER)
     last_read_id = models.BigIntegerField(default=0)
     joined_at = models.DateTimeField(auto_now_add=True)
+    muted = models.BooleanField(default=False)          # not counted in the unread badge, no highlight
+
+    @property
+    def is_admin(self):
+        return self.role in (self.OWNER, self.ADMIN)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["conversation", "user"], name="chat_member_once")]
@@ -156,3 +175,13 @@ class CallbackRequest(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     done_at = models.DateTimeField(null=True, blank=True)
     done_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+
+class JoinRequest(models.Model):
+    """Someone opened a group's invite link while "Approve new members" is on."""
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="join_requests")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["conversation", "user"], name="chat_join_request_once")]

@@ -87,6 +87,8 @@ html body,html[data-theme] body{padding-bottom:0!important;overflow-x:hidden!imp
 .ch-row-r time{font-size:11.5px;line-height:16px;color:var(--ch-mut);font-weight:600;}
 .ch-badge{min-width:20px;height:20px;padding:0 6px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;
   font-size:11px;font-weight:800;color:#0A2470;background:var(--ch-gold);}
+.ch-badge.is-muted{color:#fff;background:var(--ch-mut);}
+.ch .ch-mute svg{height:13px;color:var(--ch-mut);}
 .ch-row.is-unread .ch-row-p{color:var(--ch-ink);font-weight:600;}
 .ch .ch-vf{display:inline-block;height:15px;width:auto;flex-shrink:0;vertical-align:-2px;color:#C98D12;}
 .ch-top .ch-vf,.cl-mid .ch-vf{color:#FCE27A;}
@@ -213,7 +215,7 @@ window.CH = (function(){
     var n=0;
     entries.forEach(function(en){ if(!en.isIntersecting) return; var el=en.target; io.unobserve(el);
       el.style.animationDelay=Math.min(n++,8)*45+'ms'; el.classList.add('is-in'); });
-  },{rootMargin:'0px 0px -20px 0px'}):null;
+  },{threshold:0}):null;
   function reveal(nodes){ if(!io) return; Array.prototype.forEach.call(nodes,function(el){ el.classList.add('ch-rise'); io.observe(el); }); }
   function rise(el){ if(!el||reduce) return; el.classList.add('ch-rise','is-in'); }
   function skel(n){ var h=''; for(var i=0;i<n;i++) h+='<div class="ch-skel-row" aria-hidden="true"><span class="ch-skel"></span><div><span class="ch-skel"></span><span class="ch-skel"></span></div></div>'; return h; }

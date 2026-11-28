@@ -7,7 +7,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, OuterRef, Q, Subquery
 from django.utils import timezone
 
-from .models import Call, CallbackRequest, ChatProfile, Conversation, FaceScan, Follow, Membership, Message
+from .models import Call, CallbackRequest, ChatProfile, Conversation, FaceScan, Follow, JoinRequest, Membership, Message
 
 SUPPORT_NAME = "Support Team"
 MAX_BODY = 2000
@@ -209,8 +209,9 @@ def direct_conversation(a, b):
     return conv
 
 
-def create_group(owner, title, members):
-    conv = Conversation.objects.create(kind=Conversation.GROUP, title=title[:40], created_by=owner)
+def create_group(owner, title, members, description="", photo=None):
+    conv = Conversation.objects.create(kind=Conversation.GROUP, title=title[:40], created_by=owner,
+                                       description=(description or "")[:255], photo=photo)
     Membership.objects.create(conversation=conv, user=owner, role=Membership.OWNER)
     for u in members:
         if u.pk != owner.pk:
@@ -231,8 +232,11 @@ def header_of(conv, me):
                 "sub": "Official account", "other": None}
     if conv.kind == Conversation.GROUP:
         n = conv.memberships.count()
-        return {"name": conv.title or "Group", "group": True, "photo": "", "other": None,
-                "sub": f"{n} member{'s' if n != 1 else ''}", **avatar_of(conv.title, f"g{conv.pk}")}
+        online = ChatProfile.objects.filter(user__chat_memberships__conversation=conv,
+                                            last_seen__gte=timezone.now() - timedelta(seconds=ONLINE_SECONDS)).count()
+        sub = f"{n} member{'s' if n != 1 else ''}" + (f", {online} online" if online else "")
+        return {"name": conv.title or "Group", "group": True, "photo": _url(conv.photo), "other": None,
+                "sub": sub, "members": n, "online_n": online, **avatar_of(conv.title, f"g{conv.pk}")}
     other = other_member(conv, me)
     pd = person(other, me) if other else None
     if not pd:
@@ -246,8 +250,9 @@ def inbox(me, kind=None):
     """Conversations of `me`, newest first, with last message and unread count."""
     last = Message.objects.filter(conversation=OuterRef("pk")).order_by("-id")
     my_read = Membership.objects.filter(conversation=OuterRef("pk"), user=me).values("last_read_id")[:1]
+    my_mute = Membership.objects.filter(conversation=OuterRef("pk"), user=me).values("muted")[:1]
     qs = (Conversation.objects.filter(memberships__user=me)
-          .annotate(last_id=Subquery(last.values("id")[:1]), my_read=Subquery(my_read))
+          .annotate(last_id=Subquery(last.values("id")[:1]), my_read=Subquery(my_read), my_mute=Subquery(my_mute))
           .order_by("-last_message_at", "-id"))
     if kind:
         qs = qs.filter(kind=kind)
@@ -268,13 +273,14 @@ def inbox(me, kind=None):
             "initials": h.get("initials", ""), "tone": h.get("tone", 0), "official": h.get("official", False),
             "group": c.kind == Conversation.GROUP, "online": h.get("online", False), "verified": h.get("verified", False),
             "preview": preview_of(m, me) if m else "No messages yet",
-            "at": m.created_at if m else c.created_at, "unread": unread.get(c.pk, 0),
+            "at": m.created_at if m else c.created_at, "unread": unread.get(c.pk, 0), "muted": bool(c.my_mute),
         })
     return rows
 
 
 def unread_total(me):
-    return (Message.objects.filter(conversation__memberships__user=me)
+    """Unread messages for the badge; muted chats do not count (one join: user AND not muted)."""
+    return (Message.objects.filter(conversation__memberships__user=me, conversation__memberships__muted=False)
             .exclude(sender=me)
             .filter(id__gt=Subquery(Membership.objects.filter(conversation=OuterRef("conversation"), user=me)
                                     .values("last_read_id")[:1]))
@@ -537,3 +543,100 @@ def parse_location(raw):
     if not (-90 <= lat <= 90 and -180 <= lng <= 180 and 0 <= acc < 100000):
         raise ValueError("Location could not be read.")
     return f"{lat:.6f},{lng:.6f},{int(acc)}"
+
+
+# ── Telegram-style groups ───────────────────────────────────────────────────
+PERMS = {"send": "perm_send", "media": "perm_media", "add": "perm_add", "pin": "perm_pin", "info": "perm_info"}
+SLOW_MODES = [0, 10, 30, 60, 300]
+
+
+def can(conv, mem, what):
+    """May this member do `what` (send / media / add / pin / info)? Owner and admins always may.
+    Direct and Support chats: anyone in the chat may send messages and media."""
+    if conv.kind != Conversation.GROUP:
+        return what in ("send", "media") and mem is not None
+    if mem is None:
+        return False
+    return mem.is_admin or getattr(conv, PERMS[what])
+
+
+def slow_wait(conv, mem):
+    """Seconds this member must still wait in slow mode (0 = may send now)."""
+    if conv.kind != Conversation.GROUP or not conv.slow_mode or mem is None or mem.is_admin:
+        return 0
+    last = (Message.objects.filter(conversation=conv, sender_id=mem.user_id)
+            .exclude(kind__in=[Message.SYSTEM, Message.CALL]).order_by("-id").values_list("created_at", flat=True).first())
+    if not last:
+        return 0
+    left = conv.slow_mode - int((timezone.now() - last).total_seconds())
+    return max(left, 0)
+
+
+def slow_label(secs):
+    return {0: "Off", 10: "10 seconds", 30: "30 seconds", 60: "1 minute", 300: "5 minutes"}.get(secs, f"{secs} s")
+
+
+def name_of(user):
+    p = profile_of(user)
+    return p.display_name if p else "Someone"
+
+
+def new_invite(conv):
+    import secrets
+    conv.invite_token = secrets.token_urlsafe(12)
+    conv.save(update_fields=["invite_token"])
+    return conv.invite_token
+
+
+def add_member(conv, user, by=None, how=""):
+    _m, made = Membership.objects.get_or_create(conversation=conv, user=user)
+    if made:
+        JoinRequest.objects.filter(conversation=conv, user=user).delete()
+        text = (f"{name_of(by)} added {name_of(user)}" if by and by.pk != user.pk
+                else f"{name_of(user)} joined the group{how}")
+        post(conv, None, Message.SYSTEM, text)
+    return made
+
+
+def join_by_link(conv, user):
+    """'joined' | 'member' | 'requested' | 'full'"""
+    if Membership.objects.filter(conversation=conv, user=user).exists():
+        return "member"
+    if conv.memberships.count() >= MAX_GROUP:
+        return "full"
+    if conv.invite_approval:
+        JoinRequest.objects.get_or_create(conversation=conv, user=user)
+        return "requested"
+    add_member(conv, user, how=" via invite link")
+    return "joined"
+
+
+def leave_group(conv, mem):
+    """Leaving: the owner's role passes to the oldest admin, else the oldest member."""
+    was_owner = mem.role == Membership.OWNER
+    name = name_of(mem.user)
+    mem.delete()
+    post(conv, None, Message.SYSTEM, f"{name} left the group")
+    if was_owner:
+        nxt = (conv.memberships.filter(role=Membership.ADMIN).order_by("joined_at").first()
+               or conv.memberships.order_by("joined_at").first())
+        if nxt:
+            nxt.role = Membership.OWNER
+            nxt.save(update_fields=["role"])
+            post(conv, None, Message.SYSTEM, f"{name_of(nxt.user)} is now the group owner")
+
+
+def pin(conv, msg, by):
+    conv.pinned = msg
+    conv.save(update_fields=["pinned"])
+    if msg is not None:
+        post(conv, None, Message.SYSTEM, f"{name_of(by)} pinned a message")
+
+
+def pinned_of(conv, me):
+    m = conv.pinned
+    if m is None or m.conversation_id != conv.pk:
+        return None
+    # the sender is shown separately ("who"), so the text never repeats the name
+    text = m.body[:120] if m.kind == Message.TEXT else preview_of(m, m.sender).replace("You: ", "")
+    return {"id": m.id, "text": text, "who": name_of(m.sender) if m.sender_id else ""}

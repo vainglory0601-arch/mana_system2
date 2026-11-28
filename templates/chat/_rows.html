@@ -5,5 +5,5 @@
     <span class="ch-row-t"><b>{{ r.name }}</b>{% if r.verified %}{% icon "circle-check" "ch-vf" %}{% endif %}{% if r.official %}<span class="ch-tag">{% icon "shield" %}Official</span>{% endif %}</span>
     <span class="ch-row-p">{{ r.preview }}</span>
   </span>
-  <span class="ch-row-r"><time>{{ r.at|chat_when }}</time>{% if r.unread %}<span class="ch-badge" aria-label="{{ r.unread }} unread">{{ r.unread }}</span>{% endif %}</span>
+  <span class="ch-row-r"><time>{{ r.at|chat_when }}</time>{% if r.unread %}<span class="ch-badge{% if r.muted %} is-muted{% endif %}" aria-label="{{ r.unread }} unread">{{ r.unread }}</span>{% elif r.muted %}<span class="ch-mute" aria-label="Muted">{% icon "bell-slash" %}</span>{% endif %}</span>
 </a>{% endfor %}

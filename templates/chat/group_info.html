@@ -4,20 +4,39 @@
 
 {% block chat_css %}
 <style>
-.gi-top{padding-bottom:90px;text-align:center;}
-.gi-top .ch-av{--s:96px;margin:12px auto 0;box-shadow:0 0 0 4px rgba(255,255,255,.12);font-size:36px;}
-.gi-top h1{margin:14px 0 2px;font-size:24px;font-weight:800;color:#fff;}
-.gi-card{margin:-64px 16px 0;padding:16px;}
-.gi-acts{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
-.gi-sec{margin:0 12px;padding:6px;}
-.gi-own{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:800;color:var(--ch-gold-dk);background:#FEF6DD;}
-.gi-own svg{height:10px;}
-.gi-x{width:34px;height:34px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--ch-bad);background:#fef2f2;flex-shrink:0;}
-.gi-panel{display:none;margin:14px 16px 0;padding:16px;}
-.gi-panel.is-on{display:block;}
-.gi-panel form + form{margin-top:0;}
-.gi-rn{display:flex;gap:8px;}
+.gi-top{padding-bottom:96px;text-align:center;}
+.gi-top .ch-av{margin:12px auto 0;box-shadow:0 0 0 4px rgba(255,255,255,.12);font-size:40px;}
+.gi-top h1{margin:14px 0 2px;font-size:24px;font-weight:800;color:#fff;letter-spacing:-.02em;}
+.gi-card{margin:-70px 16px 0;padding:16px 12px;}
+.gi-acts{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;}
+.gi-act{display:flex;flex-direction:column;align-items:center;gap:7px;padding:4px 0;border:0;background:none;font-size:12px;font-weight:700;color:var(--ch-ink2);}
+.gi-act span:first-child{width:50px;height:50px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--ch-primary);background:var(--ch-tint);transition:transform .15s;}
+.gi-act:active span:first-child{transform:scale(.92);}
+.gi-act.is-gold span:first-child{color:#0A2470;background:linear-gradient(to top right,#E9B52A,#FCE27A);}
+.gi-act.is-muted span:first-child{color:#fff;background:var(--ch-mut2);}
+.gi-act form{display:contents;}
+.gi-act[disabled]{opacity:.4;}
+.gi-sec{margin:14px 16px 0;padding:16px 18px;}
+.gi-sec dt{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ch-mut2);}
+.gi-sec dd{margin:4px 0 0;font-size:14.5px;line-height:21px;color:var(--ch-ink);white-space:pre-wrap;overflow-wrap:anywhere;}
+.gi-sec dd + dt{margin-top:14px;}
+.gi-link{display:flex;align-items:center;gap:8px;margin-top:6px;}
+.gi-link code{flex:1;min-width:0;padding:10px 12px;border-radius:12px;font:600 12.5px/1.3 ui-monospace,monospace;color:var(--ch-primary);background:var(--ch-tint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.gi-pin{display:flex;gap:10px;align-items:flex-start;}
+.gi-pin svg{margin-top:3px;color:var(--ch-gold-dk);font-size:13px;}
+.gi-req{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:14px 16px 0;padding:12px 16px;border-radius:18px;font-size:13.5px;font-weight:700;color:#065f46;background:#ecfdf5;border:1px solid #a7f3d0;}
+.gi-list{margin:0 12px;padding:6px;}
+.gi-role{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:800;color:var(--ch-gold-dk);background:#FEF6DD;flex-shrink:0;}
+.gi-role.is-admin{color:var(--ch-primary);background:var(--ch-tint);}
+.gi-role svg{height:10px;}
+.gi-more{width:36px;height:36px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;font-size:15px;color:var(--ch-mut2);background:none;flex-shrink:0;}
+.gi-menu{display:none;gap:8px;flex-wrap:wrap;padding:0 14px 12px 70px;}
+.gi-menu.is-on{display:flex;}
+.gi-menu form{margin:0;}
+.gi-add{display:none;margin:14px 16px 0;padding:16px;}
+.gi-add.is-on{display:block;}
 .gi-leave{margin:18px 16px 24px;}
+.gi-leave p{margin:8px 6px 0;font-size:12px;color:var(--ch-mut2);text-align:center;}
 </style>
 {% endblock %}
 
@@ -26,54 +45,77 @@
   <div class="ch-bar">
     <a class="ch-ib" href="{% url 'chat_room' conv.pk %}" aria-label="Back to chat">{% icon "back" %}</a>
     <span class="ch-bar-t">Group info</span>
-    <span class="ch-ib is-ghost"></span>
+    {% if can_info %}<a class="ch-ib" href="{% url 'chat_group_settings' conv.pk %}" aria-label="Edit group">{% icon "pen" %}</a>{% else %}<span class="ch-ib is-ghost"></span>{% endif %}
   </div>
-  <span class="ch-av is-group t{{ head.tone }}">{% icon "users" %}</span>
+  {% include "chat/_group_av.html" with g=head size=104 %}
   <h1>{{ conv.title }}</h1>
-  <p class="ch-sub">{{ head.sub }} · created {{ conv.created_at|date:"M j, Y" }}</p>
+  <p class="ch-sub">{{ head.sub }}</p>
 </header>
 
 <div class="ch-card gi-card" data-rise>
   <div class="gi-acts">
-    <a class="ch-btn is-line" href="{% url 'chat_room' conv.pk %}">{% icon "comment-dots" %}Open chat</a>
-    {% if is_owner %}<button type="button" class="ch-btn is-gold" id="giAddBtn">{% icon "user-plus" %}Add people</button>
-    {% else %}<button type="button" class="ch-btn is-line" disabled title="Only the group owner can add people">{% icon "lock" %}Owner adds</button>{% endif %}
+    <a class="gi-act" href="{% url 'chat_room' conv.pk %}"><span>{% icon "comment-dots" %}</span><span>Chat</span></a>
+    <form method="post" action="{% url 'chat_group_action' conv.pk %}">{% csrf_token %}<input type="hidden" name="action" value="mute">
+      <button type="submit" class="gi-act{% if mine.muted %} is-muted{% endif %}"><span>{% if mine.muted %}{% icon "bell" %}{% else %}{% icon "bell-slash" %}{% endif %}</span><span>{% if mine.muted %}Unmute{% else %}Mute{% endif %}</span></button></form>
+    <button type="button" class="gi-act is-gold" id="giAddBtn" {% if not can_add %}disabled title="Only admins can add members"{% endif %}><span>{% icon "user-plus" %}</span><span>Add</span></button>
+    {% if can_info %}<a class="gi-act" href="{% url 'chat_group_settings' conv.pk %}"><span>{% icon "pen" %}</span><span>Edit</span></a>
+    {% else %}<a class="gi-act" href="#giLeave"><span>{% icon "leave" %}</span><span>Leave</span></a>{% endif %}
   </div>
 </div>
 
-{% if is_owner %}
-<div class="ch-card gi-panel" id="giAdd">
-  <form method="post" action="{% url 'chat_group_action' conv.pk %}" id="giAddForm">{% csrf_token %}<input type="hidden" name="action" value="add">
+{% if is_admin and requests %}<a class="gi-req" data-rise href="{% url 'chat_group_settings' conv.pk %}#requests"><span>{% icon "user-plus" %} {{ requests }} join request{{ requests|pluralize }} waiting</span>{% icon "right" %}</a>{% endif %}
+
+{% if can_add %}
+<div class="ch-card gi-add" id="giAdd">
+  <form method="post" action="{% url 'chat_group_action' conv.pk %}">{% csrf_token %}<input type="hidden" name="action" value="add">
     {% include "chat/_picker.html" with exclude=member_handles max_pick=room_left %}
     <button class="ch-btn is-gold is-full" style="margin-top:12px" id="giAddGo" type="submit" disabled>Add to group</button>
   </form>
 </div>
-<div class="ch-card gi-panel is-on" data-rise>
-  <form method="post" action="{% url 'chat_group_action' conv.pk %}" class="gi-rn">{% csrf_token %}<input type="hidden" name="action" value="rename">
-    <input class="ch-in" name="title" value="{{ conv.title }}" maxlength="40" minlength="2" aria-label="Group name" required>
-    <button class="ch-btn is-sm" type="submit" style="height:52px">Rename</button>
-  </form>
-</div>
+{% endif %}
+
+{% if conv.description or pinned or invite_url %}
+<dl class="ch-card gi-sec" data-rise>
+  {% if conv.description %}<dt>About</dt><dd>{{ conv.description }}</dd>{% endif %}
+  {% if pinned %}<dt>Pinned message</dt><dd class="gi-pin">{% icon "pin" %}<span>{% if pinned.who %}<b>{{ pinned.who }}:</b> {% endif %}{{ pinned.text }}</span></dd>{% endif %}
+  {% if invite_url %}<dt>Invite link</dt><dd><div class="gi-link"><code id="giLink">{{ invite_url }}</code><button type="button" class="ch-btn is-sm" data-copy="{{ invite_url }}">Copy</button></div></dd>{% endif %}
+</dl>
 {% endif %}
 
 <div class="ch-pad"><p class="ch-sec"><span>{{ members|length }} member{{ members|length|pluralize }}</span><span style="font-weight:600;color:var(--ch-mut)">max {{ max }}</span></p></div>
-<div class="ch-card gi-sec">
+<div class="ch-card gi-list">
   {% for p in members %}
-  <div class="ch-row" data-rise>
-    <a href="{% url 'chat_profile' p.handle %}" style="display:contents">
-      <span class="ch-av {% if p.photo %}is-photo{% else %}t{{ p.tone }}{% endif %}" style="--s:44px;{% if p.photo %}background-image:url('{{ p.photo }}');{% endif %}">{{ p.initials }}{% if p.online %}<span class="ch-on"></span>{% endif %}</span>
-      <span class="ch-row-m"><span class="ch-row-t"><b>{{ p.name }}{% if p.me %} (you){% endif %}</b>{% if p.verified %}{% icon "circle-check" "ch-vf" %}{% endif %}{% if p.owner %}<span class="gi-own">{% icon "crown" %}Owner</span>{% endif %}</span><span class="ch-row-p">@{{ p.handle }}</span></span>
-    </a>
-    {% if is_owner and not p.me %}
-    <form method="post" action="{% url 'chat_group_action' conv.pk %}" data-confirm="Remove {{ p.name }} from the group?">{% csrf_token %}<input type="hidden" name="action" value="remove"><input type="hidden" name="user" value="{{ p.id }}">
-      <button class="gi-x" type="submit" aria-label="Remove {{ p.name }}">{% icon "user-minus" %}</button></form>
+  <div data-rise>
+    <div class="ch-row">
+      <a href="{% url 'chat_profile' p.handle %}" style="display:contents">
+        <span class="ch-av {% if p.photo %}is-photo{% else %}t{{ p.tone }}{% endif %}" style="--s:44px;{% if p.photo %}background-image:url('{{ p.photo }}');{% endif %}">{{ p.initials }}{% if p.online %}<span class="ch-on"></span>{% endif %}</span>
+        <span class="ch-row-m"><span class="ch-row-t"><b>{{ p.name }}{% if p.me %} (you){% endif %}</b>{% if p.verified %}{% icon "circle-check" "ch-vf" %}{% endif %}</span><span class="ch-row-p">{% if p.online %}online{% else %}@{{ p.handle }}{% endif %}</span></span>
+      </a>
+      {% if p.role == 'OWNER' %}<span class="gi-role">{% icon "crown" %}Owner</span>{% elif p.role == 'ADMIN' %}<span class="gi-role is-admin">Admin</span>{% endif %}
+      {% if not p.me and is_admin and p.role != 'OWNER' and not p.admin or not p.me and is_owner and p.role != 'OWNER' %}
+      <button type="button" class="gi-more" data-menu="m{{ p.id }}" aria-label="Options for {{ p.name }}" aria-expanded="false">{% icon "more" %}</button>
+      {% endif %}
+    </div>
+    {% if not p.me and p.role != 'OWNER' %}
+    <div class="gi-menu" id="m{{ p.id }}">
+      {% if is_owner %}
+      <form method="post" action="{% url 'chat_group_action' conv.pk %}">{% csrf_token %}<input type="hidden" name="user" value="{{ p.id }}">
+        <input type="hidden" name="action" value="{% if p.admin %}demote{% else %}promote{% endif %}">
+        <button class="ch-btn is-line is-sm" type="submit">{% if p.admin %}Remove admin{% else %}{% icon "crown" %}Make admin{% endif %}</button></form>
+      {% endif %}
+      {% if is_owner or is_admin and not p.admin %}
+      <form method="post" action="{% url 'chat_group_action' conv.pk %}" data-confirm="Remove {{ p.name }} from the group?">{% csrf_token %}<input type="hidden" name="user" value="{{ p.id }}"><input type="hidden" name="action" value="remove">
+        <button class="ch-btn is-bad is-sm" type="submit">{% icon "user-minus" %}Remove</button></form>
+      {% endif %}
+    </div>
     {% endif %}
   </div>
   {% endfor %}
 </div>
 
-<form data-rise class="gi-leave" method="post" action="{% url 'chat_group_action' conv.pk %}" data-confirm="Leave “{{ conv.title }}”? You will stop getting its messages.">{% csrf_token %}<input type="hidden" name="action" value="leave">
+<form class="gi-leave" id="giLeave" method="post" action="{% url 'chat_group_action' conv.pk %}" data-confirm="Leave “{{ conv.title }}”? You will stop getting its messages." data-rise>{% csrf_token %}<input type="hidden" name="action" value="leave">
   <button class="ch-btn is-bad is-full" type="submit">{% icon "leave" %}Leave group</button>
+  {% if is_owner %}<p>You are the owner. If you leave, an admin (or the longest member) becomes the owner.</p>{% endif %}
 </form>
 {% endblock %}
 
@@ -83,9 +125,19 @@
   document.querySelectorAll('form[data-confirm]').forEach(function(f){
     f.addEventListener('submit',function(e){ if(!confirm(f.dataset.confirm)) e.preventDefault(); });
   });
-  var btn=document.getElementById('giAddBtn');
-  if(btn){
-    btn.addEventListener('click',function(){ var p=document.getElementById('giAdd'); p.classList.toggle('is-on'); if(p.classList.contains('is-on')) document.getElementById('pkQ').focus(); });
+  document.querySelectorAll('[data-menu]').forEach(function(b){
+    b.addEventListener('click',function(){ var m=document.getElementById(b.dataset.menu), on=!m.classList.contains('is-on');
+      m.classList.toggle('is-on',on); b.setAttribute('aria-expanded',on?'true':'false'); });
+  });
+  document.querySelectorAll('[data-copy]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var t=b.dataset.copy;
+      (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){ CH.toast('Invite link copied'); },function(){ prompt('Copy this link:',t); });
+    });
+  });
+  var btn=document.getElementById('giAddBtn'), panel=document.getElementById('giAdd');
+  if(btn&&panel){
+    btn.addEventListener('click',function(){ panel.classList.toggle('is-on'); if(panel.classList.contains('is-on')){ panel.scrollIntoView({behavior:'smooth',block:'start'}); document.getElementById('pkQ').focus({preventScroll:true}); } });
     document.getElementById('pk').addEventListener('pick',function(e){ var g=document.getElementById('giAddGo'); g.disabled=!e.detail.count; g.textContent=e.detail.count?'Add '+e.detail.count+' to group':'Add to group'; });
   }
 })();

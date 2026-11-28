@@ -59,7 +59,14 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   still have 48/60 months: show them, but never offer or accept 48/60 for a new or changed term.
 
 ## Chat (app `chat/`, pages `templates/chat/`, staff `templates/staff/chat_*.html`) — TEST FEATURE, not live yet
-- Clients chat 1-to-1, in groups (owner adds/removes, max 50), and with the company in one **Support** chat per
+- Groups work like Telegram (owner's request): photo + description; roles Owner / Admin / Member (owner makes or
+  removes admins, admins remove members, nobody removes the owner; owner leaving passes ownership to the oldest admin,
+  else the oldest member); "What members can do" switches (send, media, add, pin, change info; owner/admins always
+  can) and slow mode (10 s – 5 min, members only); invite link (copy / share / new link / off) with optional
+  "Approve new members" → join requests; pinned message bar (tap a message → Copy / Pin); per-member mute (muted chats
+  do not count in the unread badge); owner deletes the group for everyone. Pages: group info `/chat/c/<id>/info/`,
+  Edit group `/chat/c/<id>/settings/`, invite `/chat/join/<token>/`. Rules live in `services.can` / `slow_wait`.
+- Clients chat 1-to-1, in groups (max 50), and with the company in one **Support** chat per
   client (official badge). Staff answer at `/staff/chat/`; their replies show as "Support Team" (`from_staff=True`).
   Follow / followers like a social app. **Voice calls only** (1-to-1, WebRTC audio, no video, no group calls).
 - Chat photo is shown only to people who **follow each other** with its owner (owner and staff always see it):
@@ -96,7 +103,9 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   containing support / loanportal / official / admin / staff / moderator are reserved. The setup page checks live
   (`/chat/api/handle/`) and offers free names with numbers (`services.suggest_free`: @maria1, @maria.santos7 …).
 - Page change inside the chat (owner: "it's still sliding"): from one `/chat/` page to another there is **no slide**;
-  base.html adds the view-transition type `rise` (old page fades out .18 s, new page fades in and rises 14 px, .4 s).
+  base.html adds the view-transition type `rise` (old page fades out .18 s, new page fades in and rises 14 px, .4 s)
+  for every page change that starts on a chat page, including tabs on the same page (Followers / Following) and
+  forms that come back to the same page.
   Entering or leaving the chat area still slides forward / back like the rest of the app.
 - Motion in chat (owner's pick "like News + keep slide"): the page slide from base.html stays; inside chat pages
   cards / rows marked `data-rise` fade in and rise one by one as they scroll into view (`CH.reveal`, same 0.4 s

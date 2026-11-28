@@ -1,0 +1,30 @@
+{% extends "chat/_base.html" %}
+{% load chat_icons %}
+{% block chat_title %}{% if gone %}Invite link{% else %}{{ conv.title }}{% endif %}{% endblock %}
+{% block chat_css %}
+<style>
+.jn-top{padding-bottom:96px;text-align:center;}
+.jn-top .ch-av{margin:16px auto 0;box-shadow:0 0 0 4px rgba(255,255,255,.12);font-size:40px;}
+.jn-top h1{margin:14px 0 2px;font-size:24px;font-weight:800;color:#fff;}
+.jn-card{margin:-70px 16px 0;padding:20px 18px;text-align:center;}
+.jn-card p{margin:0 0 16px;font-size:14px;line-height:21px;color:var(--ch-ink2);white-space:pre-wrap;}
+.jn-card small{display:block;margin-top:12px;font-size:12px;color:var(--ch-mut2);}
+</style>
+{% endblock %}
+{% block chat_body %}
+<header class="ch-top jn-top">
+  <div class="ch-bar"><a class="ch-ib" href="{% url 'chat_inbox' %}" data-back aria-label="Back">{% icon "back" %}</a><span class="ch-bar-t">Group invite</span><span class="ch-ib is-ghost"></span></div>
+  {% if gone %}<h1>Link not working</h1><p class="ch-sub">This invite link was turned off or changed.</p>
+  {% else %}{% include "chat/_group_av.html" with g=head size=104 %}<h1>{{ conv.title }}</h1><p class="ch-sub">{{ head.sub }}</p>{% endif %}
+</header>
+<div class="ch-card jn-card" data-rise>
+  {% if gone %}<p>Ask the person who sent it for a new link.</p><a class="ch-btn is-line is-full" href="{% url 'chat_inbox' %}">Back to messages</a>
+  {% else %}
+    {% if conv.description %}<p>{{ conv.description }}</p>{% endif %}
+    {% if state == 'requested' %}<button class="ch-btn is-line is-full" disabled>{% icon "hourglass" %}Request sent · waiting for an admin</button>
+    {% elif state == 'full' %}<button class="ch-btn is-line is-full" disabled>This group is full ({{ max }} members)</button>
+    {% else %}<form method="post">{% csrf_token %}<button class="ch-btn is-gold is-full" type="submit">{% icon "user-plus" %}{% if conv.invite_approval %}Request to join{% else %}Join group{% endif %}</button></form>
+      {% if conv.invite_approval %}<small>An admin will check your request first.</small>{% endif %}{% endif %}
+  {% endif %}
+</div>
+{% endblock %}

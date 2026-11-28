@@ -30,6 +30,20 @@ def _demo_image(text, size=(640, 400), bg=(10, 36, 112)):
     return buf.getvalue()
 
 
+def _demo_group_image():
+    """A simple demo group picture: three navy people on gold."""
+    from io import BytesIO
+    from PIL import Image, ImageDraw
+    img = Image.new("RGB", (480, 480), (233, 181, 42))
+    d = ImageDraw.Draw(img)
+    for cx, cy, r in ((150, 210, 48), (330, 210, 48), (240, 180, 60)):
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(10, 36, 112))
+        d.ellipse([cx - r * 1.9, cy + r * 1.3, cx + r * 1.9, cy + r * 4.6], fill=(10, 36, 112))
+    buf = BytesIO()
+    img.save(buf, "JPEG", quality=88)
+    return buf.getvalue()
+
+
 def _demo_loan(user, name):
     """A demo loan application with an ID card photo, so the face scan can be tried."""
     from django.core.files.base import ContentFile
@@ -91,6 +105,20 @@ class Command(BaseCommand):
             for who, text in [(c, "Welcome everyone 👋"), (a, "Thanks for adding me!"), (j, "Let's share tips for growing our stores."),
                               (m, "First tip: keep your receipts, it helps when you apply for a bigger loan.")]:
                 S.post(g, who, Message.TEXT, text)
+        # Telegram-style group demo: photo, description, an admin, a pinned message, an invite link
+        from django.core.files.base import ContentFile
+        from chat.models import Conversation, Membership
+        club = Conversation.objects.filter(kind="GROUP", title="Cebu Business Club").first()
+        if club and not club.photo:
+            club.photo.save("cebu_club.jpg", ContentFile(_demo_group_image()), save=False)
+            club.description = "Small business owners in Cebu sharing tips. Be kind, no selling. 🙏"
+            club.save(update_fields=["photo", "description"])
+            Membership.objects.filter(conversation=club, user=j).update(role=Membership.ADMIN)
+            tip = club.messages.filter(body__startswith="First tip").first()
+            if tip:
+                S.pin(club, tip, m)
+            if not club.invite_token:
+                S.new_invite(club)
         sup = S.support_conversation(m)
         if sup.messages.count() == 1:
             S.post(sup, m, Message.TEXT, "Hi, how long does a withdrawal take?")
