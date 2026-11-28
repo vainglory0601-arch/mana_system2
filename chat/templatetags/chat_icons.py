@@ -28,4 +28,4 @@ def chat_when(dt):
         return "Yesterday"
     if days < 7:
         return local.strftime("%a")
-    return local.strftime("%b %-d")
+    return f"{local:%b} {local.day}"      # "%-d" does not work on Windows
