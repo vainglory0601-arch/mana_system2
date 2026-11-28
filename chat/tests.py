@@ -470,3 +470,47 @@ class SupportCallTests(TestCase):
         self.assertNotEqual(self.client.get(reverse("staff_chat_api_pulse")).status_code, 200)
         self.assertNotEqual(self.client.post(reverse("staff_chat_api_call_answer", args=[cid]), {"answer": "x"}).status_code, 200)
         self.assertEqual(Call.objects.get(pk=cid).status, Call.RINGING)
+
+
+class UsernameTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.a = client_user("09170000001", "Maria Santos", "maria.santos")
+        self.new = User.objects.create_user(phone="09171111111", password="x")
+        self.client.force_login(self.new)
+
+    def check(self, h):
+        return self.client.get(reverse("chat_api_handle"), {"h": h}).json()
+
+    def test_lookalikes_are_taken_and_numbers_suggested(self):
+        for h in ("maria.santos", "mariasantos", "maria_santos", "Maria.Santos", "m.a.r.i.a.santos"):
+            j = self.check(h)
+            self.assertFalse(j["free"], h)
+            self.assertTrue(j["suggestions"], h)
+            for s in j["suggestions"]:
+                self.assertIsNone(S.handle_problem(s), s)
+                self.assertRegex(s, r"\d$")
+        self.assertIn("Too close to @maria.santos", self.check("mariasantos")["problem"])
+        self.assertTrue(self.check("maria.cruz")["free"])
+
+    def test_reserved_and_shape(self):
+        for h in ("support", "loan.portal", "official_ph", "admin1", "ab", "_maria", "maria."):
+            self.assertFalse(self.check(h)["free"], h)
+
+    def test_setup_refuses_lookalike_and_saves_free_name(self):
+        r = self.client.post(reverse("chat_setup"), {"display_name": "Maria", "handle": "maria_santos"})
+        self.assertContains(r, "Too close to @maria.santos")
+        self.assertContains(r, 'data-h="maria_santos1"')            # suggestions keep the style you typed
+        self.client.post(reverse("chat_setup"), {"display_name": "Maria", "handle": "maria.santos1"})
+        self.assertEqual(ChatProfile.objects.get(user=self.new).handle_key, "mariasantos1")
+
+    def test_own_name_is_fine_when_editing(self):
+        self.client.force_login(self.a)
+        self.assertTrue(self.check("maria.santos")["free"])
+        self.assertTrue(self.check("mariasantos")["free"])         # look-alike of your own name
+
+    def test_database_blocks_lookalike_race(self):
+        from django.db import IntegrityError, transaction
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            ChatProfile.objects.create(user=self.new, display_name="X", handle="maria_santos")

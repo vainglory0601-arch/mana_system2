@@ -5,6 +5,7 @@ from functools import wraps
 
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.http import Http404, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -101,7 +102,7 @@ def setup(request):
     nxt = request.GET.get("next") or request.POST.get("next") or ""
     if not nxt.startswith("/chat/"):
         nxt = reverse("chat_inbox")
-    errors = {}
+    errors, suggestions = {}, []
     name = prof.display_name if prof else S.suggested_name(request.user)
     handle = prof.handle if prof else S.suggest_handle(name or "member", request.user.pk)
     bio = prof.bio if prof else ""
@@ -111,12 +112,10 @@ def setup(request):
         bio = " ".join((request.POST.get("bio") or "").split())[:140]
         if len(name) < 2:
             errors["display_name"] = "Please enter at least 2 characters."
-        if not S.HANDLE_RE.match(handle):
-            errors["handle"] = "3–24 characters: letters, numbers, dot or underscore."
-        elif ChatProfile.objects.filter(handle=handle).exclude(user=request.user).exists():
-            errors["handle"] = "That username is taken. Try another one."
-        elif handle in ("support", "admin", "staff", "loanportal", "loan.portal", "official"):
-            errors["handle"] = "That username is reserved."
+        problem = S.handle_problem(handle, request.user)
+        if problem:
+            errors["handle"] = problem
+            suggestions = S.suggest_free(handle, request.user)
         photo = None
         if request.FILES.get("photo"):
             try:
@@ -132,12 +131,32 @@ def setup(request):
             if request.POST.get("remove_photo") == "1":
                 prof.photo = None
             prof.last_seen = timezone.now()
-            prof.save()
-            return redirect(nxt)
+            try:
+                with transaction.atomic():
+                    prof.save()
+            except IntegrityError:          # someone took the same (or a look-alike) name a moment ago
+                errors["handle"] = "That username was just taken. Please choose another one."
+                suggestions = S.suggest_free(handle, request.user)
+            else:
+                return redirect(nxt)
     return render(request, "chat/setup.html", {
-        "prof": prof, "name": name, "handle": handle, "bio": bio, "errors": errors, "next": nxt,
+        "prof": prof, "name": name, "handle": handle, "bio": bio, "errors": errors, "next": nxt, "suggestions": suggestions,
         "editing": prof is not None, "avatar": S.avatar_of(name or "?", f"u{request.user.pk}"),
     })
+
+
+@require_GET
+@login_required(login_url="login")
+def api_handle(request):
+    """Live username check on the setup page: free or not, and free suggestions."""
+    if not S.is_client(request.user):
+        return JsonResponse({"ok": False}, status=403)
+    if throttled(request.user, "handle", 120, 60):
+        return JsonResponse({"ok": False, "error": "slow"}, status=429)
+    handle = S.clean_handle(request.GET.get("h"))
+    problem = S.handle_problem(handle, request.user)
+    return JsonResponse({"ok": True, "handle": handle, "free": problem is None, "problem": problem or "",
+                         "suggestions": S.suggest_free(handle, request.user) if problem and handle else []})
 
 
 # ── inbox ───────────────────────────────────────────────────────────────────

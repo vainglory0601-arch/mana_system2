@@ -51,7 +51,7 @@
 {% block chat_body %}
 <header class="ch-top pf-top">
   <div class="ch-bar">
-    <a class="ch-ib" href="javascript:history.length>1?history.back():location.assign('{% url 'chat_inbox' %}')" aria-label="Back">{% icon "back" %}</a>
+    <a class="ch-ib" href="{% url 'chat_inbox' %}" data-back aria-label="Back">{% icon "back" %}</a>
     <span class="ch-bar-t">{% if mine %}My profile{% else %}Profile{% endif %}</span>
     {% if mine %}<a class="ch-ib" href="{% url 'chat_me' %}" aria-label="Edit profile">{% icon "pen" %}</a>{% else %}<span class="ch-ib is-ghost"></span>{% endif %}
   </div>
@@ -61,7 +61,7 @@
   <div class="pf-st{% if card.online %} is-on{% endif %}"><i></i>{% if card.online %}Online now{% elif card.last_seen %}Last seen {{ card.last_seen|timesince }} ago{% else %}Offline{% endif %}{% if card.follows_me %} · Follows you{% endif %}</div>
 </header>
 
-<div class="ch-card pf-card">
+<div class="ch-card pf-card" data-rise>
   {% if mine %}
   <a class="ch-btn is-gold is-full" href="{% url 'chat_me' %}">{% icon "pen" %}Edit chat profile</a>
   {% else %}
@@ -82,7 +82,7 @@
 </div>
 
 {% if mine %}
-<a class="ch-card pf-vcard" href="{% url 'chat_verify' %}">
+<a data-rise class="ch-card pf-vcard" href="{% url 'chat_verify' %}">
   {% with st=request.user.chat_profile.verify_status %}
   <span class="vf-i{% if st != 'VERIFIED' %} is-wait{% endif %}">{% if st == 'VERIFIED' %}{% icon "circle-check" %}{% elif st == 'PENDING' %}{% icon "hourglass" %}{% else %}{% icon "user-shield" %}{% endif %}</span>
   <div><b>{% if st == 'VERIFIED' %}You’re verified{% elif st == 'PENDING' %}Verification under review ⏳{% elif st == 'REJECTED' %}Verification not approved{% else %}Get the Verified badge{% endif %}</b>
@@ -90,7 +90,7 @@
   {% endwith %}{% icon "right" %}
 </a>
 {% endif %}
-<dl class="ch-card pf-info">
+<dl class="ch-card pf-info" data-rise>
   <dt>About</dt><dd>{% if card.bio %}{{ card.bio }}{% else %}<span style="color:var(--ch-mut)">No bio yet.</span>{% endif %}</dd>
   <dt>Username</dt><dd>@{{ card.handle }}</dd>
 </dl>
@@ -99,7 +99,7 @@
 <div class="ch-pad"><p class="ch-sec"><span>Groups in common</span></p></div>
 <div class="ch-card pf-groups">
   {% for g in shared %}
-  <a class="ch-row" href="{% url 'chat_room' g.id %}"><span class="ch-av is-group t{{ g.tone }}" style="--s:42px">{% icon "users" %}</span><span class="ch-row-m"><span class="ch-row-t"><b>{{ g.title }}</b></span></span>{% icon "right" %}</a>
+  <a data-rise class="ch-row" href="{% url 'chat_room' g.id %}"><span class="ch-av is-group t{{ g.tone }}" style="--s:42px">{% icon "users" %}</span><span class="ch-row-m"><span class="ch-row-t"><b>{{ g.title }}</b></span></span>{% icon "right" %}</a>
   {% endfor %}
 </div>
 {% endif %}

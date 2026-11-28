@@ -128,7 +128,20 @@ html #chRoot .ch-in::placeholder{color:var(--ch-mut)!important;}
   font-size:13.5px;font-weight:600;color:#fff;background:rgba(4,14,43,.92);box-shadow:var(--ch-float);
   opacity:0;visibility:hidden;transform:translate(-50%,10px);transition:opacity .2s,transform .2s,visibility 0s linear .2s;}
 .ch-toast.is-on{opacity:1;visibility:visible;transform:translate(-50%,0);transition:opacity .2s,transform .2s;}
-@media (prefers-reduced-motion:reduce){ .ch *{transition:none!important;animation:none!important;} }
+/* News-style entrance (same as the Explore page): items fade in and rise one by one as they come into view.
+   The hidden start state is only added by the script, so nothing stays hidden if the script fails. */
+.ch-rise{opacity:0;transform:translateY(12px);}
+.ch-rise.is-in{animation:chIn .4s var(--ch-ease) both;}
+@keyframes chIn{from{opacity:0;transform:translateY(12px);}to{opacity:1;transform:none;}}
+/* loading placeholders (same pulse as the Explore page) */
+.ch-skel{border-radius:16px;background:#eceef1;animation:chPulse 1.4s ease-in-out infinite;}
+@keyframes chPulse{0%,100%{opacity:1;}50%{opacity:.45;}}
+.ch-skel-row{display:flex;align-items:center;gap:12px;padding:12px 14px;}
+.ch-skel-row .ch-skel:first-child{width:42px;height:42px;border-radius:50%;flex-shrink:0;}
+.ch-skel-row div{flex:1;display:grid;gap:7px;}
+.ch-skel-row div .ch-skel{height:11px;border-radius:6px;}
+.ch-skel-row div .ch-skel:last-child{width:60%;}
+@media (prefers-reduced-motion:reduce){ .ch *{transition:none!important;animation:none!important;} .ch-rise{opacity:1;transform:none;} }
 </style>
 {% block chat_css %}{% endblock %}
 <script>
@@ -183,7 +196,29 @@ window.CH = (function(){
     });
   }
   function vf(p){ return p&&p.verified?'{% icon "circle-check" "ch-vf" %}':''; }
-  return {vf:vf,esc:esc,get:function(u){return req(u);},post:post,av:av,hm:hm,day:day,toast:toast,every:every,shrink:shrink};
+  /* Back links with data-back: return to the page you came from (no loops such as
+     Profile -> Verify -> Profile); the href is the fallback when you opened the page directly. */
+  document.addEventListener('click',function(e){
+    var a=e.target.closest&&e.target.closest('a[data-back]'); if(!a) return;
+    var ok=false;
+    try{ var r=new URL(document.referrer); ok=r.origin===location.origin&&r.pathname!==location.pathname&&history.length>1; }catch(x){}
+    if(!ok) return;
+    e.preventDefault();
+    try{ sessionStorage.setItem('ofl-vt','back|'+Date.now()); }catch(x){}
+    history.back();
+  });
+  /* reveal(nodes): fade-in-and-rise each node when it scrolls into view, one after another */
+  var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var io=('IntersectionObserver' in window&&!reduce)?new IntersectionObserver(function(entries){
+    var n=0;
+    entries.forEach(function(en){ if(!en.isIntersecting) return; var el=en.target; io.unobserve(el);
+      el.style.animationDelay=Math.min(n++,8)*45+'ms'; el.classList.add('is-in'); });
+  },{rootMargin:'0px 0px -20px 0px'}):null;
+  function reveal(nodes){ if(!io) return; Array.prototype.forEach.call(nodes,function(el){ el.classList.add('ch-rise'); io.observe(el); }); }
+  function rise(el){ if(!el||reduce) return; el.classList.add('ch-rise','is-in'); }
+  function skel(n){ var h=''; for(var i=0;i<n;i++) h+='<div class="ch-skel-row" aria-hidden="true"><span class="ch-skel"></span><div><span class="ch-skel"></span><span class="ch-skel"></span></div></div>'; return h; }
+  document.addEventListener('DOMContentLoaded',function(){ reveal(document.querySelectorAll('[data-rise]')); });
+  return {reveal:reveal,rise:rise,skel:skel,vf:vf,esc:esc,get:function(u){return req(u);},post:post,av:av,hm:hm,day:day,toast:toast,every:every,shrink:shrink};
 })();
 </script>
 

@@ -46,15 +46,59 @@ def clean_handle(raw):
     return re.sub(r"[^a-z0-9_.]", "", (raw or "").strip().lstrip("@").lower())[:24]
 
 
+# Names that look official are never given to clients (nobody may pose as the company).
+RESERVED_PARTS = ("support", "loanportal", "official", "admin", "staff", "moderator", "customerservice")
+
+
+def handle_problem(handle, user=None):
+    """Why this username cannot be used (None = free). Look-alikes count as taken:
+    @maria.santos, @mariasantos and @maria_santos are the same name."""
+    if not HANDLE_RE.match(handle or ""):
+        return "Use 3–24 characters: letters, numbers, dot or underscore."
+    if handle[0] in "._" or handle[-1] in "._":
+        return "It can’t start or end with a dot or underscore."
+    key = ChatProfile.key_of(handle)
+    if len(key) < 3:
+        return "Use at least 3 letters or numbers."
+    if any(part in key for part in RESERVED_PARTS):
+        return "That username is reserved."
+    clash = ChatProfile.objects.filter(handle_key=key)
+    if user is not None:
+        clash = clash.exclude(user=user)
+    clash = clash.values_list("handle", flat=True).first()
+    if clash:
+        return "That username is taken." if clash == handle else f"Too close to @{clash}, which is taken."
+    return None
+
+
+def suggest_free(handle, user=None, count=3):
+    """Free usernames with a number added, like Telegram: @maria.santos2, @maria.santos7 …"""
+    import random
+    base = (handle or "").strip("._")[:20] or "member"
+    if any(part in ChatProfile.key_of(base) for part in RESERVED_PARTS):
+        base = "member"
+    out, tried = [], set()
+    candidates = [f"{base}{i}" for i in range(1, 10)] + [f"{base}{random.randint(10, 99)}" for _ in range(6)] \
+        + [f"{base}{random.randint(100, 999)}" for _ in range(6)]
+    for cand in candidates:
+        cand = cand[:24]
+        if cand in tried:
+            continue
+        tried.add(cand)
+        if handle_problem(cand, user) is None:
+            out.append(cand)
+            if len(out) == count:
+                break
+    return out
+
+
 def suggest_handle(name, user_id):
+    """A free username to prefill the setup form (from the first name)."""
     base = clean_handle(re.sub(r"\s+", ".", (name or "").strip().lower())).strip("._") or "member"
     base = base[:18]
-    cand = base if len(base) >= 3 else f"{base}{user_id}"
-    n = 0
-    while ChatProfile.objects.filter(handle=cand).exists():
-        n += 1
-        cand = f"{base[:18]}{user_id}" if n == 1 else f"{base[:16]}{user_id}{n}"
-    return cand
+    if handle_problem(base) is None:
+        return base
+    return (suggest_free(base, count=1) or [f"member{user_id}"])[0]
 
 
 def suggested_name(user):

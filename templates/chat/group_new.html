@@ -17,19 +17,19 @@
   {% csrf_token %}
   <header class="ch-top gn-top">
     <div class="ch-bar">
-      <a class="ch-ib" href="{% url 'chat_inbox' %}" aria-label="Back to messages">{% icon "back" %}</a>
+      <a class="ch-ib" href="{% url 'chat_inbox' %}" data-back aria-label="Back">{% icon "back" %}</a>
       <span class="ch-bar-t">New group</span>
       <span class="ch-ib is-ghost"></span>
     </div>
     <h1 class="ch-h1">Create a group</h1>
     <p class="ch-sub">Name it and pick who to add. You can add more people later.</p>
   </header>
-  <div class="ch-card gn-card">
+  <div class="ch-card gn-card" data-rise>
     <label class="ch-field"><span>Group name</span>
       <input class="ch-in" name="title" id="gnTitle" value="{{ title }}" maxlength="40" placeholder="e.g. Family, Savings club" required></label>
   </div>
   {% if error %}<p class="gn-err" role="alert">{{ error }}</p>{% endif %}
-  <div class="ch-card gn-card">
+  <div class="ch-card gn-card" data-rise>
     <p class="ch-field"><span>Add people</span></p>
     {% include "chat/_picker.html" %}
   </div>

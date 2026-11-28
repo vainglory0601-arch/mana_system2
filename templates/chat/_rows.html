@@ -1,5 +1,5 @@
 {% load chat_icons %}{% for r in rows %}
-<a class="ch-row{% if r.unread %} is-unread{% endif %}" href="{% url 'chat_room' r.id %}" data-kind="{{ r.kind }}" data-unread="{{ r.unread }}" data-name="{{ r.name|lower }}">
+<a data-rise class="ch-row{% if r.unread %} is-unread{% endif %}" href="{% url 'chat_room' r.id %}" data-kind="{{ r.kind }}" data-unread="{{ r.unread }}" data-name="{{ r.name|lower }}">
   <span class="ch-av {% if r.official %}is-official{% elif r.photo %}is-photo{% else %}t{{ r.tone }}{% endif %}{% if r.group %} is-group{% endif %}" style="--s:50px;{% if r.photo and not r.official %}background-image:url('{{ r.photo }}');{% endif %}" aria-hidden="true">{% if r.official %}{% icon "headset" %}{% elif r.group and not r.photo %}{% icon "users" %}{% else %}{{ r.initials }}{% endif %}{% if r.online %}<span class="ch-on"></span>{% endif %}</span>
   <span class="ch-row-m">
     <span class="ch-row-t"><b>{{ r.name }}</b>{% if r.verified %}{% icon "circle-check" "ch-vf" %}{% endif %}{% if r.official %}<span class="ch-tag">{% icon "shield" %}Official</span>{% endif %}</span>

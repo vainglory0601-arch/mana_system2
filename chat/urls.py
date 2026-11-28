@@ -19,6 +19,7 @@ urlpatterns = [
     path("chat/verify/", views.verify, name="chat_verify"),
     path("chat/api/verify/", views.api_verify, name="chat_api_verify"),
     path("chat/api/callback/", views.api_callback, name="chat_api_callback"),
+    path("chat/api/handle/", views.api_handle, name="chat_api_handle"),
 
     path("chat/api/pulse/", views.api_pulse, name="chat_api_pulse"),
     path("chat/api/inbox/", views.api_inbox, name="chat_api_inbox"),

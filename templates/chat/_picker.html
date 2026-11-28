@@ -56,14 +56,16 @@ html #chRoot .pk-search .ch-in{height:46px;padding-left:44px;font-size:14px;}
   q.addEventListener('input',function(){
     clearTimeout(t); var v=q.value.trim();
     if(v.replace(/^@/,'').length<2){ found=[]; draw(); return; }
+    document.getElementById('pkResults').innerHTML=CH.skel(2);
     t=setTimeout(function(){
       var my=++seq;
       CH.get('{% url "chat_api_people" %}?q='+encodeURIComponent(v)).then(function(j){
         if(my!==seq||!j.ok) return;
         found=j.people.filter(function(p){ return exclude.indexOf(p.handle)<0; });
+        var box=document.getElementById('pkResults');
         if(!found.length){ document.getElementById('pkResults').innerHTML='<p class="pk-none">No one found for “'+CH.esc(v)+'”.</p>'; return; }
-        draw();
-      });
+        draw(); CH.reveal(box.querySelectorAll('.pk-row'));
+      }).catch(function(){ document.getElementById('pkResults').innerHTML=''; });
     },250);
   });
   q.addEventListener('keydown',function(e){ if(e.key==='Enter') e.preventDefault(); });

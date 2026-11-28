@@ -91,6 +91,17 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   "Answered by another team member". Staff can also call a client from the Support chat ("Call in app"). Unanswered →
   "Ask us to call you back" (`CallbackRequest`, one open per client, listed on top of the staff Support inbox with
   Mark done). Both call pages share `chat/_call_engine.html`.
+- Usernames (owner's rule, like Telegram + look-alikes): unique ignoring case, dots and underscores
+  (`ChatProfile.handle_key`, unique in the database), so @maria.santos blocks @mariasantos / @maria_santos; names
+  containing support / loanportal / official / admin / staff / moderator are reserved. The setup page checks live
+  (`/chat/api/handle/`) and offers free names with numbers (`services.suggest_free`: @maria1, @maria.santos7 …).
+- Motion in chat (owner's pick "like News + keep slide"): the page slide from base.html stays; inside chat pages
+  cards / rows marked `data-rise` fade in and rise one by one as they scroll into view (`CH.reveal`, same 0.4 s
+  `translateY(12px)` + easing as the Explore page), new messages rise in, and loading spots show the Explore pulse
+  placeholders (`CH.skel`). Rows refreshed by polling do not re-animate.
+- Back buttons that can be reached from several pages (profile, verify, people, chat profile edit, new group) carry
+  `data-back`: they go back in history when you came from another page of the site (no Profile ⇄ Verify loop), else
+  to their href. The face-scan camera adds a history entry, so the phone's back button closes it.
 - Icons come from `chat/icons.py` (generated from @fortawesome/fontawesome-free@6.4.0) via `{% icon "name" %}`.
 - Inputs on chat pages are scoped with `#chRoot` so base.html's dark-mode input colours do not win.
 - Local demo data: `python manage.py seed_chat_demo` (DEBUG only): clients 09170000001–5 / demo1234, staff 09990000000 / staff1234.

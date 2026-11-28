@@ -239,15 +239,16 @@ html #chRoot .rm-in:focus{border-color:var(--ch-primary)!important;background:#f
     msgs.forEach(function(m){
       var d=new Date(m.at), day=CH.day(d);
       if(day!==prevDay){ html+='<div class="rm-day"><span>'+day+'</span></div>'; prevDay=day; prevSender=null; }
-      if(m.kind==='SYSTEM'){ html+='<p class="rm-sys">'+CH.esc(m.body)+'</p>'; prevSender=null; return; }
+      var rid=(m.pending||m.failed?'p':'')+m.id;
+      if(m.kind==='SYSTEM'){ html+='<p class="rm-sys" data-id="'+rid+'">'+CH.esc(m.body)+'</p>'; prevSender=null; return; }
       if(m.kind==='CALL'){
         var missed=/Missed|Declined|Cancelled/.test(m.body);
-        html+='<div class="rm-call"><span class="'+(missed?'is-missed':'')+'">'+(missed?IC.slash:IC.phone)+CH.esc(m.body)+' <time>'+CH.hm(d)+'</time></span></div>'; prevSender=null; return;
+        html+='<div class="rm-call" data-id="'+rid+'"><span class="'+(missed?'is-missed':'')+'">'+(missed?IC.slash:IC.phone)+CH.esc(m.body)+' <time>'+CH.hm(d)+'</time></span></div>'; prevSender=null; return;
       }
       var who=m.mine?'me':(m.from_staff?'staff':(m.sender&&m.sender.handle)||'?');
       var cont=who===prevSender; prevSender=who;
       var cls='rm-msg'+(m.mine?' is-mine':'')+(m.from_staff&&!m.mine?' is-staff':'')+(cont?' is-cont':'')+(m.pending?' rm-pending':'');
-      html+='<div class="'+cls+'" data-id="'+m.id+'">';
+      html+='<div class="'+cls+'" data-id="'+rid+'">';
       if(!m.mine) html+=cont?'<span class="rm-sp"></span>':CH.av(m.sender,30);
       html+='<div class="rm-col">';
       if(!m.mine&&!cont&&D.kind!=='DIRECT'&&m.sender) html+='<span class="rm-name">'+CH.esc(m.sender.name)+' '+CH.vf(m.sender)+'</span>';
@@ -260,6 +261,9 @@ html #chRoot .rm-in:focus{border-color:var(--ch-primary)!important;background:#f
       html+='<span class="rm-meta">'+CH.hm(d)+' '+tick+'</span></div></div>';
     });
     list.innerHTML=html;
+    /* News-style: only rows that just arrived rise in */
+    Object.keys(animate).forEach(function(id){ var el=list.querySelector('[data-id="'+id+'"]'); CH.rise(el);
+      if(el&&animate[id]<0) el.style.animationDelay=animate[id]+'ms'; }); animate={};
     if(playing){   /* keep a voice message playing across redraws */
       var nv=list.querySelector('.rm-msg[data-id="'+playingMid+'"] .rm-voice');
       if(nv){ playing=nv; setPlay(nv,!player.paused); } else { player.pause(); playing=null; }
@@ -269,20 +273,25 @@ html #chRoot .rm-in:focus{border-color:var(--ch-primary)!important;background:#f
   function toBottom(){ scroller.scrollTop=scroller.scrollHeight; }
   function add(arr,atTop){
     var fresh=arr.filter(function(m){ if(seen[m.id]) return false; seen[m.id]=1; return true; });
+    if(booted&&!atTop) fresh.forEach(function(m){ animate[m.id]=1; });
     if(!fresh.length) return false;
     msgs=atTop?fresh.concat(msgs):msgs.concat(fresh);
     msgs.sort(function(a,b){ return (a.pending?1e15+a.id:a.id)-(b.pending?1e15+b.id:b.id); });
     fresh.forEach(function(m){ if(!m.pending){ lastId=Math.max(lastId,m.id); firstId=firstId?Math.min(firstId,m.id):m.id; } });
     return true;
   }
-  add(D.messages); render(); toBottom();
+  var animate={}, booted=false;
+  add(D.messages); render(); toBottom(); booted=true;
+  /* opening a chat: the last messages rise in one by one, like the News page */
+  CH.reveal(Array.prototype.slice.call(list.children,-10));
   var more=document.getElementById('rmMore'); more.hidden=!D.more;
   more.addEventListener('click',function(){
     more.disabled=true; var h=scroller.scrollHeight;
+    var sk=document.createElement('div'); sk.innerHTML=CH.skel(2); list.parentNode.insertBefore(sk,list);
     CH.get(URLS.msgs+'?before='+firstId).then(function(j){
-      more.disabled=false; if(!j.ok) return; add(j.messages,true); render(); more.hidden=!j.more;
+      sk.remove(); more.disabled=false; if(!j.ok) return; add(j.messages,true); render(); more.hidden=!j.more;
       scroller.scrollTop=scroller.scrollHeight-h;
-    });
+    }).catch(function(){ sk.remove(); more.disabled=false; CH.toast('No connection. Please try again.'); });
   });
 
   /* polling */
@@ -312,7 +321,8 @@ html #chRoot .rm-in:focus{border-color:var(--ch-primary)!important;background:#f
   function deliver(m){
     CH.post(URLS.send,m.fd).then(function(j){
       msgs=msgs.filter(function(x){ return x!==m; });
-      if(j.ok){ add([j.message]); }
+      if(j.ok){ add([j.message]);   /* continue the rise-in where the "sending" bubble left it (no jump) */
+        var t=performance.now()-(m.t0||0); if(t<400) animate[j.message.id]=-t; else delete animate[j.message.id]; }
       else { m.failed=true; m.pending=false; msgs.push(m); CH.toast(j.error||'Message not sent.'); }
       render(); toBottom();
     }).catch(function(){ m.failed=true; m.pending=false; render(); CH.toast('No connection. Tap the message to retry.'); });
@@ -323,7 +333,7 @@ html #chRoot .rm-in:focus{border-color:var(--ch-primary)!important;background:#f
     var fd=new FormData(); fd.append('body',body); if(photo) fd.append('image',photo,'photo.jpg');
     var m={id:++tmp,pending:true,mine:true,kind:photo?'IMAGE':'TEXT',body:body,at:new Date().toISOString(),fd:fd,
            image:photo?URL.createObjectURL(photo):''};
-    msgs.push(m); render(); toBottom();
+    m.t0=performance.now(); msgs.push(m); animate['p'+m.id]=1; render(); toBottom();
     input.value=''; grow(); photo=null; prev.classList.remove('is-on'); ready();
     input.focus({preventScroll:true});
     deliver(m);
@@ -333,7 +343,7 @@ html #chRoot .rm-in:focus{border-color:var(--ch-primary)!important;background:#f
     var fd=new FormData(); fd.append('kind',kind);
     Object.keys(fields).forEach(function(k){ var v=fields[k]; if(v&&v.name&&v.size!=null) fd.append(k,v,v.name); else fd.append(k,v); });
     var m=Object.assign({id:++tmp,pending:true,mine:true,kind:kind,body:'',at:new Date().toISOString(),fd:fd},preview||{});
-    msgs.push(m); render(); toBottom(); deliver(m);
+    m.t0=performance.now(); msgs.push(m); animate['p'+m.id]=1; render(); toBottom(); deliver(m);
   }
 
   /* + sheet: photo, file, sticker, (Support) location and call-back; ignores taps for 400 ms after opening */
@@ -436,7 +446,7 @@ html #chRoot .rm-in:focus{border-color:var(--ch-primary)!important;background:#f
   list.addEventListener('click',function(e){
     var row=e.target.closest('.rm-msg'); var a=e.target.closest('[data-view]');
     if(a){ e.preventDefault(); var v=document.getElementById('rmView'); v.querySelector('img').src=a.getAttribute('href'); v.classList.add('is-on'); return; }
-    if(row){ var m=msgs.find(function(x){ return x.failed&&String(x.id)===row.dataset.id; }); if(m){ m.failed=false; m.pending=true; render(); deliver(m); } }
+    if(row){ var m=msgs.find(function(x){ return x.failed&&'p'+x.id===row.dataset.id; }); if(m){ m.failed=false; m.pending=true; render(); deliver(m); } }
   });
   var view=document.getElementById('rmView');
   view.addEventListener('click',function(e){ if(e.target!==view.querySelector('img')) view.classList.remove('is-on'); });

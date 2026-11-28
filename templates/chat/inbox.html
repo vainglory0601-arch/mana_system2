@@ -65,7 +65,7 @@ html #chRoot .ib-search .ch-in{height:46px;padding-left:44px;font-size:14px;}
   </div>
 </header>
 
-<div class="ch-card ib-card">
+<div class="ch-card ib-card" data-rise>
   <label class="ib-search">{% icon "search" %}<input class="ch-in" type="search" id="ibQ" placeholder="Search chats" aria-label="Search chats" autocomplete="off"></label>
   <div class="ib-tabs" role="tablist" id="ibTabs">
     <span class="ib-pill" id="ibPill"></span>
@@ -78,9 +78,9 @@ html #chRoot .ib-search .ch-in{height:46px;padding-left:44px;font-size:14px;}
 <div class="ch-pad">
   <p class="ch-sec"><span>Following</span><a href="{% url 'chat_people' %}?tab=following">See all</a></p>
   <div class="ib-people">
-    <a class="ib-person ib-add" href="{% url 'chat_people' %}"><span class="ch-av">{% icon "user-plus" %}</span><span>Find</span></a>
+    <a data-rise class="ib-person ib-add" href="{% url 'chat_people' %}"><span class="ch-av">{% icon "user-plus" %}</span><span>Find</span></a>
     {% for p in following %}
-    <a class="ib-person" href="{% url 'chat_profile' p.handle %}"><span class="ch-av {% if p.photo %}is-photo{% else %}t{{ p.tone }}{% endif %}" {% if p.photo %}style="background-image:url('{{ p.photo }}')"{% endif %}>{{ p.initials }}{% if p.online %}<span class="ch-on"></span>{% endif %}</span><span>{{ p.name }}</span></a>
+    <a data-rise class="ib-person" href="{% url 'chat_profile' p.handle %}"><span class="ch-av {% if p.photo %}is-photo{% else %}t{{ p.tone }}{% endif %}" {% if p.photo %}style="background-image:url('{{ p.photo }}')"{% endif %}>{{ p.initials }}{% if p.online %}<span class="ch-on"></span>{% endif %}</span><span>{{ p.name }}</span></a>
     {% endfor %}
   </div>
   <p class="ch-sec"><span>Chats</span></p>

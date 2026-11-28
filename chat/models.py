@@ -20,6 +20,8 @@ class ChatProfile(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="chat_profile")
     display_name = models.CharField(max_length=40)
     handle = models.CharField(max_length=24, unique=True)          # lowercase a-z 0-9 _ .
+    # look-alike key: handle without dots / underscores, so @maria.santos blocks @mariasantos and @maria_santos
+    handle_key = models.CharField(max_length=24, unique=True, null=True, editable=False)
     bio = models.CharField(max_length=140, blank=True, default="")
     photo = models.ImageField(upload_to="chat_photos/", blank=True, null=True)
     last_seen = models.DateTimeField(null=True, blank=True)
@@ -33,6 +35,16 @@ class ChatProfile(models.Model):
     verified_at = models.DateTimeField(null=True, blank=True)
     verified_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
                                     related_name="+")
+
+    @staticmethod
+    def key_of(handle):
+        return (handle or "").lower().replace(".", "").replace("_", "")
+
+    def save(self, *args, **kwargs):
+        self.handle_key = self.key_of(self.handle)
+        if kwargs.get("update_fields") is not None and "handle" in kwargs["update_fields"]:
+            kwargs["update_fields"] = list(kwargs["update_fields"]) + ["handle_key"]
+        super().save(*args, **kwargs)
 
     @property
     def is_verified(self):

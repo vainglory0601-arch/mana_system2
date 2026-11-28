@@ -59,7 +59,7 @@
 {% block chat_body %}
 <header class="ch-top vf-top">
   <div class="ch-bar">
-    <a class="ch-ib" href="{% url 'chat_profile' prof.handle %}" aria-label="Back to my profile">{% icon "back" %}</a>
+    <a class="ch-ib" href="{% url 'chat_profile' prof.handle %}" data-back aria-label="Back">{% icon "back" %}</a>
     <span class="ch-bar-t">Verified badge</span>
     <span class="ch-ib is-ghost"></span>
   </div>
@@ -71,7 +71,7 @@
   <p class="ch-sub">@{{ me.handle }}</p>
 </header>
 
-<div class="ch-card vf-card">
+<div class="ch-card vf-card" data-rise>
   {% if prof.verify_status == 'VERIFIED' %}
     <div class="vf-ico is-gold">{% icon "circle-check" %}</div>
     <h2>You’re verified</h2>
@@ -106,6 +106,13 @@
     <p class="vf-small">Use good light and remove sunglasses or a mask.</p>
   {% endif %}
 </div>
+
+<template id="vfPending">
+  <div class="vf-ico">{% icon "hourglass" %}</div>
+  <h2>Under review ⏳</h2>
+  <p>Our team is checking your face scan against your ID card. We will message you in the Support chat as soon as it’s done.</p>
+  <ul class="vf-list"><li>{% icon "trash" %}<span>Your face photos are deleted right after the check.</span></li></ul>
+</template>
 
 <div class="vf-cam" id="vfCam" role="dialog" aria-modal="true" aria-label="Face scan">
   <div class="vf-cam-box">
@@ -162,10 +169,13 @@
     say.innerHTML='<p class="vf-err">'+(n==='NotAllowedError'?'Camera is blocked. Allow the camera for this site in your browser settings, then try again.':
       (n==='NotFoundError'?'No camera was found on this device.':'Your browser cannot open the camera. Please update it or use Chrome / Safari.'))+'</p>';
   }
+  /* the phone's back button closes the camera instead of leaving the page */
   function close(){ stop(); cam.classList.remove('is-on'); }
-  start.addEventListener('click',open);
-  document.getElementById('vfClose').addEventListener('click',function(){ if(Date.now()-openedAt>400) close(); });
-  document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&cam.classList.contains('is-on')) close(); });
+  function leave(){ if(history.state&&history.state.vfCam) history.back(); else close(); }
+  addEventListener('popstate',function(){ if(cam.classList.contains('is-on')) close(); });
+  start.addEventListener('click',function(){ if(!(history.state&&history.state.vfCam)) history.pushState({vfCam:1},''); open(); });
+  document.getElementById('vfClose').addEventListener('click',function(){ if(Date.now()-openedAt>400) leave(); });
+  document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&cam.classList.contains('is-on')) leave(); });
   shut.addEventListener('click',function(){
     if(shut.disabled||!video.videoWidth) return;
     shut.disabled=true;
@@ -185,7 +195,9 @@
     var fd=new FormData(); fd.append('consent','1');
     STEPS.forEach(function(s){ fd.append(s[0],shots[s[0]],s[0]+'.jpg'); });
     CH.post('{% url "chat_api_verify" %}',fd).then(function(j){
-      if(j.ok){ location.reload(); return; }
+      if(j.ok){   /* show "Under review" in place: no reload, so Back still returns where you came from */
+        leave(); document.querySelector('.vf-card').innerHTML=document.getElementById('vfPending').innerHTML;
+        window.scrollTo(0,0); return; }
       sendBtn.disabled=false; line(j.error||'Could not send. Please try again.');
     }).catch(function(){ sendBtn.disabled=false; line('No connection. Please try again.'); });
   });

@@ -18,6 +18,12 @@ html #chRoot .su-at .ch-in{padding-left:34px;}
 .su-note svg{font-size:15px;margin-top:1px;color:var(--ch-primary);}
 .su-foot{margin:18px 16px 0;}
 .su-rm{display:block;margin:10px auto 0;padding:6px 10px;border:0;background:none;font-size:12.5px;font-weight:700;color:var(--ch-gold-lt);}
+.su-check{margin:6px 0 0 8px;font-size:12.5px;line-height:17px;font-weight:600;color:var(--ch-mut2);}
+.su-check.is-ok{color:var(--ch-ok);}
+.su-check.is-bad{color:var(--ch-bad);}
+.su-sugs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0 4px;}
+.su-sugs:empty{display:none;}
+.su-sugs button{padding:6px 12px;border-radius:999px;border:1.5px solid #bfd0f5;background:var(--ch-tint);font-size:12.5px;font-weight:700;color:var(--ch-primary);}
 .su-count{float:right;margin-right:6px;font-weight:600;color:var(--ch-mut);text-transform:none;letter-spacing:0;}
 </style>
 {% endblock %}
@@ -29,7 +35,7 @@ html #chRoot .su-at .ch-in{padding-left:34px;}
   <input type="hidden" name="remove_photo" id="suRemove" value="">
   <header class="ch-top su-top">
     <div class="ch-bar">
-      <a class="ch-ib" href="{% if editing %}{% url 'chat_inbox' %}{% else %}{% url 'dashboard' %}{% endif %}" aria-label="Back">{% icon "back" %}</a>
+      <a class="ch-ib" href="{% if editing %}{% url 'chat_inbox' %}{% else %}{% url 'dashboard' %}{% endif %}" data-back aria-label="Back">{% icon "back" %}</a>
       <span class="ch-bar-t">{% if editing %}Chat profile{% else %}Welcome to chat{% endif %}</span>
       <span class="ch-ib is-ghost"></span>
     </div>
@@ -47,7 +53,7 @@ html #chRoot .su-at .ch-in{padding-left:34px;}
     {% if errors.photo %}<p class="ch-err" style="color:#fecaca">{{ errors.photo }}</p>{% endif %}
   </header>
 
-  <div class="ch-card su-card">
+  <div class="ch-card su-card" data-rise>
     <label class="ch-field">
       <span>Display name</span>
       <input class="ch-in" name="display_name" id="suName" value="{{ name }}" maxlength="40" autocomplete="nickname" placeholder="e.g. Maria" required>
@@ -56,7 +62,8 @@ html #chRoot .su-at .ch-in{padding-left:34px;}
     <label class="ch-field">
       <span>Username</span>
       <span class="su-at"><i>@</i><input class="ch-in" name="handle" id="suHandle" value="{{ handle }}" maxlength="24" autocapitalize="none" autocomplete="off" spellcheck="false" required></span>
-      {% if errors.handle %}<p class="ch-err">{{ errors.handle }}</p>{% else %}<p class="ch-hint">Friends can find you by this. Letters, numbers, dot or underscore.</p>{% endif %}
+      <p class="su-check {% if errors.handle %}is-bad{% endif %}" id="suCheck" aria-live="polite">{% if errors.handle %}{{ errors.handle }}{% else %}Friends find you by this. Letters, numbers, dot or underscore.{% endif %}</p>
+      <div class="su-sugs" id="suSugs">{% for s in suggestions %}<button type="button" data-h="{{ s }}">@{{ s }}</button>{% endfor %}</div>
     </label>
     <label class="ch-field">
       <span>About you <em class="su-count" id="suCount">{{ bio|length }}/140</em></span>
@@ -64,7 +71,7 @@ html #chRoot .su-at .ch-in{padding-left:34px;}
     </label>
     <p class="su-note">{% icon "lock" %}<span>Other members see your name, username and “About you”. Your photo is shown only to people who <b>follow each other</b> with you. Never your phone number, loan or account details.</span></p>
   </div>
-  <div class="su-foot"><button class="ch-btn is-gold is-full" type="submit">{% icon "circle-check" %}{% if editing %}Save changes{% else %}Start chatting{% endif %}</button></div>
+  <div class="su-foot" data-rise><button class="ch-btn is-gold is-full" type="submit">{% icon "circle-check" %}{% if editing %}Save changes{% else %}Start chatting{% endif %}</button></div>
 </form>
 {% endblock %}
 
@@ -85,8 +92,30 @@ html #chRoot .su-at .ch-in{padding-left:34px;}
   var rm=document.getElementById('suRmBtn');
   if(rm) rm.addEventListener('click',function(){ document.getElementById('suRemove').value='1'; picked=null; file.value='';
     av.className='ch-av t0'; av.style.backgroundImage=''; rm.remove(); });
-  /* username: lowercase, allowed characters only, as you type */
-  handle.addEventListener('input',function(){ var v=handle.value.toLowerCase().replace(/^@+/,'').replace(/[^a-z0-9_.]/g,'').slice(0,24); if(v!==handle.value) handle.value=v; });
+  /* username: lowercase, allowed characters only, then a live "is it free?" check (look-alikes count as taken) */
+  var check=document.getElementById('suCheck'), sugs=document.getElementById('suSugs'), saveBtn=form.querySelector('button[type=submit]');
+  var orig=handle.value, timer=null, seq=0, free=true;
+  function status(cls,text){ check.className='su-check'+(cls?' is-'+cls:''); check.textContent=text; }
+  function runCheck(){
+    var v=handle.value, my=++seq;
+    sugs.innerHTML='';
+    if(v===orig&&{{ editing|yesno:"true,false" }}){ free=true; saveBtn.disabled=false; status('','This is your username.'); return; }
+    if(v.length<3){ free=false; saveBtn.disabled=true; status('bad','Use at least 3 characters.'); return; }
+    status('','Checking @'+v+'…');
+    fetch('{% url "chat_api_handle" %}?h='+encodeURIComponent(v),{credentials:'same-origin'}).then(function(r){ return r.json(); }).then(function(j){
+      if(my!==seq||!j.ok) return;
+      free=j.free; saveBtn.disabled=!free;
+      if(free){ status('ok','✓ @'+j.handle+' is available'); return; }
+      status('bad',j.problem);
+      sugs.innerHTML=(j.suggestions||[]).map(function(s){ return '<button type="button" data-h="'+CH.esc(s)+'">@'+CH.esc(s)+'</button>'; }).join('');
+    }).catch(function(){ saveBtn.disabled=false; status('',''); });
+  }
+  handle.addEventListener('input',function(){
+    var v=handle.value.toLowerCase().replace(/^@+/,'').replace(/[^a-z0-9_.]/g,'').slice(0,24); if(v!==handle.value) handle.value=v;
+    clearTimeout(timer); saveBtn.disabled=true; timer=setTimeout(runCheck,350);
+  });
+  sugs.addEventListener('click',function(e){ var b=e.target.closest('[data-h]'); if(!b) return; handle.value=b.dataset.h; runCheck(); });
+  if(sugs.children.length) saveBtn.disabled=true;
   bio.addEventListener('input',function(){ document.getElementById('suCount').textContent=Array.from(bio.value).length+'/140'; });
   name.addEventListener('input',function(){ if(av.classList.contains('is-photo')) return;
     var p=name.value.trim().split(/\s+/).filter(Boolean); av.textContent=(p.slice(0,2).map(function(x){return x[0];}).join('')||'?').toUpperCase(); });
