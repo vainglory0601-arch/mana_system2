@@ -1,0 +1,70 @@
+{% extends "chat/_base.html" %}
+{% load chat_icons %}
+{% block chat_title %}People{% endblock %}
+
+{% block chat_css %}
+<style>
+.pp-top{padding-bottom:22px;}
+.pp-search{position:relative;margin-top:18px;}
+.pp-search svg{position:absolute;left:18px;top:50%;transform:translateY(-50%);font-size:15px;color:rgba(234,241,253,.6);pointer-events:none;}
+html #chRoot .pp-search input{width:100%;height:50px;padding:0 18px 0 46px;border-radius:999px;outline:0;font-size:15px;
+  color:#fff!important;background:rgba(255,255,255,.08)!important;border:1px solid rgba(255,255,255,.16)!important;box-shadow:none!important;}
+html #chRoot .pp-search input::placeholder{color:rgba(234,241,253,.55)!important;}
+html #chRoot .pp-search input:focus{border-color:var(--ch-gold)!important;background:rgba(255,255,255,.12)!important;}
+.pp-tabs{display:flex;gap:6px;margin:16px 16px 12px;padding:4px;border-radius:999px;background:#fff;border:1px solid var(--ch-line2);}
+.pp-tabs a{flex:1;height:38px;border-radius:999px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:700;color:var(--ch-mut2);}
+.pp-tabs a[aria-current=page]{color:#fff!important;background:linear-gradient(135deg,#0A2470,#061A4F);}
+.pp-tabs a em{font-style:normal;font-size:11px;opacity:.75;}
+.pp-list{margin:0 12px;padding:6px;}
+.pp-fb{height:36px;padding:0 14px;border-radius:999px;border:0;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:800;flex-shrink:0;
+  color:#0A2470;background:linear-gradient(to top right,#E9B52A,#FCE27A);}
+.pp-fb[aria-pressed=true]{color:var(--ch-primary);background:var(--ch-tint);}
+.pp-fb svg{font-size:12px;}
+.pp-fb .pp-on,.pp-fb[aria-pressed=true] .pp-off{display:none;}
+.pp-fb[aria-pressed=true] .pp-on{display:block;}
+.pp-bio{display:block;margin-top:2px;font-size:12.5px;color:var(--ch-mut2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+</style>
+{% endblock %}
+
+{% block chat_body %}
+<header class="ch-top pp-top">
+  <div class="ch-bar">
+    <a class="ch-ib" href="{% url 'chat_inbox' %}" aria-label="Back to messages">{% icon "back" %}</a>
+    <span class="ch-bar-t">People</span>
+    <a class="ch-ib" href="{% url 'chat_group_new' %}" aria-label="New group">{% icon "users" %}</a>
+  </div>
+  <form class="pp-search" method="get" role="search">
+    {% icon "search" %}<input type="search" name="q" value="{{ q }}" placeholder="Search name or @username" aria-label="Search people" autocomplete="off" autocapitalize="none" {% if tab == 'find' %}autofocus{% endif %}>
+    <input type="hidden" name="tab" value="find">
+  </form>
+</header>
+
+<nav class="pp-tabs" aria-label="People lists">
+  <a href="?tab=find" {% if tab == 'find' %}aria-current="page"{% endif %}>Find</a>
+  <a href="?tab=following" {% if tab == 'following' %}aria-current="page"{% endif %}>Following <em>{{ counts.following }}</em></a>
+  <a href="?tab=followers" {% if tab == 'followers' %}aria-current="page"{% endif %}>Followers <em>{{ counts.followers }}</em></a>
+</nav>
+
+{% if rows %}
+<div class="ch-card pp-list">
+  {% for p in rows %}
+  <a class="ch-row" href="{% url 'chat_profile' p.handle %}">
+    <span class="ch-av {% if p.photo %}is-photo{% else %}t{{ p.tone }}{% endif %}" style="--s:48px;{% if p.photo %}background-image:url('{{ p.photo }}');{% endif %}" aria-hidden="true">{{ p.initials }}{% if p.online %}<span class="ch-on"></span>{% endif %}</span>
+    <span class="ch-row-m"><span class="ch-row-t"><b>{{ p.name }}</b></span><span class="pp-bio">@{{ p.handle }}{% if p.bio %} · {{ p.bio }}{% endif %}</span></span>
+    <button type="button" class="pp-fb" data-follow="{{ p.handle }}" data-name="{{ p.name }}" aria-pressed="{% if p.i_follow %}true{% else %}false{% endif %}">
+      <span class="pp-off">{% icon "user-plus" %}</span><span class="pp-on">{% icon "user-check" %}</span><span data-label>{% if p.i_follow %}Following{% else %}Follow{% endif %}</span>
+    </button>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="ch-empty">
+  <div class="ch-empty-i">{% if tab == 'find' %}{% icon "search" %}{% else %}{% icon "user-group" %}{% endif %}</div>
+  {% if tab == 'find' %}{% if q|length >= 2 %}<b>No one found for “{{ q }}”</b>Check the spelling, or ask your friend for their @username.{% else %}<b>Find people</b>Type at least 2 letters of a name or @username.{% endif %}
+  {% elif tab == 'following' %}<b>You don’t follow anyone yet</b>Find people and tap Follow to see them here.
+  {% else %}<b>No followers yet</b>When someone follows you, they show up here.{% endif %}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block chat_js %}{% include "chat/_follow_js.html" %}{% endblock %}

@@ -1,0 +1,99 @@
+"""Client chat: profiles, follows, direct / group / support conversations, messages and
+voice calls.
+
+Privacy rules (see CLAUDE.md "Chat"):
+- Other clients only ever see a ChatProfile: display name, @handle, bio and the chat photo the
+  client chose for chat. Never the phone number, loan data, the profile photo or the ID selfie.
+- Only clients who opened the chat and created a profile can be found by search.
+"""
+from django.conf import settings
+from django.db import models
+
+
+class ChatProfile(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="chat_profile")
+    display_name = models.CharField(max_length=40)
+    handle = models.CharField(max_length=24, unique=True)          # lowercase a-z 0-9 _ .
+    bio = models.CharField(max_length=140, blank=True, default="")
+    photo = models.ImageField(upload_to="chat_photos/", blank=True, null=True)
+    last_seen = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"@{self.handle}"
+
+
+class Follow(models.Model):
+    follower = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="chat_following")
+    following = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="chat_followers")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["follower", "following"], name="chat_follow_once")]
+
+
+class Conversation(models.Model):
+    DIRECT, GROUP, SUPPORT = "DIRECT", "GROUP", "SUPPORT"
+    KIND_CHOICES = [(DIRECT, "Direct"), (GROUP, "Group"), (SUPPORT, "Support")]
+
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, db_index=True)
+    title = models.CharField(max_length=40, blank=True, default="")          # groups only
+    # "12:34" for a direct chat (lower user id first), "s:12" for a client's support chat;
+    # keeps one conversation per pair / per client.
+    key = models.CharField(max_length=40, unique=True, null=True, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_message_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    staff_last_read_id = models.BigIntegerField(default=0)                  # support chats: staff side
+
+    def __str__(self):
+        return f"{self.kind} #{self.pk} {self.title}".strip()
+
+
+class Membership(models.Model):
+    OWNER, MEMBER = "OWNER", "MEMBER"
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="memberships")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="chat_memberships")
+    role = models.CharField(max_length=10, default=MEMBER)
+    last_read_id = models.BigIntegerField(default=0)
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["conversation", "user"], name="chat_member_once")]
+
+
+class Message(models.Model):
+    TEXT, IMAGE, SYSTEM, CALL = "TEXT", "IMAGE", "SYSTEM", "CALL"
+    KIND_CHOICES = [(TEXT, "Text"), (IMAGE, "Image"), (SYSTEM, "System"), (CALL, "Call")]
+
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="messages")
+    sender = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                               related_name="+")
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default=TEXT)
+    body = models.TextField(blank=True, default="")
+    image = models.ImageField(upload_to="chat_images/", blank=True, null=True)
+    from_staff = models.BooleanField(default=False)     # support reply, shown as "Support Team"
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["conversation", "id"])]
+
+
+class Call(models.Model):
+    """One-to-one voice call. Signalling is plain HTTP polling: the caller stores its SDP
+    offer (ICE candidates included), the callee answers with its SDP."""
+    RINGING, ACTIVE, ENDED, DECLINED, MISSED, CANCELLED = "RINGING", "ACTIVE", "ENDED", "DECLINED", "MISSED", "CANCELLED"
+    OPEN = (RINGING, ACTIVE)
+
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="calls")
+    caller = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    callee = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    status = models.CharField(max_length=10, default=RINGING, db_index=True)
+    offer = models.TextField(blank=True, default="")
+    answer = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    answered_at = models.DateTimeField(null=True, blank=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+    caller_seen = models.DateTimeField(null=True, blank=True)    # heartbeats: a side that stops
+    callee_seen = models.DateTimeField(null=True, blank=True)    # polling ends the call

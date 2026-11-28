@@ -1,0 +1,59 @@
+{% extends "staff_base.html" %}
+{% load chat_icons %}
+{% block title %}Support chats{% endblock %}
+{% block legacy_css %}{% endblock %}
+{% block page_title %}Support chats{% endblock %}
+{% block page_sub %}Clients' messages to the Support Team · replies show as “Support Team”{% endblock %}
+{% block extra_css %}
+{% include "staff/_chat_css.html" %}
+<style>
+.sci-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:16px;}
+.sci-f{display:flex;gap:6px;padding:4px;border-radius:12px;background:var(--sx-card);border:1px solid var(--sx-line);}
+.sci-f a{padding:7px 14px;border-radius:9px;font-size:13px;font-weight:700;color:var(--sx-mut);text-decoration:none!important;}
+.sci-f a.is-on{color:#fff;background:linear-gradient(135deg,#0A2470,#061A4F);}
+.sci-q{display:flex;gap:8px;flex:1;max-width:420px;}
+.sci-list{overflow:hidden;}
+.sci-row{display:flex;align-items:center;gap:14px;padding:14px 18px;color:inherit;text-decoration:none!important;border-top:1px solid var(--sx-line2);transition:background-color .15s;}
+.sci-row:first-child{border-top:0;}
+.sci-row:hover{background:var(--sx-hover);}
+.sci-m{flex:1;min-width:0;}
+.sci-m b{display:block;font-size:14.5px;color:var(--sx-ink);}
+.sci-m b small{margin-left:6px;font-weight:600;color:var(--sx-mut2);}
+.sci-m p{margin:3px 0 0;font-size:13px;color:var(--sx-mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.sci-row.is-new .sci-m p{color:var(--sx-ink);font-weight:600;}
+.sci-r{display:flex;flex-direction:column;align-items:flex-end;gap:6px;font-size:12px;color:var(--sx-mut2);}
+.sci-empty{padding:48px 20px;text-align:center;color:var(--sx-mut);}
+</style>
+{% endblock %}
+{% block page %}
+<div class="sc">
+  <div class="sci-bar">
+    <div class="sci-f">
+      <a href="?show=all{% if q %}&q={{ q|urlencode }}{% endif %}" class="{% if show != 'unread' %}is-on{% endif %}">All</a>
+      <a href="?show=unread{% if q %}&q={{ q|urlencode }}{% endif %}" class="{% if show == 'unread' %}is-on{% endif %}">Waiting for reply</a>
+    </div>
+    <form class="sci-q" method="get"><input type="hidden" name="show" value="{{ show }}">
+      <input class="sc-in" name="q" value="{{ q }}" placeholder="Search phone, name or @username"><button class="sc-btn" type="submit">{% icon "search" %}</button></form>
+  </div>
+  <div class="sc-card sci-list" id="sciList">
+    {% for r in rows %}
+    <a class="sci-row{% if r.unread %} is-new{% endif %}" href="{% url 'staff_chat_room' r.id %}">
+      <span class="sc-av t{{ r.tone }}">{{ r.initials }}</span>
+      <span class="sci-m"><b>{{ r.name }}<small>{{ r.phone }}{% if r.handle %} · @{{ r.handle }}{% endif %}</small></b><p>{{ r.preview }}</p></span>
+      <span class="sci-r"><span>{{ r.at|chat_when }}</span>{% if r.unread %}<span class="sc-badge">{{ r.unread }}</span>{% endif %}</span>
+    </a>
+    {% empty %}
+    <div class="sci-empty">{% if show == 'unread' %}No chats waiting for a reply. 🎉{% elif q %}No support chats match “{{ q }}”.{% else %}No client has written to Support yet.{% endif %}</div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>
+/* refresh the list every 15 s while visible */
+setInterval(function(){ if(document.visibilityState!=='visible') return;
+  fetch(location.href,{credentials:'same-origin'}).then(function(r){ return r.text(); }).then(function(h){
+    var d=new DOMParser().parseFromString(h,'text/html'), n=d.getElementById('sciList'); if(n) document.getElementById('sciList').innerHTML=n.innerHTML; });
+},15000);
+</script>
+{% endblock %}

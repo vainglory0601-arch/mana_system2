@@ -1,0 +1,50 @@
+{% extends "chat/_base.html" %}
+{% load chat_icons %}
+{% block chat_title %}New group{% endblock %}
+
+{% block chat_css %}
+<style>
+.gn-top{padding-bottom:70px;}
+.gn-card{margin:-46px 16px 0;padding:18px 16px;}
+.gn-card + .gn-card{margin-top:14px;}
+.gn-foot{position:sticky;bottom:0;z-index:5;margin-top:16px;padding:12px 16px calc(14px + env(safe-area-inset-bottom,0px));background:linear-gradient(to top,var(--ch-bg) 70%,rgba(249,250,251,0));}
+.gn-err{margin:14px 16px 0;padding:12px 14px;border-radius:14px;font-size:13px;font-weight:600;color:#991b1b;background:#fef2f2;}
+</style>
+{% endblock %}
+
+{% block chat_body %}
+<form method="post" id="gnForm" novalidate>
+  {% csrf_token %}
+  <header class="ch-top gn-top">
+    <div class="ch-bar">
+      <a class="ch-ib" href="{% url 'chat_inbox' %}" aria-label="Back to messages">{% icon "back" %}</a>
+      <span class="ch-bar-t">New group</span>
+      <span class="ch-ib is-ghost"></span>
+    </div>
+    <h1 class="ch-h1">Create a group</h1>
+    <p class="ch-sub">Name it and pick who to add. You can add more people later.</p>
+  </header>
+  <div class="ch-card gn-card">
+    <label class="ch-field"><span>Group name</span>
+      <input class="ch-in" name="title" id="gnTitle" value="{{ title }}" maxlength="40" placeholder="e.g. Family, Savings club" required></label>
+  </div>
+  {% if error %}<p class="gn-err" role="alert">{{ error }}</p>{% endif %}
+  <div class="ch-card gn-card">
+    <p class="ch-field"><span>Add people</span></p>
+    {% include "chat/_picker.html" %}
+  </div>
+  <div class="gn-foot"><button class="ch-btn is-gold is-full" id="gnGo" type="submit" disabled>{% icon "users" %}<span id="gnGoT">Create group</span></button></div>
+</form>
+{% endblock %}
+
+{% block chat_js %}
+<script>
+(function(){
+  var go=document.getElementById('gnGo'), title=document.getElementById('gnTitle'), n=0;
+  function ready(){ go.disabled=!(title.value.trim().length>=2&&n>0); document.getElementById('gnGoT').textContent=n?'Create group · '+(n+1)+' people':'Create group'; }
+  document.getElementById('pk').addEventListener('pick',function(e){ n=e.detail.count; ready(); });
+  title.addEventListener('input',ready); ready();
+  document.getElementById('gnForm').addEventListener('submit',function(){ go.disabled=true; });
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,222 @@
+{% extends "chat/_base.html" %}
+{% load chat_icons %}
+{% block chat_title %}Voice call{% endblock %}
+{% block app_class %}cl{% endblock %}
+{% block chat_banner %}{% endblock %}
+
+{% block chat_css %}
+<style>
+.ch-app.cl{display:flex;flex-direction:column;align-items:center;justify-content:space-between;text-align:center;color:#fff;padding:0 24px calc(36px + env(safe-area-inset-bottom,0px));
+  background:radial-gradient(120% 70% at 50% 0%,#0A2470 0%,#061A4F 45%,#040E2B 100%);}
+.cl-head{width:100%;padding-top:18px;display:flex;align-items:center;justify-content:space-between;}
+.cl-lock{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:rgba(234,241,253,.6);}
+.cl-lock svg{font-size:11px;}
+.cl-mid{display:flex;flex-direction:column;align-items:center;}
+.cl-ring{position:relative;width:148px;height:148px;margin-bottom:26px;}
+.cl-ring .ch-av{--s:148px;position:relative;z-index:1;box-shadow:0 0 0 5px rgba(255,255,255,.1),0 24px 50px -16px rgba(0,0,0,.6);}
+.cl-wave{position:absolute;inset:0;border-radius:50%;border:2px solid rgba(233,181,42,.55);opacity:0;}
+.is-ringing .cl-wave{animation:clWave 2.4s ease-out infinite;}
+.is-ringing .cl-wave:nth-child(2){animation-delay:.8s;}
+.is-ringing .cl-wave:nth-child(3){animation-delay:1.6s;}
+@keyframes clWave{0%{transform:scale(1);opacity:.8}100%{transform:scale(1.75);opacity:0}}
+.cl-mid h1{margin:0;font-size:28px;line-height:34px;font-weight:800;letter-spacing:-.02em;color:#fff;}
+.cl-st{margin-top:8px;min-height:22px;font-size:15px;font-weight:600;color:var(--ch-gold-lt);font-variant-numeric:tabular-nums;}
+.cl-st.is-muted{color:rgba(234,241,253,.65);}
+.cl-err{max-width:300px;margin-top:14px;padding:10px 14px;border-radius:14px;font-size:13px;line-height:18px;color:#fecaca;background:rgba(220,38,38,.15);display:none;}
+.cl-err.is-on{display:block;}
+.cl-sound{display:none;margin-top:14px;}
+.cl-sound.is-on{display:inline-flex;}
+.cl-ctrls{display:flex;justify-content:center;gap:28px;}
+.cl-b{display:flex;flex-direction:column;align-items:center;gap:8px;border:0;background:none;color:rgba(234,241,253,.85);font-size:12.5px;font-weight:700;}
+.cl-b span:first-child{width:68px;height:68px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:24px;color:#fff;
+  background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.14);transition:transform .15s,background-color .15s;}
+.cl-b:active span:first-child{transform:scale(.92);}
+.cl-b.is-end span:first-child{background:#dc2626;border-color:#dc2626;box-shadow:0 12px 26px -10px rgba(220,38,38,.8);}
+.cl-b.is-end svg{transform:rotate(135deg);}
+.cl-b.is-ok span:first-child{background:#16a34a;border-color:#16a34a;box-shadow:0 12px 26px -10px rgba(22,163,74,.8);}
+.cl-b[aria-pressed=true] span:first-child{color:#0A2470;background:#fff;}
+.cl-b[hidden]{display:none;}
+.cl-done{display:none;width:100%;max-width:320px;}
+.cl-done.is-on{display:grid;gap:10px;}
+.ch-app.cl .ch-ib{border-color:rgba(255,255,255,.14);}
+</style>
+{% endblock %}
+
+{% block chat_body %}
+<div class="cl-head">
+  <a class="ch-ib" href="{% url 'chat_room' conv.pk %}" id="clBack" aria-label="Back to chat">{% icon "back" %}</a>
+  <span class="cl-lock">{% icon "lock" %}Voice call</span>
+  <span class="ch-ib is-ghost"></span>
+</div>
+
+<div class="cl-mid" id="clMid">
+  <div class="cl-ring"><span class="cl-wave"></span><span class="cl-wave"></span><span class="cl-wave"></span>
+    <span class="ch-av {% if head.photo %}is-photo{% else %}t{{ head.tone }}{% endif %}" {% if head.photo %}style="background-image:url('{{ head.photo }}')"{% endif %} aria-hidden="true">{{ head.initials }}</span></div>
+  <h1>{{ head.name }}</h1>
+  <div class="cl-st" id="clSt" role="status" aria-live="polite">Connecting…</div>
+  <p class="cl-err" id="clErr" role="alert"></p>
+  <button type="button" class="ch-btn is-gold is-sm cl-sound" id="clSound">{% icon "speaker" %}Tap to hear the call</button>
+</div>
+
+<div style="width:100%">
+  <div class="cl-ctrls" id="clCtrls">
+    <button type="button" class="cl-b is-end" id="clDecline" hidden><span>{% icon "phone" %}</span><span>Decline</span></button>
+    <button type="button" class="cl-b is-ok" id="clAnswer" hidden><span>{% icon "phone" %}</span><span>Answer</span></button>
+    <button type="button" class="cl-b" id="clMute" aria-pressed="false" hidden><span>{% icon "mic" %}</span><span>Mute</span></button>
+    <button type="button" class="cl-b is-end" id="clEnd" hidden><span>{% icon "phone" %}</span><span>End</span></button>
+  </div>
+  <div class="cl-done" id="clDone" style="margin:0 auto">
+    {% if conv.kind == 'DIRECT' %}<a class="ch-btn is-gold is-full" href="{% url 'chat_call_start' conv.pk %}" id="clAgain">{% icon "phone" %}Call again</a>{% endif %}
+    <a class="ch-btn is-line is-full" href="{% url 'chat_room' conv.pk %}">{% icon "comment-dots" %}Back to chat</a>
+  </div>
+</div>
+<audio id="clAudio" autoplay playsinline></audio>
+<form id="clTok" hidden>{% csrf_token %}</form>
+{% endblock %}
+
+{% block chat_js %}
+<script>
+(function(){
+  'use strict';
+  var ROLE='{{ role }}', callId={% if call %}{{ call.pk }}{% else %}null{% endif %};
+  var START='{% url "chat_api_call_start" conv.pk %}', STATE='{% url "chat_api_call" 0 %}'.replace(/0\/$/,'');
+  var MIC_OFF='{% icon "mic-off" %}', MIC_ON='{% icon "mic" %}';
+  var ICE=[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']}];
+  var $=function(id){ return document.getElementById(id); };
+  var st=$('clSt'), mid=$('clMid'), audio=$('clAudio');
+  var pc=null, stream=null, timer=null, poller=null, answeredAt=null, haveAnswer=false, over=false, ringer=null;
+
+  function say(t,muted){ st.textContent=t; st.classList.toggle('is-muted',!!muted); }
+  function err(t){ var e=$('clErr'); e.textContent=t; e.classList.add('is-on'); }
+  function show(ids){ ['clDecline','clAnswer','clMute','clEnd'].forEach(function(i){ $(i).hidden=ids.indexOf(i)<0; }); }
+  function ringing(on){ mid.classList.toggle('is-ringing',on); }
+  function fmt(s){ s=Math.max(0,Math.floor(s)); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); }
+
+  /* soft tones with WebAudio (may stay silent until the first tap: browsers block autoplay) */
+  var ac=null;
+  function tone(freqs,len){ try{ ac=ac||new (window.AudioContext||window.webkitAudioContext)(); if(ac.state==='suspended') ac.resume();
+    freqs.forEach(function(f,i){ var o=ac.createOscillator(), g=ac.createGain(); o.frequency.value=f; o.connect(g); g.connect(ac.destination);
+      var t=ac.currentTime+i*len; g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(.07,t+.03); g.gain.linearRampToValueAtTime(0,t+len); o.start(t); o.stop(t+len+.05); }); }catch(e){} }
+  function startRing(kind){ stopRing(); var f=function(){ if(kind==='in'){ tone([880,660,880,660],.18); if(navigator.vibrate) navigator.vibrate([300,200,300]); } else tone([440],1); };
+    f(); ringer=setInterval(f,kind==='in'?2500:4000); }
+  function stopRing(){ clearInterval(ringer); ringer=null; if(navigator.vibrate) navigator.vibrate(0); }
+
+  function api(url,data){ return data?CH.post(url,data):CH.get(url); }
+  function mic(){
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia) return Promise.reject(new Error('nomic'));
+    return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
+  }
+  function makePc(){
+    pc=new RTCPeerConnection({iceServers:ICE});
+    stream.getTracks().forEach(function(t){ pc.addTrack(t,stream); });
+    pc.ontrack=function(e){ audio.srcObject=e.streams[0]; var p=audio.play(); if(p&&p.catch) p.catch(function(){ $('clSound').classList.add('is-on'); }); };
+    pc.onconnectionstatechange=function(){
+      if(pc.connectionState==='failed'){ err('The connection was lost. One of you may be on a network that blocks calls.'); hangup(); }
+    };
+  }
+  function gathered(){ return new Promise(function(res){
+    if(pc.iceGatheringState==='complete') return res();
+    var t=setTimeout(res,3000); pc.addEventListener('icegatheringstatechange',function(){ if(pc.iceGatheringState==='complete'){ clearTimeout(t); res(); } });
+  }); }
+  function micError(e){
+    var n=e&&e.name;
+    err(n==='NotAllowedError'||n==='SecurityError'?'Microphone is blocked. Allow the microphone for this site in your browser settings, then try again.'
+      :(n==='NotFoundError'?'No microphone was found on this device.':'Calls are not supported in this browser. Please update it or try Chrome / Safari.'));
+  }
+  function startTimer(){
+    if(timer) return; ringing(false); stopRing(); show(['clMute','clEnd']);
+    timer=setInterval(function(){ say(fmt((Date.now()-answeredAt)/1000)); },500); say('0:00');
+  }
+  function cleanup(){
+    stopRing(); ringing(false); clearInterval(timer); timer=null; if(poller){ poller.stop(); poller=null; }
+    if(pc){ try{ pc.close(); }catch(e){} pc=null; } if(stream){ stream.getTracks().forEach(function(t){ t.stop(); }); stream=null; }
+  }
+  var END_TEXT={ENDED:'Call ended',DECLINED:'Call declined',MISSED:'No answer',CANCELLED:'Call cancelled'};
+  function finished(status){
+    if(over) return; over=true;
+    var dur=answeredAt?' · '+fmt((Date.now()-answeredAt)/1000):'';
+    cleanup(); show([]); say((ROLE==='callee'&&status==='CANCELLED'?'Missed call':(END_TEXT[status]||'Call ended'))+(status==='ENDED'?dur:''),true);
+    $('clDone').classList.add('is-on'); var again=$('clAgain'); if(again&&ROLE==='callee') again.textContent='Call back';
+  }
+  function hangup(){
+    if(over) return;
+    if(!callId){ finished('CANCELLED'); return; }
+    api(STATE+callId+'/end/',{}).then(function(j){ finished(j.status||'ENDED'); }).catch(function(){ finished('ENDED'); });
+  }
+  function watch(){
+    poller=CH.every(1200,function(){
+      if(!callId||over) return;
+      api(STATE+callId+'/').then(function(j){
+        if(!j.ok||over) return;
+        if(['ENDED','DECLINED','MISSED','CANCELLED'].indexOf(j.status)>-1){ finished(j.status); return; }
+        if(ROLE==='caller'&&j.status==='RINGING'){ say('Ringing…'); }
+        if(ROLE==='caller'&&j.status==='ACTIVE'&&j.answer&&!haveAnswer){
+          haveAnswer=true; answeredAt=Date.parse(j.answered_at)||Date.now();
+          pc.setRemoteDescription({type:'answer',sdp:j.answer}).then(startTimer).catch(function(){ err('Could not connect the call.'); hangup(); });
+        }
+      });
+    });
+  }
+
+  /* ── caller ── */
+  function call(){
+    show(['clEnd']); ringing(true); say('Calling…');
+    mic().then(function(s){ stream=s; makePc(); return pc.createOffer({offerToReceiveAudio:true}); })
+      .then(function(o){ return pc.setLocalDescription(o); })
+      .then(gathered)
+      .then(function(){ if(over) throw new Error('stopped'); return api(START,{offer:pc.localDescription.sdp}); })
+      .then(function(j){
+        if(over){ if(j.ok) api(STATE+j.id+'/end/',{}); return; }
+        if(!j.ok){ cleanup(); show([]); $('clDone').classList.add('is-on'); over=true;
+          say(j.error==='busy'?'{{ head.name|escapejs }} is on another call':(j.error||'Call failed'),true); return; }
+        callId=j.id; history.replaceState(null,'',j.url); say('Ringing…'); startRing('out'); watch();
+      })
+      .catch(function(e){ if(e&&e.message==='stopped') return; cleanup(); show([]); ringing(false); over=true; $('clDone').classList.add('is-on'); say('Call not started',true); micError(e); });
+  }
+
+  /* ── callee ── */
+  var offer=null;
+  function incoming(){
+    api(STATE+callId+'/').then(function(j){
+      if(!j.ok){ finished('ENDED'); return; }
+      if(j.status==='ACTIVE'){ say('Answered on another device',true); show([]); $('clDone').classList.add('is-on'); over=true; return; }
+      if(j.status!=='RINGING'){ finished(j.status); return; }
+      offer=j.offer; ringing(true); say('Incoming voice call'); show(['clDecline','clAnswer']); startRing('in'); watch();
+      if(/[?&]answer=1/.test(location.search)) answer();
+    });
+  }
+  var answering=false;
+  function answer(){
+    if(answering||over) return; answering=true; stopRing(); say('Connecting…'); show(['clEnd']);
+    mic().then(function(s){ stream=s; makePc(); return pc.setRemoteDescription({type:'offer',sdp:offer}); })
+      .then(function(){ return pc.createAnswer(); })
+      .then(function(a){ return pc.setLocalDescription(a); })
+      .then(gathered)
+      .then(function(){ return api(STATE+callId+'/answer/',{answer:pc.localDescription.sdp}); })
+      .then(function(j){ if(!j.ok){ finished(j.status||'CANCELLED'); return; } answeredAt=Date.now(); startTimer(); })
+      .catch(function(e){ micError(e); hangup(); });
+  }
+
+  $('clAnswer').addEventListener('click',answer);
+  $('clDecline').addEventListener('click',hangup);
+  $('clEnd').addEventListener('click',hangup);
+  $('clMute').addEventListener('click',function(){
+    var b=$('clMute'), on=b.getAttribute('aria-pressed')!=='true';
+    if(stream) stream.getAudioTracks().forEach(function(t){ t.enabled=!on; });
+    b.setAttribute('aria-pressed',on?'true':'false'); b.querySelector('span').innerHTML=on?MIC_OFF:MIC_ON; b.lastElementChild.textContent=on?'Unmute':'Mute';
+  });
+  $('clSound').addEventListener('click',function(){ audio.play(); this.classList.remove('is-on'); });
+  /* leaving the page ends the call (the server also ends it if this side stops polling) */
+  addEventListener('pagehide',function(){
+    if(over||!callId) return;
+    var fd=new FormData($('clTok')); navigator.sendBeacon(STATE+callId+'/end/',fd);
+  });
+
+  if(!window.RTCPeerConnection){ show([]); err('Calls are not supported in this browser. Please update it or try Chrome / Safari.'); $('clDone').classList.add('is-on'); return; }
+  if(ROLE==='caller'&&!callId) call();
+  else if(ROLE==='callee') incoming();
+  else { /* caller reopened the page of a call already placed */ say('Call in progress…',true); show([]); $('clDone').classList.add('is-on'); over=true;
+    {% if call and call.status in 'RINGING ACTIVE' %}api(STATE+callId+'/end/',{});{% endif %} }
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,66 @@
+{% load chat_icons %}
+{# Incoming voice call banner + chat unread badges on every client page (polls /chat/api/pulse/). #}
+<style>
+.cb{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top,0px));z-index:10000;width:calc(100% - 24px);max-width:396px;
+  display:flex;align-items:center;gap:12px;padding:12px 12px 12px 14px;border-radius:24px;color:#fff;
+  background:linear-gradient(170deg,#061A4F,#0A2470 60%,#050F33);box-shadow:0 24px 48px -16px rgba(4,14,43,.7),0 0 0 1px rgba(255,255,255,.08);
+  font-family:'Plus Jakarta Sans',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  transform:translate(-50%,-140%);opacity:0;visibility:hidden;transition:transform .35s cubic-bezier(.22,1,.36,1),opacity .25s,visibility 0s linear .35s;}
+.cb.is-on{transform:translate(-50%,0);opacity:1;visibility:visible;transition:transform .35s cubic-bezier(.22,1,.36,1),opacity .25s;}
+.cb svg{display:block;width:auto;height:1em;fill:currentColor;}
+.cb-av{width:46px;height:46px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:16px;
+  color:#0A2470;background:#E9B52A center/cover no-repeat;box-shadow:0 0 0 3px rgba(233,181,42,.35);}
+.cb-m{flex:1;min-width:0;}
+.cb-m small{display:block;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#FCE27A;}
+.cb-m b{display:block;font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.cb-btn{width:44px;height:44px;border-radius:50%;border:0;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:17px;color:#fff!important;cursor:pointer;text-decoration:none!important;}
+.cb-no{background:#dc2626;}
+.cb-no svg{transform:rotate(135deg);}
+.cb-yes{background:#16a34a;animation:cbPulse 1.4s ease-in-out infinite;}
+@keyframes cbPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
+@media (prefers-reduced-motion:reduce){ .cb,.cb.is-on{transition:none;} .cb-yes{animation:none;} }
+</style>
+<div class="cb" id="chCallBanner" role="alertdialog" aria-live="assertive" aria-labelledby="cbName">
+  <span class="cb-av" id="cbAv"></span>
+  <div class="cb-m"><small>Incoming voice call</small><b id="cbName"></b></div>
+  <button type="button" class="cb-btn cb-no" id="cbNo" aria-label="Decline">{% icon "phone" %}</button>
+  <a class="cb-btn cb-yes" id="cbYes" href="#" aria-label="Answer">{% icon "phone" %}</a>
+  <form hidden id="cbTok">{% csrf_token %}</form>
+</div>
+<script>
+(function(){
+  'use strict';
+  var box=document.getElementById('chCallBanner'), shown=null, h=null, ring=null;
+  var tok=document.querySelector('#cbTok input[name=csrfmiddlewaretoken]').value;
+  function badges(n){
+    document.querySelectorAll('[data-chat-unread]').forEach(function(el){
+      el.hidden=!n; if(el.hasAttribute('data-count')) el.textContent=n>99?'99+':String(n);
+    });
+  }
+  function hide(){ box.classList.remove('is-on'); shown=null; clearInterval(ring); if(navigator.vibrate) navigator.vibrate(0); }
+  function show(c){
+    if(shown===c.id) return; shown=c.id;
+    var av=document.getElementById('cbAv');
+    av.textContent=c.photo?'':c.initials; av.style.backgroundImage=c.photo?"url('"+c.photo.replace(/'/g,'%27')+"')":'';
+    document.getElementById('cbName').textContent=c.name;
+    document.getElementById('cbYes').href=c.url+'?answer=1';
+    box.dataset.url=c.url; box.classList.add('is-on');
+    if(navigator.vibrate){ navigator.vibrate([300,200,300]); ring=setInterval(function(){ navigator.vibrate([300,200,300]); },2500); }
+  }
+  document.getElementById('cbNo').addEventListener('click',function(){
+    var id=shown; hide(); if(!id) return;
+    var fd=new FormData(); fd.append('csrfmiddlewaretoken',tok);
+    fetch('{% url "chat_api_call_end" 0 %}'.replace('/0/','/'+id+'/'),{method:'POST',body:fd,credentials:'same-origin'});
+  });
+  function pulse(){
+    fetch('{% url "chat_api_pulse" %}',{credentials:'same-origin',headers:{'X-Requested-With':'XMLHttpRequest'}})
+      .then(function(r){ if(r.status===403){ stop(); return null; } return r.json(); })
+      .then(function(j){ if(!j||!j.ok) return; badges(j.unread); if(j.call) show(j.call); else if(shown) hide(); })
+      .catch(function(){});
+  }
+  function start(){ if(!h){ pulse(); h=setInterval(pulse,5000); } }
+  function stop(){ clearInterval(h); h=null; }
+  document.addEventListener('visibilitychange',function(){ document.visibilityState==='visible'?start():stop(); });
+  if(document.visibilityState==='visible') start();
+})();
+</script>

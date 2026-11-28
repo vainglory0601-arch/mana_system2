@@ -45,6 +45,11 @@ def loan_amounts(request):
     return {"loan_limits": SimpleLazyObject(_limits)}
 
 
+def _support_unread():
+    from chat.staff_views import unread_support_count
+    return unread_support_count()
+
+
 def staff_counts(request):
     """Pending counts for the staff side menu badges. Lazy: only staff pages that show them query."""
     if not request.path.startswith("/staff/"):
@@ -55,4 +60,5 @@ def staff_counts(request):
             lambda: LoanApplication.objects.filter(status__in=["PENDING", "REVIEW"]).count()),
         "nav_pending_withdrawals": SimpleLazyObject(
             lambda: WithdrawalRequest.objects.filter(status="processing").count()),
+        "nav_support_chats": SimpleLazyObject(_support_unread),
     }

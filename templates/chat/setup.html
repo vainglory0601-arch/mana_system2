@@ -1,0 +1,105 @@
+{% extends "chat/_base.html" %}
+{% load chat_icons %}
+{% block chat_title %}{% if editing %}Edit chat profile{% else %}Set up chat{% endif %}{% endblock %}
+
+{% block chat_css %}
+<style>
+.su-top{padding-bottom:84px;text-align:center;}
+.su-ph{position:relative;width:104px;height:104px;margin:16px auto 0;}
+.su-ph .ch-av{--s:104px;box-shadow:0 0 0 4px rgba(255,255,255,.12),0 18px 40px -12px rgba(0,0,0,.5);}
+.su-cam{position:absolute;right:-2px;bottom:-2px;width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:15px;
+  color:#0A2470;background:linear-gradient(to top right,#E9B52A,#FCE27A);border:3px solid #0A2470;cursor:pointer;}
+.su-card{margin:-60px 16px 0;padding:22px 18px;}
+.su-card .ch-field + .ch-field{margin-top:16px;}
+.su-at{position:relative;}
+.su-at i{position:absolute;left:18px;top:50%;transform:translateY(-50%);font-style:normal;font-weight:800;color:var(--ch-mut);pointer-events:none;}
+html #chRoot .su-at .ch-in{padding-left:34px;}
+.su-note{display:flex;gap:10px;margin:18px 0 0;padding:12px 14px;border-radius:16px;background:var(--ch-tint);font-size:12.5px;line-height:18px;color:#1e3a8a;}
+.su-note svg{font-size:15px;margin-top:1px;color:var(--ch-primary);}
+.su-foot{margin:18px 16px 0;}
+.su-rm{display:block;margin:10px auto 0;padding:6px 10px;border:0;background:none;font-size:12.5px;font-weight:700;color:var(--ch-gold-lt);}
+.su-count{float:right;margin-right:6px;font-weight:600;color:var(--ch-mut);text-transform:none;letter-spacing:0;}
+</style>
+{% endblock %}
+
+{% block chat_body %}
+<form method="post" enctype="multipart/form-data" id="suForm" novalidate>
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ next }}">
+  <input type="hidden" name="remove_photo" id="suRemove" value="">
+  <header class="ch-top su-top">
+    <div class="ch-bar">
+      <a class="ch-ib" href="{% if editing %}{% url 'chat_inbox' %}{% else %}{% url 'dashboard' %}{% endif %}" aria-label="Back">{% icon "back" %}</a>
+      <span class="ch-bar-t">{% if editing %}Chat profile{% else %}Welcome to chat{% endif %}</span>
+      <span class="ch-ib is-ghost"></span>
+    </div>
+    <div class="su-ph">
+      {% with p=prof %}
+      <span class="ch-av {% if p and p.photo %}is-photo{% else %}t{{ avatar.tone }}{% endif %}" id="suAv"
+            {% if p and p.photo %}style="background-image:url('{{ p.photo.url }}')"{% endif %} aria-hidden="true">{{ avatar.initials }}</span>
+      {% endwith %}
+      <label class="su-cam" for="suPhoto" aria-label="Choose a chat photo">{% icon "camera" %}</label>
+      <input type="file" name="photo" id="suPhoto" accept="image/*" hidden>
+    </div>
+    {% if prof and prof.photo %}<button type="button" class="su-rm" id="suRmBtn">Remove photo</button>{% endif %}
+    <h1 class="ch-h1">{% if editing %}Your chat profile{% else %}Create your chat profile{% endif %}</h1>
+    <p class="ch-sub">{% if editing %}This is how other members see you.{% else %}Talk with our Support team, friends and groups.{% endif %}</p>
+    {% if errors.photo %}<p class="ch-err" style="color:#fecaca">{{ errors.photo }}</p>{% endif %}
+  </header>
+
+  <div class="ch-card su-card">
+    <label class="ch-field">
+      <span>Display name</span>
+      <input class="ch-in" name="display_name" id="suName" value="{{ name }}" maxlength="40" autocomplete="nickname" placeholder="e.g. Maria" required>
+      {% if errors.display_name %}<p class="ch-err">{{ errors.display_name }}</p>{% endif %}
+    </label>
+    <label class="ch-field">
+      <span>Username</span>
+      <span class="su-at"><i>@</i><input class="ch-in" name="handle" id="suHandle" value="{{ handle }}" maxlength="24" autocapitalize="none" autocomplete="off" spellcheck="false" required></span>
+      {% if errors.handle %}<p class="ch-err">{{ errors.handle }}</p>{% else %}<p class="ch-hint">Friends can find you by this. Letters, numbers, dot or underscore.</p>{% endif %}
+    </label>
+    <label class="ch-field">
+      <span>About you <em class="su-count" id="suCount">{{ bio|length }}/140</em></span>
+      <textarea class="ch-in" name="bio" id="suBio" maxlength="140" rows="3" placeholder="Optional">{{ bio }}</textarea>
+    </label>
+    <p class="su-note">{% icon "lock" %}<span>Other members only see your name, username, this photo and “About you”. <b>Never</b> your phone number, loan or account details.</span></p>
+  </div>
+  <div class="su-foot"><button class="ch-btn is-gold is-full" type="submit">{% icon "circle-check" %}{% if editing %}Save changes{% else %}Start chatting{% endif %}</button></div>
+</form>
+{% endblock %}
+
+{% block chat_js %}
+<script>
+(function(){
+  'use strict';
+  var file=document.getElementById('suPhoto'), av=document.getElementById('suAv'), form=document.getElementById('suForm');
+  var name=document.getElementById('suName'), handle=document.getElementById('suHandle'), bio=document.getElementById('suBio');
+  var picked=null;
+  file.addEventListener('change',function(){
+    var f=file.files[0]; if(!f) return;
+    CH.shrink(f).then(function(s){
+      picked=s; av.className='ch-av is-photo'; av.style.backgroundImage="url('"+URL.createObjectURL(s)+"')";
+      document.getElementById('suRemove').value='';
+    });
+  });
+  var rm=document.getElementById('suRmBtn');
+  if(rm) rm.addEventListener('click',function(){ document.getElementById('suRemove').value='1'; picked=null; file.value='';
+    av.className='ch-av t0'; av.style.backgroundImage=''; rm.remove(); });
+  /* username: lowercase, allowed characters only, as you type */
+  handle.addEventListener('input',function(){ var v=handle.value.toLowerCase().replace(/^@+/,'').replace(/[^a-z0-9_.]/g,'').slice(0,24); if(v!==handle.value) handle.value=v; });
+  bio.addEventListener('input',function(){ document.getElementById('suCount').textContent=Array.from(bio.value).length+'/140'; });
+  name.addEventListener('input',function(){ if(av.classList.contains('is-photo')) return;
+    var p=name.value.trim().split(/\s+/).filter(Boolean); av.textContent=(p.slice(0,2).map(function(x){return x[0];}).join('')||'?').toUpperCase(); });
+  form.addEventListener('submit',function(e){
+    if(!picked) return;
+    e.preventDefault();
+    var fd=new FormData(form); fd.set('photo',picked,'photo.jpg');
+    var btn=form.querySelector('button[type=submit]'); btn.disabled=true;
+    fetch(location.href,{method:'POST',body:fd,credentials:'same-origin'}).then(function(r){
+      if(r.redirected){ location.href=r.url; return; }
+      return r.text().then(function(h){ document.open(); document.write(h); document.close(); });
+    }).catch(function(){ btn.disabled=false; CH.toast('Network error, please try again.'); });
+  });
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,93 @@
+{% extends "chat/_base.html" %}
+{% load chat_icons %}
+{% block chat_title %}{{ conv.title }}{% endblock %}
+
+{% block chat_css %}
+<style>
+.gi-top{padding-bottom:90px;text-align:center;}
+.gi-top .ch-av{--s:96px;margin:12px auto 0;box-shadow:0 0 0 4px rgba(255,255,255,.12);font-size:36px;}
+.gi-top h1{margin:14px 0 2px;font-size:24px;font-weight:800;color:#fff;}
+.gi-card{margin:-64px 16px 0;padding:16px;}
+.gi-acts{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.gi-sec{margin:0 12px;padding:6px;}
+.gi-own{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:800;color:var(--ch-gold-dk);background:#FEF6DD;}
+.gi-own svg{height:10px;}
+.gi-x{width:34px;height:34px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--ch-bad);background:#fef2f2;flex-shrink:0;}
+.gi-panel{display:none;margin:14px 16px 0;padding:16px;}
+.gi-panel.is-on{display:block;}
+.gi-panel form + form{margin-top:0;}
+.gi-rn{display:flex;gap:8px;}
+.gi-leave{margin:18px 16px 24px;}
+</style>
+{% endblock %}
+
+{% block chat_body %}
+<header class="ch-top gi-top">
+  <div class="ch-bar">
+    <a class="ch-ib" href="{% url 'chat_room' conv.pk %}" aria-label="Back to chat">{% icon "back" %}</a>
+    <span class="ch-bar-t">Group info</span>
+    <span class="ch-ib is-ghost"></span>
+  </div>
+  <span class="ch-av is-group t{{ head.tone }}">{% icon "users" %}</span>
+  <h1>{{ conv.title }}</h1>
+  <p class="ch-sub">{{ head.sub }} · created {{ conv.created_at|date:"M j, Y" }}</p>
+</header>
+
+<div class="ch-card gi-card">
+  <div class="gi-acts">
+    <a class="ch-btn is-line" href="{% url 'chat_room' conv.pk %}">{% icon "comment-dots" %}Open chat</a>
+    {% if is_owner %}<button type="button" class="ch-btn is-gold" id="giAddBtn">{% icon "user-plus" %}Add people</button>
+    {% else %}<button type="button" class="ch-btn is-line" disabled title="Only the group owner can add people">{% icon "lock" %}Owner adds</button>{% endif %}
+  </div>
+</div>
+
+{% if is_owner %}
+<div class="ch-card gi-panel" id="giAdd">
+  <form method="post" action="{% url 'chat_group_action' conv.pk %}" id="giAddForm">{% csrf_token %}<input type="hidden" name="action" value="add">
+    {% include "chat/_picker.html" with exclude=member_handles max_pick=room_left %}
+    <button class="ch-btn is-gold is-full" style="margin-top:12px" id="giAddGo" type="submit" disabled>Add to group</button>
+  </form>
+</div>
+<div class="ch-card gi-panel is-on">
+  <form method="post" action="{% url 'chat_group_action' conv.pk %}" class="gi-rn">{% csrf_token %}<input type="hidden" name="action" value="rename">
+    <input class="ch-in" name="title" value="{{ conv.title }}" maxlength="40" minlength="2" aria-label="Group name" required>
+    <button class="ch-btn is-sm" type="submit" style="height:52px">Rename</button>
+  </form>
+</div>
+{% endif %}
+
+<div class="ch-pad"><p class="ch-sec"><span>{{ members|length }} member{{ members|length|pluralize }}</span><span style="font-weight:600;color:var(--ch-mut)">max {{ max }}</span></p></div>
+<div class="ch-card gi-sec">
+  {% for p in members %}
+  <div class="ch-row">
+    <a href="{% url 'chat_profile' p.handle %}" style="display:contents">
+      <span class="ch-av {% if p.photo %}is-photo{% else %}t{{ p.tone }}{% endif %}" style="--s:44px;{% if p.photo %}background-image:url('{{ p.photo }}');{% endif %}">{{ p.initials }}{% if p.online %}<span class="ch-on"></span>{% endif %}</span>
+      <span class="ch-row-m"><span class="ch-row-t"><b>{{ p.name }}{% if p.me %} (you){% endif %}</b>{% if p.owner %}<span class="gi-own">{% icon "crown" %}Owner</span>{% endif %}</span><span class="ch-row-p">@{{ p.handle }}</span></span>
+    </a>
+    {% if is_owner and not p.me %}
+    <form method="post" action="{% url 'chat_group_action' conv.pk %}" data-confirm="Remove {{ p.name }} from the group?">{% csrf_token %}<input type="hidden" name="action" value="remove"><input type="hidden" name="user" value="{{ p.id }}">
+      <button class="gi-x" type="submit" aria-label="Remove {{ p.name }}">{% icon "user-minus" %}</button></form>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+
+<form class="gi-leave" method="post" action="{% url 'chat_group_action' conv.pk %}" data-confirm="Leave “{{ conv.title }}”? You will stop getting its messages.">{% csrf_token %}<input type="hidden" name="action" value="leave">
+  <button class="ch-btn is-bad is-full" type="submit">{% icon "leave" %}Leave group</button>
+</form>
+{% endblock %}
+
+{% block chat_js %}
+<script>
+(function(){
+  document.querySelectorAll('form[data-confirm]').forEach(function(f){
+    f.addEventListener('submit',function(e){ if(!confirm(f.dataset.confirm)) e.preventDefault(); });
+  });
+  var btn=document.getElementById('giAddBtn');
+  if(btn){
+    btn.addEventListener('click',function(){ var p=document.getElementById('giAdd'); p.classList.toggle('is-on'); if(p.classList.contains('is-on')) document.getElementById('pkQ').focus(); });
+    document.getElementById('pk').addEventListener('pick',function(e){ var g=document.getElementById('giAddGo'); g.disabled=!e.detail.count; g.textContent=e.detail.count?'Add '+e.detail.count+' to group':'Add to group'; });
+  }
+})();
+</script>
+{% endblock %}

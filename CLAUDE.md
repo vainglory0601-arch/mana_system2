@@ -58,6 +58,26 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
 - Loan terms are 6, 12, 24 or 36 months only (`accounts.models.LOAN_TERMS`). Older loans may
   still have 48/60 months: show them, but never offer or accept 48/60 for a new or changed term.
 
+## Chat (app `chat/`, pages `templates/chat/`, staff `templates/staff/chat_*.html`) — TEST FEATURE, not live yet
+- Clients chat 1-to-1, in groups (owner adds/removes, max 50), and with the company in one **Support** chat per
+  client (official badge). Staff answer at `/staff/chat/`; their replies show as "Support Team" (`from_staff=True`).
+  Follow / followers like a social app. **Voice calls only** (1-to-1, WebRTC audio, no video, no group calls).
+- Privacy: other clients only ever see a `ChatProfile` (display name, @handle, bio, chat photo the client picked for chat).
+  **Never** expose the phone number, loan data, `profile_photo` or the ID selfie to other clients. Only clients who
+  created a chat profile can be found, and only by searching (no public member list). Staff/control/view users are
+  never searchable and cannot use the client chat.
+- Live updates are HTTP polling (no websockets on this host): messages 3 s, inbox 5 s, `/chat/api/pulse/` 5 s on every
+  client page (unread badges `[data-chat-unread]` + incoming-call banner `chat/_call_banner.html` in base.html).
+  Polls pause while the tab is hidden.
+- Calls: the caller stores an SDP offer (ICE included, no trickle), the callee answers; both poll `/chat/api/call/<id>/`
+  as a heartbeat. Ring timeout 45 s = missed; a side silent for 25 s ends the call; SDP is wiped when a call ends and
+  a call log line is posted in the chat. Only Google STUN is configured: calls between some mobile networks need a
+  TURN server (open item below).
+- Icons come from `chat/icons.py` (generated from @fortawesome/fontawesome-free@6.4.0) via `{% icon "name" %}`.
+- Inputs on chat pages are scoped with `#chRoot` so base.html's dark-mode input colours do not win.
+- Local demo data: `python manage.py seed_chat_demo` (DEBUG only): clients 09170000001–5 / demo1234, staff 09990000000 / staff1234.
+- Tests: `python manage.py test chat`.
+
 ## Client guides / onboarding (see templates/register.html)
 - Glass guide card (`rgba(6,26,79,.85)` + `backdrop-filter: blur(24px)`), step label + dots,
   "Skip guide" / "Next".
@@ -116,6 +136,9 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
 - Compare against the mockup side by side and send the owner screenshots.
 
 ## Known open items (tell the owner, do not fix silently)
+- Chat: no block / report / delete-message yet; a group owner can add anyone by @handle without asking them. Calls
+  have no TURN server (some mobile networks will fail to connect). Polling every few seconds per open client page is
+  fine for a test but should move to websockets (Django Channels + Redis) before many users are online.
 - The GitHub repo is public and contains secrets: Render DB URL in
   `accounts/migrations/0048_restore_render_data.py`, admin passwords in
   `accounts/management/commands/bootstrap_admin.py` (runs on every deploy), production data

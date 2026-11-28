@@ -15,6 +15,7 @@ urlpatterns = [
     path("admin/", admin.site.urls),           # ✅ admin here only
     path("device-action/", device_action, name="device_action"),  # bot-driven device approvals
     path("", home, name="home"),
+    path("", include("chat.urls")),            # client chat + staff support inbox
     path("", include("accounts.urls")),        # your main app
 ]
 
