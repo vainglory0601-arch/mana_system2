@@ -81,6 +81,16 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   as a heartbeat. Ring timeout 45 s = missed; a side silent for 25 s ends the call; SDP is wiped when a call ends and
   a call log line is posted in the chat. Only Google STUN is configured: calls between some mobile networks need a
   TURN server (open item below).
+- Message kinds: text, photo, **voice message** (recorded in the page as 16 kHz mono WAV so it plays on every phone,
+  1 s – 2 min), **file** (PDF / Word / Excel / PowerPoint only, 10 MB, extension + first-bytes check, stored under a
+  random name, original name shown), **sticker** (`services.STICKERS`, drawn in navy / gold), **location** (Support
+  chat only, Google Maps link, no map service needed). Voice and files use `chat/storage.attachment_storage` (Cloudinary
+  "raw" storage on the live site: the default Cloudinary storage takes images only).
+- Calling Support: the client's call rings in the staff panel (`staff/_call_banner.html` on every staff page, pulse
+  `/staff/chat/api/pulse/`); the first staff member to answer takes it (`callee` is empty until then), others see
+  "Answered by another team member". Staff can also call a client from the Support chat ("Call in app"). Unanswered →
+  "Ask us to call you back" (`CallbackRequest`, one open per client, listed on top of the staff Support inbox with
+  Mark done). Both call pages share `chat/_call_engine.html`.
 - Icons come from `chat/icons.py` (generated from @fortawesome/fontawesome-free@6.4.0) via `{% icon "name" %}`.
 - Inputs on chat pages are scoped with `#chRoot` so base.html's dark-mode input colours do not win.
 - Local demo data: `python manage.py seed_chat_demo` (DEBUG only): clients 09170000001–5 / demo1234, staff 09990000000 / staff1234.
@@ -146,8 +156,7 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
 ## Known open items (tell the owner, do not fix silently)
 - ID card photos and other uploads are on Cloudinary with public URLs (anyone with the link can open them). Face scans
   avoid this by living in the database; moving ID photos to private/authenticated delivery is still open.
-- Chat part 2 agreed but not built yet: voice messages, files, stickers, location (Support chat only), calling
-  Support from the staff panel + "call me back" request.
+- Chat attachments (voice messages, files) are on Cloudinary raw storage with public, unguessable URLs, like photos.
 - Chat: no block / report / delete-message yet; a group owner can add anyone by @handle without asking them. Calls
   have no TURN server (some mobile networks will fail to connect). Polling every few seconds per open client page is
   fine for a test but should move to websockets (Django Channels + Redis) before many users are online.

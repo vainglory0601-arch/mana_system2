@@ -349,3 +349,124 @@ class VerifyAndPhotoTests(TestCase):
         self.assertNotEqual(r.status_code, 200)
         self.assertNotEqual(self.client.post(reverse("staff_verify_detail", args=[scan.pk]), {"action": "approve"}).status_code, 200)
         self.assertEqual(ChatProfile.objects.get(user=self.a).verify_status, "PENDING")
+
+
+def _wav(seconds=2, rate=16000):
+    import struct
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    n = rate * seconds
+    head = (b"RIFF" + struct.pack("<I", 36 + n * 2) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16)
+            + b"data" + struct.pack("<I", n * 2))
+    return SimpleUploadedFile("voice.wav", head + b"\0\0" * n, content_type="audio/wav")
+
+
+class RichMessageTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.a = client_user("09170000001", "Ana Cruz", "ana")
+        self.b = client_user("09170000002", "Ben Reyes", "ben")
+        self.d = S.direct_conversation(self.a, self.b)
+        self.sup = S.support_conversation(self.a)
+        self.client.force_login(self.a)
+
+    def send(self, conv, **data):
+        return self.client.post(reverse("chat_api_send", args=[conv.pk]), data)
+
+    def test_sticker(self):
+        self.assertTrue(self.send(self.d, kind="STICKER", body="salamat").json()["ok"])
+        self.assertEqual(self.send(self.d, kind="STICKER", body="<script>").status_code, 400)
+        self.assertIn("Sticker", S.inbox(self.b)[0]["preview"])
+
+    def test_location_only_in_support(self):
+        self.assertEqual(self.send(self.d, kind="LOCATION", body="14.5995,120.9842,20").status_code, 400)
+        r = self.send(self.sup, kind="LOCATION", body="14.5995,120.9842,20")
+        self.assertEqual(r.json()["message"]["body"], "14.599500,120.984200,20")
+        self.assertEqual(self.send(self.sup, kind="LOCATION", body="999,0,1").status_code, 400)
+
+    def test_files_are_checked(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        ok = SimpleUploadedFile("Payslip May.pdf", b"%PDF-1.4 hello", content_type="application/pdf")
+        m = self.send(self.d, kind="FILE", file=ok).json()["message"]
+        self.assertEqual((m["kind"], m["file_name"]), ("FILE", "Payslip May.pdf"))
+        self.assertTrue(m["file"].endswith(".pdf") and "Payslip" not in m["file"])      # random stored name
+        fake = SimpleUploadedFile("virus.pdf", b"MZ\x90\x00 not a pdf", content_type="application/pdf")
+        self.assertEqual(self.send(self.d, kind="FILE", file=fake).status_code, 400)
+        exe = SimpleUploadedFile("run.exe", b"MZ", content_type="application/octet-stream")
+        self.assertEqual(self.send(self.d, kind="FILE", file=exe).status_code, 400)
+
+    def test_voice_message(self):
+        m = self.send(self.d, kind="AUDIO", file=_wav(3)).json()["message"]
+        self.assertEqual((m["kind"], m["duration"]), ("AUDIO", 3))
+        self.assertEqual(self.send(self.d, kind="AUDIO", file=_wav(200)).status_code, 400)     # over 2 minutes
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        self.assertEqual(self.send(self.d, kind="AUDIO", file=SimpleUploadedFile("v.wav", b"nope" * 20)).status_code, 400)
+        self.assertIn("Voice message", S.inbox(self.b)[0]["preview"])
+
+
+class SupportCallTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.a = client_user("09170000001", "Ana Cruz", "ana")
+        self.s1 = User.objects.create_user(phone="09990000001", password="pw", is_staff=True)
+        self.s2 = User.objects.create_user(phone="09990000002", password="pw", is_staff=True)
+        self.sup = S.support_conversation(self.a)
+
+    def as_(self, u):
+        self.client.force_login(u)
+        self.client.cookies["staff_sessionid"] = self.client.cookies["sessionid"].value
+
+    def test_client_calls_support_first_staff_wins(self):
+        self.as_(self.a)
+        cid = self.client.post(reverse("chat_api_call_start", args=[self.sup.pk]), {"offer": "o"}).json()["id"]
+        self.as_(self.s1)
+        calls = self.client.get(reverse("staff_chat_api_pulse")).json()["calls"]
+        self.assertEqual([c["id"] for c in calls], [cid])
+        self.assertEqual(self.client.get(reverse("staff_chat_api_call", args=[cid])).json()["offer"], "o")
+        self.assertTrue(self.client.post(reverse("staff_chat_api_call_answer", args=[cid]), {"answer": "a"}).json()["ok"])
+        self.as_(self.s2)
+        self.assertEqual(self.client.post(reverse("staff_chat_api_call_answer", args=[cid]), {"answer": "a"}).status_code, 409)
+        self.assertEqual(self.client.get(reverse("staff_chat_api_pulse")).json()["calls"], [])
+        self.as_(self.a)
+        st = self.client.get(reverse("chat_api_call", args=[cid])).json()
+        self.assertEqual((st["status"], st["answer"]), ("ACTIVE", "a"))
+        self.as_(self.s1)
+        self.client.post(reverse("staff_chat_api_call_end", args=[cid]))
+        self.assertEqual(Call.objects.get(pk=cid).status, Call.ENDED)
+
+    def test_staff_calls_client(self):
+        self.as_(self.s1)
+        r = self.client.get(reverse("staff_chat_call_start", args=[self.sup.pk]))
+        self.assertEqual(r.status_code, 200)
+        cid = self.client.post(reverse("staff_chat_api_call_start", args=[self.sup.pk]), {"offer": "o"}).json()["id"]
+        self.as_(self.a)
+        pulse = self.client.get(reverse("chat_api_pulse")).json()
+        self.assertEqual((pulse["call"]["id"], pulse["call"]["name"]), (cid, S.SUPPORT_NAME))
+        self.assertTrue(self.client.post(reverse("chat_api_call_answer", args=[cid]), {"answer": "a"}).json()["ok"])
+        self.client.post(reverse("chat_api_call_end", args=[cid]))
+        msg = self.sup.messages.filter(kind=Message.CALL).last()
+        self.assertTrue(msg.from_staff)
+
+    def test_missed_support_call_and_callback(self):
+        from chat.models import CallbackRequest
+        self.as_(self.a)
+        cid = self.client.post(reverse("chat_api_call_start", args=[self.sup.pk]), {"offer": "o"}).json()["id"]
+        Call.objects.filter(pk=cid).update(created_at=timezone.now() - timedelta(seconds=60))
+        self.assertEqual(self.client.get(reverse("chat_api_call", args=[cid])).json()["status"], "MISSED")
+        self.assertTrue(self.client.post(reverse("chat_api_callback")).json()["new"])
+        self.assertFalse(self.client.post(reverse("chat_api_callback")).json()["new"])       # only one open
+        self.as_(self.s1)
+        self.assertContains(self.client.get(reverse("staff_chat")), "Call-back requests")
+        req = CallbackRequest.objects.get()
+        self.client.post(reverse("staff_chat_callback_done", args=[req.pk]))
+        self.assertEqual(CallbackRequest.objects.get().status, "DONE")
+
+    def test_clients_cannot_use_staff_call_api(self):
+        self.as_(self.a)
+        cid = self.client.post(reverse("chat_api_call_start", args=[self.sup.pk]), {"offer": "o"}).json()["id"]
+        b = client_user("09170000002", "Ben", "ben")
+        self.as_(b)
+        self.assertNotEqual(self.client.get(reverse("staff_chat_api_pulse")).status_code, 200)
+        self.assertNotEqual(self.client.post(reverse("staff_chat_api_call_answer", args=[cid]), {"answer": "x"}).status_code, 200)
+        self.assertEqual(Call.objects.get(pk=cid).status, Call.RINGING)

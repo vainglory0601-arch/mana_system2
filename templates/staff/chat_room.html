@@ -32,6 +32,14 @@
 .scr-bar textarea:focus{border-color:var(--sx-green);}
 .scr-more{display:block;margin:0 auto 8px;padding:6px 12px;border:0;border-radius:999px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;color:var(--sx-info);background:var(--sx-info-bg);}
 .scr-more[hidden]{display:none;}
+.scr-cb{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0;padding:10px 18px;border-bottom:1px solid var(--sx-line);font-size:13px;color:var(--sx-ok);background:var(--sx-ok-bg);}
+.scr-cb span{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.scr-cb svg{display:inline-block;height:13px;}
+.scr-b audio{display:block;margin-top:8px;width:240px;max-width:100%;height:36px;}
+a.scr-file{display:block;text-decoration:none!important;}
+.scr-m.is-mine a.scr-file{color:#fff;}
+.scr-stk{padding:10px 14px;border-radius:18px;text-align:center;font-weight:800;color:#FCE27A;background:linear-gradient(150deg,#0A2470,#061A4F);}
+.scr-stk span{display:block;font-size:40px;line-height:48px;}
 .scr-side{padding:18px;}
 .scr-side h3{margin:0 0 12px;font-size:13px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--sx-mut);}
 .scr-side dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:8px 12px;font-size:13.5px;}
@@ -47,8 +55,15 @@
     <div class="scr-head">
       <a class="sc-btn" href="{% url 'staff_chat' %}" style="height:36px;padding:0 12px" aria-label="All support chats">{% icon "back" %}</a>
       <span class="sc-av t{{ tone }}">{{ initials }}</span>
-      <div><b>{{ name }}</b><small>{{ client.phone }}{% if prof %} · @{{ prof.handle }}{% endif %}</small></div>
+      <div style="flex:1;min-width:0"><b>{{ name }}</b><small>{{ client.phone }}{% if prof %} · @{{ prof.handle }}{% endif %}</small></div>
+      <a class="sc-btn is-gold" href="{% url 'staff_chat_call_start' conv.pk %}" style="height:38px">{% icon "phone" %}Call in app</a>
     </div>
+    {% for cb in callbacks %}
+    <form class="scr-cb" method="post" action="{% url 'staff_chat_callback_done' cb.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}">
+      <span>{% icon "phone-back" %}<b>Call-back requested</b> {{ cb.created_at|timesince }} ago · call {{ client.phone }} or use “Call in app”</span>
+      <button class="sc-btn" type="submit" style="height:34px;padding:0 12px">{% icon "check" %}Mark done</button>
+    </form>
+    {% endfor %}
     <div class="scr-scroll" id="scrScroll"><button type="button" class="scr-more" id="scrMore" hidden>Load earlier messages</button><div id="scrList"></div></div>
     <form class="scr-bar" id="scrForm">
       <textarea id="scrIn" rows="1" maxlength="2000" placeholder="Reply as Support Team… (Enter to send, Shift+Enter for a new line)"></textarea>
@@ -68,12 +83,13 @@
     <p class="scr-tip">Replies are signed “Support Team”. Never ask a client for their password or OTP in chat.</p>
   </aside>
 </div>
-{{ data|json_script:"scrData" }}
+{{ data|json_script:"scrData" }}{{ stickers|json_script:"scrStk" }}
 {% endblock %}
 {% block extra_js %}
 <script>
 (function(){
   'use strict';
+  var STK=JSON.parse(document.getElementById('scrStk').textContent);
   var D=JSON.parse(document.getElementById('scrData').textContent), list=document.getElementById('scrList'), sc=document.getElementById('scrScroll');
   var input=document.getElementById('scrIn'), btn=document.getElementById('scrSend'), form=document.getElementById('scrForm');
   var URLS={msgs:'{% url "staff_chat_api_messages" conv.pk %}',send:'{% url "staff_chat_api_send" conv.pk %}'};
@@ -91,7 +107,11 @@
       if(m.kind==='CALL'){ h+='<p class="scr-call">📞 '+esc(m.body)+'</p>'; return; }
       h+='<div class="scr-m'+(m.mine?' is-mine':'')+'"><div class="scr-col">';
       if(m.image) h+='<a class="scr-img" href="'+esc(m.image)+'" target="_blank" rel="noopener"><img src="'+esc(m.image)+'" alt="Photo" loading="lazy"></a>';
-      if(m.body) h+='<div class="scr-b">'+esc(m.body)+'</div>';
+      if(m.kind==='AUDIO') h+='<div class="scr-b">🎤 Voice message · '+Math.floor(m.duration/60)+':'+String(m.duration%60).padStart(2,'0')+'<audio controls preload="none" src="'+esc(m.file)+'"></audio></div>';
+      else if(m.kind==='FILE') h+='<a class="scr-b scr-file" href="'+esc(m.file)+'" target="_blank" rel="noopener">📎 '+esc(m.file_name)+' <small>('+Math.max(1,Math.round(m.file_size/1024))+' KB)</small></a>';
+      else if(m.kind==='STICKER'){ var st=STK[m.body]||['🙂',m.body]; h+='<div class="scr-stk"><span>'+st[0]+'</span>'+esc(st[1])+'</div>'; }
+      else if(m.kind==='LOCATION'){ var p=String(m.body).split(','); h+='<a class="scr-b scr-file" href="https://www.google.com/maps?q='+encodeURIComponent(p[0]+','+p[1])+'" target="_blank" rel="noopener">📍 Location shared (±'+(+p[2]||0)+' m) · open map</a>'; }
+      else if(m.body) h+='<div class="scr-b">'+esc(m.body)+'</div>';
       h+='<span class="scr-meta">'+(m.mine?'Support Team · ':'')+hm(d)+(m.mine&&m.id<=readUpto?' · Seen':'')+'</span></div></div>';
     });
     list.innerHTML=h;

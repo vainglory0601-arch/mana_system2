@@ -166,10 +166,14 @@ def api_pulse(request):
     data = {"ok": True, "unread": S.unread_total(request.user), "call": None}
     c = S.open_call_of(request.user)
     if c and c.status == Call.RINGING and c.callee_id == request.user.pk:
-        p = S.person(c.caller, request.user)
-        data["call"] = {"id": c.pk, "name": p["name"] if p else "Someone", "url": reverse("chat_call", args=[c.pk]),
-                        "photo": p["photo"] if p else "", "initials": p["initials"] if p else "?",
-                        "tone": p["tone"] if p else 0}
+        if c.conversation.kind == Conversation.SUPPORT:
+            data["call"] = {"id": c.pk, "name": S.SUPPORT_NAME, "official": True, "url": reverse("chat_call", args=[c.pk]),
+                            "photo": "", "initials": "", "tone": 0}
+        else:
+            p = S.person(c.caller, request.user)
+            data["call"] = {"id": c.pk, "name": p["name"] if p else "Someone", "url": reverse("chat_call", args=[c.pk]),
+                            "photo": p["photo"] if p else "", "initials": p["initials"] if p else "?",
+                            "tone": p["tone"] if p else 0}
     return JsonResponse(data)
 
 
@@ -188,7 +192,8 @@ def room(request, conv_id):
     }
     return render(request, "chat/room.html", {
         "conv": conv, "head": head, "data": data,
-        "can_call": conv.kind == Conversation.DIRECT and head.get("other") is not None,
+        "can_call": conv.kind == Conversation.SUPPORT or (conv.kind == Conversation.DIRECT and head.get("other") is not None),
+        "stickers": S.STICKERS, "max_voice": S.MAX_VOICE_SECONDS,
     })
 
 
@@ -221,6 +226,13 @@ def api_send(request, conv_id):
         return JsonResponse({"ok": False, "error": "Slow down a little — too many messages."}, status=429)
     body = (request.POST.get("body") or "").replace("\r\n", "\n").strip()
     img = request.FILES.get("image")
+    kind = request.POST.get("kind", "")
+    if kind in (Message.AUDIO, Message.FILE, Message.STICKER, Message.LOCATION):
+        try:
+            m = _send_rich(conv, request.user, kind, request)
+        except ValueError as e:
+            return JsonResponse({"ok": False, "error": str(e)}, status=400)
+        return JsonResponse({"ok": True, "message": S.serialize(m, request.user)})
     if img:
         try:
             m = S.post(conv, request.user, Message.IMAGE, body[:S.MAX_BODY], image=_clean_image(img))
@@ -233,6 +245,38 @@ def api_send(request, conv_id):
             return JsonResponse({"ok": False, "error": f"Messages can be up to {S.MAX_BODY} characters."}, status=400)
         m = S.post(conv, request.user, Message.TEXT, body)
     return JsonResponse({"ok": True, "message": S.serialize(m, request.user)})
+
+
+def _send_rich(conv, user, kind, request):
+    """Voice message, document, sticker or location (location: Support chat only)."""
+    if kind == Message.STICKER:
+        code = request.POST.get("body", "")
+        if code not in S.STICKERS:
+            raise ValueError("Unknown sticker.")
+        return S.post(conv, user, Message.STICKER, code)
+    if kind == Message.LOCATION:
+        if conv.kind != Conversation.SUPPORT:
+            raise ValueError("Location can only be shared with our Support team.")
+        return S.post(conv, user, Message.LOCATION, S.parse_location(request.POST.get("body")))
+    f = request.FILES.get("file")
+    if not f:
+        raise ValueError("Nothing to send.")
+    if kind == Message.AUDIO:
+        secs = S.check_voice(f)
+        size = f.size
+        f.name = f"{uuid.uuid4().hex}.wav"
+        return S.post(conv, user, Message.AUDIO, file=f, file_name="Voice message", file_size=size, duration=secs)
+    name, ext = S.check_file(f)
+    size = f.size
+    f.name = f"{uuid.uuid4().hex}.{ext}"
+    return S.post(conv, user, Message.FILE, file=f, file_name=name, file_size=size)
+
+
+@require_POST
+@api
+def api_callback(request):
+    _req, made = S.request_callback(request.user)
+    return JsonResponse({"ok": True, "new": made})
 
 
 # ── people & follows ───────────────────────────────────────────────────────
@@ -434,10 +478,11 @@ def group_action(request, conv_id):
 @client_page
 def call_start_page(request, conv_id):
     conv = my_conversation(request, conv_id)
-    if conv.kind != Conversation.DIRECT:
+    if conv.kind not in (Conversation.DIRECT, Conversation.SUPPORT):
         return redirect("chat_room", conv.pk)
     head = S.header_of(conv, request.user)
-    return render(request, "chat/call.html", {"conv": conv, "head": head, "role": "caller", "call": None})
+    return render(request, "chat/call.html", {"conv": conv, "head": head, "role": "caller", "call": None,
+                                              "cfg": _call_cfg("caller", None, conv, head)})
 
 
 @client_page
@@ -448,7 +493,14 @@ def call_page(request, call_id):
     S.tidy_call(call)
     role = "caller" if call.caller_id == request.user.pk else "callee"
     head = S.header_of(call.conversation, request.user)
-    return render(request, "chat/call.html", {"conv": call.conversation, "head": head, "role": role, "call": call})
+    return render(request, "chat/call.html", {"conv": call.conversation, "head": head, "role": role, "call": call,
+                                              "cfg": _call_cfg(role, call, call.conversation, head)})
+
+
+def _call_cfg(role, call, conv, head):
+    return {"role": role, "call": call.pk if call else None, "name": head["name"],
+            "start": reverse("chat_api_call_start", args=[conv.pk]),
+            "state": reverse("chat_api_call", args=[0])[:-2], "open": bool(call and call.status in Call.OPEN)}
 
 
 def _call_json(call, me):
@@ -466,10 +518,11 @@ def _call_json(call, me):
 @api
 def api_call_start(request, conv_id):
     conv = my_conversation(request, conv_id)
-    if conv.kind != Conversation.DIRECT:
+    if conv.kind not in (Conversation.DIRECT, Conversation.SUPPORT):
         return JsonResponse({"ok": False, "error": "Calls work in one-to-one chats only."}, status=400)
-    other = S.other_member(conv, request.user)
-    if other is None or not S.is_client(other):
+    support = conv.kind == Conversation.SUPPORT
+    other = None if support else S.other_member(conv, request.user)
+    if not support and (other is None or not S.is_client(other)):
         return JsonResponse({"ok": False, "error": "This person can't be called."}, status=400)
     if throttled(request.user, "call", 10, 600):
         return JsonResponse({"ok": False, "error": "Too many calls. Please wait a few minutes."}, status=429)
@@ -478,7 +531,7 @@ def api_call_start(request, conv_id):
         return JsonResponse({"ok": False, "error": "Call setup failed."}, status=400)
     if S.open_call_of(request.user):
         return JsonResponse({"ok": False, "error": "You are already in a call."}, status=409)
-    if S.open_call_of(other):
+    if other is not None and S.open_call_of(other):
         S.post(conv, request.user, Message.CALL, "Missed voice call (busy)")
         return JsonResponse({"ok": False, "error": "busy"}, status=409)
     now = timezone.now()

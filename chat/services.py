@@ -7,7 +7,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, OuterRef, Q, Subquery
 from django.utils import timezone
 
-from .models import Call, ChatProfile, Conversation, FaceScan, Follow, Membership, Message
+from .models import Call, CallbackRequest, ChatProfile, Conversation, FaceScan, Follow, Membership, Message
 
 SUPPORT_NAME = "Support Team"
 MAX_BODY = 2000
@@ -184,7 +184,7 @@ def header_of(conv, me):
     """Name / avatar / subtitle of a conversation as `me` sees it."""
     if conv.kind == Conversation.SUPPORT:
         return {"name": SUPPORT_NAME, "official": True, "initials": "", "tone": 0, "photo": "",
-                "sub": "Official · we respond as soon as possible", "other": None}
+                "sub": "Official account", "other": None}
     if conv.kind == Conversation.GROUP:
         n = conv.memberships.count()
         return {"name": conv.title or "Group", "group": True, "photo": "", "other": None,
@@ -250,13 +250,22 @@ def preview_of(m, me):
         return who + "📷 Photo"
     if m.kind == Message.CALL:
         return "📞 " + m.body
+    if m.kind == Message.AUDIO:
+        return who + f"🎤 Voice message ({m.duration // 60}:{m.duration % 60:02d})"
+    if m.kind == Message.FILE:
+        return who + "📎 " + (m.file_name or "File")
+    if m.kind == Message.STICKER:
+        return who + (STICKERS.get(m.body, ("🙂", ""))[0]) + " Sticker"
+    if m.kind == Message.LOCATION:
+        return who + "📍 Location"
     return (who + m.body)[:90]
 
 
 # ── messages ────────────────────────────────────────────────────────────────
-def post(conv, sender, kind, body="", image=None, from_staff=False):
+def post(conv, sender, kind, body="", image=None, from_staff=False, **extra):
+    """extra: file, file_name, file_size, duration (voice messages and documents)."""
     m = Message.objects.create(conversation=conv, sender=sender, kind=kind, body=(body or "")[:MAX_BODY],
-                               image=image, from_staff=from_staff)
+                               image=image, from_staff=from_staff, **extra)
     Conversation.objects.filter(pk=conv.pk).update(last_message_at=m.created_at)
     if sender is not None and not from_staff:
         Membership.objects.filter(conversation=conv, user=sender).update(last_read_id=m.pk)
@@ -269,6 +278,8 @@ def serialize(m, me, staff_view=False):
     mine = (m.from_staff if staff_view else (m.sender_id == me.pk and not m.from_staff))
     d = {"id": m.id, "kind": m.kind, "body": m.body, "image": _url(m.image), "mine": mine,
          "at": timezone.localtime(m.created_at).isoformat(), "from_staff": m.from_staff, "sender": None}
+    if m.kind in (Message.AUDIO, Message.FILE):
+        d.update(file=_url(m.file), file_name=m.file_name, file_size=m.file_size, duration=m.duration)
     if m.kind != Message.SYSTEM and not mine:
         if m.from_staff:
             d["sender"] = {"name": SUPPORT_NAME, "official": True, "initials": "", "tone": 0, "photo": ""}
@@ -324,8 +335,35 @@ def finish_call(call, status):
     else:
         text = {Call.MISSED: "Missed voice call", Call.DECLINED: "Declined voice call",
                 Call.CANCELLED: "Cancelled voice call", Call.ENDED: "Voice call"}[status]
-    post(c.conversation, c.caller, Message.CALL, text)
+    caller_is_staff = c.caller.is_staff or c.caller.is_superuser
+    post(c.conversation, c.caller, Message.CALL, text, from_staff=caller_is_staff)
     return call
+
+
+def ringing_support_calls():
+    """Clients' calls to Support that no staff member has answered yet (oldest first)."""
+    out = []
+    for c in (Call.objects.filter(status=Call.RINGING, callee__isnull=True, conversation__kind=Conversation.SUPPORT)
+              .select_related("caller__chat_profile").order_by("id")[:10]):
+        tidy_call(c)
+        if c.status == Call.RINGING:
+            out.append(c)
+    return out
+
+
+def open_callbacks(user=None):
+    qs = CallbackRequest.objects.filter(status=CallbackRequest.OPEN).select_related("user", "user__chat_profile").order_by("created_at")
+    return list(qs.filter(user=user) if user is not None else qs[:100])
+
+
+def request_callback(user):
+    """One open call-back request per client; noted in their Support chat."""
+    req = CallbackRequest.objects.filter(user=user, status=CallbackRequest.OPEN).first()
+    if req:
+        return req, False
+    req = CallbackRequest.objects.create(user=user)
+    post(support_conversation(user), None, Message.SYSTEM, "📞 Call-back requested. Our team will call you soon.")
+    return req, True
 
 
 def open_call_of(user):
@@ -390,3 +428,68 @@ def remove_badge(user, staff):
     ChatProfile.objects.filter(user=user).update(verify_status=ChatProfile.NONE, verified_at=None, verified_by=None,
                                                  verify_updated_at=timezone.now(),
                                                  verify_note="Your badge was removed by our team.")
+
+
+# ── rich messages ──────────────────────────────────────────────────────────
+# Sticker set (code -> emoji, label, style). The page draws them in the Loan Portal navy / gold style.
+STICKERS = {
+    "hello": ("👋", "Hello!", "navy"), "salamat": ("🙏", "Salamat po!", "gold"), "thanks": ("💛", "Thank you!", "navy"),
+    "ok": ("👌", "OK!", "gold"), "yes": ("✅", "Yes!", "navy"), "wait": ("⏳", "Wait lang", "gold"),
+    "congrats": ("🎉", "Congrats!", "navy"), "love": ("❤️", "Love it", "gold"), "haha": ("😂", "Haha", "navy"),
+    "money": ("💰", "Approved!", "gold"), "home": ("🏠", "At home", "navy"), "onmyway": ("🛵", "On my way", "gold"),
+    "goodnight": ("🌙", "Good night", "navy"), "ingat": ("🤗", "Ingat!", "gold"), "sorry": ("🥺", "Sorry po", "navy"),
+    "fighting": ("💪", "Kaya natin!", "gold"),
+}
+FILE_TYPES = {                     # extension -> allowed first bytes
+    "pdf": (b"%PDF",), "docx": (b"PK\x03\x04",), "xlsx": (b"PK\x03\x04",), "pptx": (b"PK\x03\x04",),
+    "doc": (b"\xd0\xcf\x11\xe0",), "xls": (b"\xd0\xcf\x11\xe0",),
+}
+MAX_FILE = 10 * 1024 * 1024
+MAX_VOICE_SECONDS = 120
+
+
+def check_file(f):
+    """Return (safe display name, extension) or raise ValueError. Only office / PDF files, 10 MB."""
+    import os
+    import re as _re
+    name = os.path.basename(f.name or "file")
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    if ext not in FILE_TYPES:
+        raise ValueError("Only PDF, Word, Excel or PowerPoint files can be sent.")
+    if f.size > MAX_FILE:
+        raise ValueError("Files can be up to 10 MB.")
+    head = f.read(8)
+    f.seek(0)
+    if not any(head.startswith(sig) for sig in FILE_TYPES[ext]):
+        raise ValueError("This file looks damaged or is not a real ." + ext + " file.")
+    clean = _re.sub(r"[^\w .()-]", "", name)[:100] or f"file.{ext}"
+    return clean, ext
+
+
+def check_voice(f):
+    """A WAV recording from the page: returns its length in seconds or raises ValueError."""
+    import struct
+    if f.size > 6 * 1024 * 1024:
+        raise ValueError("Voice message is too long.")
+    head = f.read(44)
+    f.seek(0)
+    if len(head) < 44 or head[:4] != b"RIFF" or head[8:12] != b"WAVE":
+        raise ValueError("Voice message could not be read.")
+    byte_rate = struct.unpack("<I", head[28:32])[0]
+    if not byte_rate:
+        raise ValueError("Voice message could not be read.")
+    secs = round((f.size - 44) / byte_rate)
+    if secs < 1 or secs > MAX_VOICE_SECONDS + 5:
+        raise ValueError("Voice messages can be 1 second to 2 minutes long.")
+    return secs
+
+
+def parse_location(raw):
+    """'lat,lng,accuracy' from the browser -> cleaned string, or ValueError."""
+    try:
+        lat, lng, acc = (float(x) for x in (raw or "").split(",")[:3])
+    except ValueError:
+        raise ValueError("Location could not be read.")
+    if not (-90 <= lat <= 90 and -180 <= lng <= 180 and 0 <= acc < 100000):
+        raise ValueError("Location could not be read.")
+    return f"{lat:.6f},{lng:.6f},{int(acc)}"

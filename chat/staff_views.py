@@ -52,7 +52,12 @@ def inbox(request):
                      **S.avatar_of(name, f"u{u.pk}"),
                      "preview": ("You: " if m.from_staff else "") + (("📷 Photo" if m.kind == Message.IMAGE else m.body)[:90]),
                      "at": m.created_at, "unread": c.unread})
-    return render(request, "staff/chat_inbox.html", {"rows": rows, "q": q, "show": show})
+    callbacks = []
+    for req in S.open_callbacks():
+        p = S.profile_of(req.user)
+        conv = Conversation.objects.filter(key=f"s:{req.user_id}").values_list("pk", flat=True).first()
+        callbacks.append({"req": req, "user": req.user, "name": p.display_name if p else req.user.phone, "conv": conv})
+    return render(request, "staff/chat_inbox.html", {"rows": rows, "q": q, "show": show, "callbacks": callbacks})
 
 
 @staff
@@ -69,6 +74,7 @@ def room(request, conv_id):
         "conv": conv, "client": client, "prof": p, "loan": loan, "name": name, **S.avatar_of(name, f"u{client.pk if client else 0}"),
         "data": {"conv": conv.pk, "messages": [S.serialize(m, request.user, staff_view=True) for m in msgs],
                  "more": len(msgs) == PAGE},
+        "stickers": S.STICKERS, "callbacks": S.open_callbacks(client) if client else [],
     })
 
 
@@ -184,3 +190,131 @@ def verify_remove(request, user_id):
 
 def pending_scan_count():
     return FaceScan.objects.count()
+
+
+# ── Support voice calls (staff side) ───────────────────────────────────────
+from .models import Call, CallbackRequest  # noqa: E402
+
+
+def _support_call(request, call_id):
+    # Any staff member may see a Support call's state (all staff can read Support chats); answering is
+    # first-come (api_call_answer) and hanging up is for the staff member in the call (api_call_end).
+    return get_object_or_404(Call.objects.select_related("conversation", "caller"), pk=call_id,
+                             conversation__kind=Conversation.SUPPORT)
+
+
+def _staff_cfg(role, call, conv, name):
+    return {"role": role, "call": call.pk if call else None, "name": name,
+            "start": reverse("staff_chat_api_call_start", args=[conv.pk]),
+            "state": reverse("staff_chat_api_call", args=[0])[:-2], "open": bool(call and call.status in Call.OPEN)}
+
+
+def _call_head(conv):
+    client = _client_of(conv)
+    p = S.profile_of(client) if client else None
+    name = p.display_name if p else (client.phone if client else "Client")
+    return client, {"name": name, "phone": client.phone if client else "", **S.avatar_of(name, f"u{client.pk if client else 0}")}
+
+
+@require_GET
+@staff
+def api_pulse(request):
+    calls = []
+    for c in S.ringing_support_calls():
+        _client, h = _call_head(c.conversation)
+        calls.append({"id": c.pk, "name": h["name"], "phone": h["phone"], "url": reverse("staff_chat_call", args=[c.pk])})
+    return JsonResponse({"ok": True, "calls": calls, "callbacks": CallbackRequest.objects.filter(status=CallbackRequest.OPEN).count()})
+
+
+@staff
+def call_page(request, call_id):
+    call = _support_call(request, call_id)
+    S.tidy_call(call)
+    role = "caller" if call.caller_id == request.user.pk else "callee"
+    client, head = _call_head(call.conversation)
+    return render(request, "staff/chat_call.html", {"conv": call.conversation, "client": client, "head": head, "role": role,
+                                                     "cfg": _staff_cfg(role, call, call.conversation, head["name"])})
+
+
+@staff
+def call_start_page(request, conv_id):
+    conv = get_object_or_404(Conversation, pk=conv_id, kind=Conversation.SUPPORT)
+    client, head = _call_head(conv)
+    return render(request, "staff/chat_call.html", {"conv": conv, "client": client, "head": head, "role": "caller",
+                                                     "cfg": _staff_cfg("caller", None, conv, head["name"])})
+
+
+@require_POST
+@staff
+def api_call_start(request, conv_id):
+    conv = get_object_or_404(Conversation, pk=conv_id, kind=Conversation.SUPPORT)
+    client = _client_of(conv)
+    offer = request.POST.get("offer") or ""
+    if client is None or not offer or len(offer) > 20000:
+        return JsonResponse({"ok": False, "error": "Call setup failed."}, status=400)
+    if S.open_call_of(request.user):
+        return JsonResponse({"ok": False, "error": "You are already in a call."}, status=409)
+    if S.open_call_of(client):
+        return JsonResponse({"ok": False, "error": "busy"}, status=409)
+    call = Call.objects.create(conversation=conv, caller=request.user, callee=client, offer=offer, caller_seen=timezone.now())
+    return JsonResponse({"ok": True, "id": call.pk, "url": reverse("staff_chat_call", args=[call.pk])})
+
+
+@require_GET
+@staff
+def api_call_state(request, call_id):
+    call = _support_call(request, call_id)
+    me, now = request.user.pk, timezone.now()
+    if call.status in Call.OPEN and me in (call.caller_id, call.callee_id):
+        field = "caller_seen" if call.caller_id == me else "callee_seen"
+        Call.objects.filter(pk=call.pk).update(**{field: now})
+        setattr(call, field, now)
+    S.tidy_call(call)
+    d = {"ok": True, "id": call.pk, "status": call.status,
+         "answered_at": call.answered_at.isoformat() if call.answered_at else None}
+    if call.status == Call.RINGING and call.callee_id is None:
+        d["offer"] = call.offer
+    if call.caller_id == me and call.status == Call.ACTIVE:
+        d["answer"] = call.answer
+    if call.status == Call.ACTIVE and me not in (call.caller_id, call.callee_id):
+        d["status"] = "TAKEN"
+    return JsonResponse(d)
+
+
+@require_POST
+@staff
+def api_call_answer(request, call_id):
+    call = _support_call(request, call_id)
+    answer = request.POST.get("answer") or ""
+    if not answer or len(answer) > 20000:
+        return JsonResponse({"ok": False, "status": call.status}, status=400)
+    now = timezone.now()
+    n = Call.objects.filter(pk=call.pk, status=Call.RINGING, callee__isnull=True).update(
+        status=Call.ACTIVE, callee=request.user, answer=answer, answered_at=now, callee_seen=now)
+    if not n:
+        return JsonResponse({"ok": False, "status": "TAKEN"}, status=409)
+    CallbackRequest.objects.filter(user=call.caller, status=CallbackRequest.OPEN).update(
+        status=CallbackRequest.DONE, done_at=now, done_by=request.user)
+    return JsonResponse({"ok": True})
+
+
+@require_POST
+@staff
+def api_call_end(request, call_id):
+    call = _support_call(request, call_id)
+    S.tidy_call(call)
+    me = request.user.pk
+    if call.status in Call.OPEN and me in (call.caller_id, call.callee_id):
+        S.finish_call(call, Call.CANCELLED if (call.status == Call.RINGING and call.caller_id == me)
+                      else (Call.DECLINED if call.status == Call.RINGING else Call.ENDED))
+    # a ringing client call that this staff member only dismissed keeps ringing for the others
+    return JsonResponse({"ok": True, "status": call.status})
+
+
+@require_POST
+@staff
+def callback_done(request, req_id):
+    CallbackRequest.objects.filter(pk=req_id, status=CallbackRequest.OPEN).update(
+        status=CallbackRequest.DONE, done_at=timezone.now(), done_by=request.user)
+    nxt = request.POST.get("next") or ""
+    return redirect(nxt if nxt.startswith("/staff/") else reverse("staff_chat"))

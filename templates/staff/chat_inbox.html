@@ -22,6 +22,11 @@
 .sci-m p{margin:3px 0 0;font-size:13px;color:var(--sx-mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .sci-row.is-new .sci-m p{color:var(--sx-ink);font-weight:600;}
 .sci-r{display:flex;flex-direction:column;align-items:flex-end;gap:6px;font-size:12px;color:var(--sx-mut2);}
+.sci-cbs{margin-bottom:16px;overflow:hidden;border-color:#bbf7d0;}
+.sci-cbh{display:flex;align-items:center;gap:8px;margin:0;padding:12px 18px;font-size:13px;font-weight:800;color:var(--sx-ok);background:var(--sx-ok-bg);}
+.sci-cbh svg,.sci-cb svg{display:inline-block;height:13px;}
+.sci-cb{display:flex;align-items:center;gap:10px;padding:12px 18px;border-top:1px solid var(--sx-line2);}
+.sci-cb .sci-m{flex:1;}
 .sci-empty{padding:48px 20px;text-align:center;color:var(--sx-mut);}
 </style>
 {% endblock %}
@@ -35,6 +40,19 @@
     <form class="sci-q" method="get"><input type="hidden" name="show" value="{{ show }}">
       <input class="sc-in" name="q" value="{{ q }}" placeholder="Search phone, name or @username"><button class="sc-btn" type="submit">{% icon "search" %}</button></form>
   </div>
+  {% if callbacks %}
+  <div class="sc-card sci-cbs">
+    <p class="sci-cbh">{% icon "phone-back" %}Call-back requests · {{ callbacks|length }}</p>
+    {% for cb in callbacks %}
+    <div class="sci-cb">
+      <span class="sci-m"><b>{{ cb.name }}<small>{{ cb.user.phone }}</small></b><p>Asked {{ cb.req.created_at|timesince }} ago</p></span>
+      {% if cb.conv %}<a class="sc-btn is-gold" href="{% url 'staff_chat_call_start' cb.conv %}" style="height:36px">{% icon "phone" %}Call in app</a>
+      <a class="sc-btn" href="{% url 'staff_chat_room' cb.conv %}" style="height:36px">Chat</a>{% endif %}
+      <form method="post" action="{% url 'staff_chat_callback_done' cb.req.pk %}">{% csrf_token %}<button class="sc-btn" type="submit" style="height:36px">{% icon "check" %}Done</button></form>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
   <div class="sc-card sci-list" id="sciList">
     {% for r in rows %}
     <a class="sci-row{% if r.unread %} is-new{% endif %}" href="{% url 'staff_chat_room' r.id %}">

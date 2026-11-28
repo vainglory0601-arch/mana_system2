@@ -13,6 +13,8 @@ Privacy rules (see CLAUDE.md "Chat"):
 from django.conf import settings
 from django.db import models
 
+from .storage import attachment_storage
+
 
 class ChatProfile(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="chat_profile")
@@ -92,7 +94,9 @@ class Membership(models.Model):
 
 class Message(models.Model):
     TEXT, IMAGE, SYSTEM, CALL = "TEXT", "IMAGE", "SYSTEM", "CALL"
-    KIND_CHOICES = [(TEXT, "Text"), (IMAGE, "Image"), (SYSTEM, "System"), (CALL, "Call")]
+    AUDIO, FILE, STICKER, LOCATION = "AUDIO", "FILE", "STICKER", "LOCATION"
+    KIND_CHOICES = [(TEXT, "Text"), (IMAGE, "Image"), (SYSTEM, "System"), (CALL, "Call"), (AUDIO, "Voice message"),
+                    (FILE, "File"), (STICKER, "Sticker"), (LOCATION, "Location")]
 
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="messages")
     sender = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
@@ -100,6 +104,11 @@ class Message(models.Model):
     kind = models.CharField(max_length=10, choices=KIND_CHOICES, default=TEXT)
     body = models.TextField(blank=True, default="")
     image = models.ImageField(upload_to="chat_images/", blank=True, null=True)
+    # voice message (WAV) or document; the stored name is random, the original name is kept for display
+    file = models.FileField(upload_to="chat_files/", storage=attachment_storage, blank=True, null=True)
+    file_name = models.CharField(max_length=120, blank=True, default="")
+    file_size = models.PositiveIntegerField(default=0)
+    duration = models.PositiveIntegerField(default=0)          # voice message seconds
     from_staff = models.BooleanField(default=False)     # support reply, shown as "Support Team"
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
@@ -115,7 +124,8 @@ class Call(models.Model):
 
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="calls")
     caller = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
-    callee = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    # None while a client's call to Support rings in the staff panel; set to the staff member who answers
+    callee = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+", null=True, blank=True)
     status = models.CharField(max_length=10, default=RINGING, db_index=True)
     offer = models.TextField(blank=True, default="")
     answer = models.TextField(blank=True, default="")
@@ -124,3 +134,13 @@ class Call(models.Model):
     ended_at = models.DateTimeField(null=True, blank=True)
     caller_seen = models.DateTimeField(null=True, blank=True)    # heartbeats: a side that stops
     callee_seen = models.DateTimeField(null=True, blank=True)    # polling ends the call
+
+
+class CallbackRequest(models.Model):
+    """A client asks Support to call them back (after a missed Support call, or from the chat)."""
+    OPEN, DONE = "OPEN", "DONE"
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="chat_callbacks")
+    status = models.CharField(max_length=6, default=OPEN, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    done_at = models.DateTimeField(null=True, blank=True)
+    done_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")

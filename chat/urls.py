@@ -18,6 +18,7 @@ urlpatterns = [
     path("chat/call/<int:call_id>/", views.call_page, name="chat_call"),
     path("chat/verify/", views.verify, name="chat_verify"),
     path("chat/api/verify/", views.api_verify, name="chat_api_verify"),
+    path("chat/api/callback/", views.api_callback, name="chat_api_callback"),
 
     path("chat/api/pulse/", views.api_pulse, name="chat_api_pulse"),
     path("chat/api/inbox/", views.api_inbox, name="chat_api_inbox"),
@@ -33,6 +34,14 @@ urlpatterns = [
     # staff side (under /staff so the staff session cookie is used)
     path("staff/chat/", staff_views.inbox, name="staff_chat"),
     path("staff/chat/<int:conv_id>/", staff_views.room, name="staff_chat_room"),
+    path("staff/chat/api/pulse/", staff_views.api_pulse, name="staff_chat_api_pulse"),
+    path("staff/chat/call/<int:call_id>/", staff_views.call_page, name="staff_chat_call"),
+    path("staff/chat/<int:conv_id>/call/", staff_views.call_start_page, name="staff_chat_call_start"),
+    path("staff/chat/api/<int:conv_id>/call/", staff_views.api_call_start, name="staff_chat_api_call_start"),
+    path("staff/chat/api/call/<int:call_id>/", staff_views.api_call_state, name="staff_chat_api_call"),
+    path("staff/chat/api/call/<int:call_id>/answer/", staff_views.api_call_answer, name="staff_chat_api_call_answer"),
+    path("staff/chat/api/call/<int:call_id>/end/", staff_views.api_call_end, name="staff_chat_api_call_end"),
+    path("staff/chat/callback/<int:req_id>/done/", staff_views.callback_done, name="staff_chat_callback_done"),
     path("staff/chat/verify/", staff_views.verify_list, name="staff_verify"),
     path("staff/chat/verify/<int:scan_id>/", staff_views.verify_detail, name="staff_verify_detail"),
     path("staff/chat/verify/<int:scan_id>/<str:shot>.jpg", staff_views.verify_image, name="staff_verify_image"),
