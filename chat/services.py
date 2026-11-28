@@ -123,7 +123,7 @@ def support_conversation(user):
     Membership.objects.get_or_create(conversation=conv, user=user)
     if not conv.messages.exists():
         post(conv, None, Message.SYSTEM,
-             "Hi! Ask us anything about your loan, wallet or account. We usually reply within 24 hours.")
+             "Hi! 👋 How can we help you today?")
     return conv
 
 
@@ -160,7 +160,7 @@ def header_of(conv, me):
     """Name / avatar / subtitle of a conversation as `me` sees it."""
     if conv.kind == Conversation.SUPPORT:
         return {"name": SUPPORT_NAME, "official": True, "initials": "", "tone": 0, "photo": "",
-                "sub": "Official · replies within 24h", "other": None}
+                "sub": "Official · we respond as soon as possible", "other": None}
     if conv.kind == Conversation.GROUP:
         n = conv.memberships.count()
         return {"name": conv.title or "Group", "group": True, "photo": "", "other": None,
