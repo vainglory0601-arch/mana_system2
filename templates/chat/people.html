@@ -50,7 +50,7 @@ html #chRoot .pp-search input:focus{border-color:var(--ch-gold)!important;backgr
   {% for p in rows %}
   <a class="ch-row" href="{% url 'chat_profile' p.handle %}">
     <span class="ch-av {% if p.photo %}is-photo{% else %}t{{ p.tone }}{% endif %}" style="--s:48px;{% if p.photo %}background-image:url('{{ p.photo }}');{% endif %}" aria-hidden="true">{{ p.initials }}{% if p.online %}<span class="ch-on"></span>{% endif %}</span>
-    <span class="ch-row-m"><span class="ch-row-t"><b>{{ p.name }}</b></span><span class="pp-bio">@{{ p.handle }}{% if p.bio %} · {{ p.bio }}{% endif %}</span></span>
+    <span class="ch-row-m"><span class="ch-row-t"><b>{{ p.name }}</b>{% if p.verified %}{% icon "circle-check" "ch-vf" %}{% endif %}</span><span class="pp-bio">@{{ p.handle }}{% if p.bio %} · {{ p.bio }}{% endif %}</span></span>
     <button type="button" class="pp-fb" data-follow="{{ p.handle }}" data-name="{{ p.name }}" aria-pressed="{% if p.i_follow %}true{% else %}false{% endif %}">
       <span class="pp-off">{% icon "user-plus" %}</span><span class="pp-on">{% icon "user-check" %}</span><span data-label>{% if p.i_follow %}Following{% else %}Follow{% endif %}</span>
     </button>

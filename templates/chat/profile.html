@@ -9,6 +9,16 @@
 .pf-av .ch-av{--s:112px;box-shadow:0 0 0 4px rgba(255,255,255,.12),0 18px 40px -12px rgba(0,0,0,.5);}
 .pf-av .ch-on{border-color:#0A2470!important;}
 .pf-top h1{margin:14px 0 2px;font-size:24px;line-height:30px;font-weight:800;color:#fff;letter-spacing:-.02em;}
+.pf-top h1 .ch-vf{height:20px;vertical-align:-1px;}
+.pf-vtag{display:inline-block;margin:0 0 4px;font-size:11.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#FCE27A;}
+.pf-lockp{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:8px;font-size:12px;color:rgba(234,241,253,.7);}
+.pf-lockp svg{height:11px;}
+.pf-vcard{display:flex;align-items:center;gap:12px;margin:14px 16px 0;padding:14px 16px;}
+.pf-vcard .vf-i{width:44px;height:44px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:18px;color:#0A2470;background:linear-gradient(to top right,#E9B52A,#FCE27A);}
+.pf-vcard .vf-i.is-wait{color:var(--ch-primary);background:var(--ch-tint);}
+.pf-vcard div{flex:1;min-width:0;}
+.pf-vcard b{display:block;font-size:14.5px;color:var(--ch-ink);}
+.pf-vcard small{display:block;margin-top:2px;font-size:12.5px;color:var(--ch-mut2);}
 .pf-top .pf-h{font-size:13.5px;color:rgba(234,241,253,.72);}
 .pf-top .pf-st{display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:5px 12px;border-radius:999px;font-size:11.5px;font-weight:700;
   color:rgba(234,241,253,.85);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);}
@@ -46,8 +56,8 @@
     {% if mine %}<a class="ch-ib" href="{% url 'chat_me' %}" aria-label="Edit profile">{% icon "pen" %}</a>{% else %}<span class="ch-ib is-ghost"></span>{% endif %}
   </div>
   <div class="pf-av"><span class="ch-av {% if card.photo %}is-photo{% else %}t{{ card.tone }}{% endif %}" {% if card.photo %}style="background-image:url('{{ card.photo }}')"{% endif %} aria-hidden="true">{{ card.initials }}{% if card.online %}<span class="ch-on"></span>{% endif %}</span></div>
-  <h1>{{ card.name }}</h1>
-  <div class="pf-h">@{{ card.handle }}</div>
+  <h1>{{ card.name }}{% if card.verified %} {% icon "circle-check" "ch-vf" %}{% endif %}</h1>{% if card.verified %}<div class="pf-vtag">Verified real person</div>{% endif %}
+  <div class="pf-h">@{{ card.handle }}</div>{% if card.photo_locked %}<div class="pf-lockp">{% icon "lock" %}Follow each other to see {{ card.name }}’s photo</div>{% endif %}
   <div class="pf-st{% if card.online %} is-on{% endif %}"><i></i>{% if card.online %}Online now{% elif card.last_seen %}Last seen {{ card.last_seen|timesince }} ago{% else %}Offline{% endif %}{% if card.follows_me %} · Follows you{% endif %}</div>
 </header>
 
@@ -71,6 +81,15 @@
   </div>
 </div>
 
+{% if mine %}
+<a class="ch-card pf-vcard" href="{% url 'chat_verify' %}">
+  {% with st=request.user.chat_profile.verify_status %}
+  <span class="vf-i{% if st != 'VERIFIED' %} is-wait{% endif %}">{% if st == 'VERIFIED' %}{% icon "circle-check" %}{% elif st == 'PENDING' %}{% icon "hourglass" %}{% else %}{% icon "user-shield" %}{% endif %}</span>
+  <div><b>{% if st == 'VERIFIED' %}You’re verified{% elif st == 'PENDING' %}Verification under review ⏳{% elif st == 'REJECTED' %}Verification not approved{% else %}Get the Verified badge{% endif %}</b>
+  <small>{% if st == 'VERIFIED' %}Members see the ✓ next to your name{% elif st == 'PENDING' %}We’ll message you in Support when it’s done{% elif st == 'REJECTED' %}Tap to see why and try again{% else %}A quick face scan shows you’re a real person{% endif %}</small></div>
+  {% endwith %}{% icon "right" %}
+</a>
+{% endif %}
 <dl class="ch-card pf-info">
   <dt>About</dt><dd>{% if card.bio %}{{ card.bio }}{% else %}<span style="color:var(--ch-mut)">No bio yet.</span>{% endif %}</dd>
   <dt>Username</dt><dd>@{{ card.handle }}</dd>

@@ -19,6 +19,7 @@
 .is-ringing .cl-wave:nth-child(2){animation-delay:.8s;}
 .is-ringing .cl-wave:nth-child(3){animation-delay:1.6s;}
 @keyframes clWave{0%{transform:scale(1);opacity:.8}100%{transform:scale(1.75);opacity:0}}
+.cl-mid h1 .ch-vf{height:20px;vertical-align:-1px;}
 .cl-mid h1{margin:0;font-size:28px;line-height:34px;font-weight:800;letter-spacing:-.02em;color:#fff;}
 .cl-st{margin-top:8px;min-height:22px;font-size:15px;font-weight:600;color:var(--ch-gold-lt);font-variant-numeric:tabular-nums;}
 .cl-st.is-muted{color:rgba(234,241,253,.65);}
@@ -52,7 +53,7 @@
 <div class="cl-mid" id="clMid">
   <div class="cl-ring"><span class="cl-wave"></span><span class="cl-wave"></span><span class="cl-wave"></span>
     <span class="ch-av {% if head.photo %}is-photo{% else %}t{{ head.tone }}{% endif %}" {% if head.photo %}style="background-image:url('{{ head.photo }}')"{% endif %} aria-hidden="true">{{ head.initials }}</span></div>
-  <h1>{{ head.name }}</h1>
+  <h1>{{ head.name }}{% if head.verified %} {% icon "circle-check" "ch-vf" %}{% endif %}</h1>
   <div class="cl-st" id="clSt" role="status" aria-live="polite">Connecting…</div>
   <p class="cl-err" id="clErr" role="alert"></p>
   <button type="button" class="ch-btn is-gold is-sm cl-sound" id="clSound">{% icon "speaker" %}Tap to hear the call</button>

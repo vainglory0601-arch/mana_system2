@@ -5,6 +5,10 @@ Privacy rules (see CLAUDE.md "Chat"):
 - Other clients only ever see a ChatProfile: display name, @handle, bio and the chat photo the
   client chose for chat. Never the phone number, loan data, the profile photo or the ID selfie.
 - Only clients who opened the chat and created a profile can be found by search.
+- The chat photo is shown only to people who follow each other with its owner (and staff).
+- Verified badge: a live face scan that staff compare with the ID from the loan application.
+  The scan photos live only in the database (never in public media storage) and are deleted
+  as soon as staff decide, or after 7 days.
 """
 from django.conf import settings
 from django.db import models
@@ -19,8 +23,31 @@ class ChatProfile(models.Model):
     last_seen = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    NONE, PENDING, VERIFIED, REJECTED = "NONE", "PENDING", "VERIFIED", "REJECTED"
+    VERIFY_CHOICES = [(NONE, "Not verified"), (PENDING, "Under review"), (VERIFIED, "Verified"), (REJECTED, "Not approved")]
+    verify_status = models.CharField(max_length=10, choices=VERIFY_CHOICES, default=NONE, db_index=True)
+    verify_note = models.CharField(max_length=240, blank=True, default="")      # reason shown to the client
+    verify_updated_at = models.DateTimeField(null=True, blank=True)
+    verified_at = models.DateTimeField(null=True, blank=True)
+    verified_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name="+")
+
+    @property
+    def is_verified(self):
+        return self.verify_status == self.VERIFIED
+
     def __str__(self):
         return f"@{self.handle}"
+
+
+class FaceScan(models.Model):
+    """A pending face scan (3 live camera shots). Deleted when staff approve / reject, or after 7 days.
+    Stored as bytes in the database on purpose: media storage (Cloudinary) gives public URLs."""
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="face_scan")
+    front = models.BinaryField()
+    turn = models.BinaryField()
+    smile = models.BinaryField()
+    created_at = models.DateTimeField(auto_now_add=True)
 
 
 class Follow(models.Model):

@@ -50,6 +50,11 @@ def _support_unread():
     return unread_support_count()
 
 
+def _pending_scans():
+    from chat.staff_views import pending_scan_count
+    return pending_scan_count()
+
+
 def staff_counts(request):
     """Pending counts for the staff side menu badges. Lazy: only staff pages that show them query."""
     if not request.path.startswith("/staff/"):
@@ -61,4 +66,5 @@ def staff_counts(request):
         "nav_pending_withdrawals": SimpleLazyObject(
             lambda: WithdrawalRequest.objects.filter(status="processing").count()),
         "nav_support_chats": SimpleLazyObject(_support_unread),
+        "nav_pending_scans": SimpleLazyObject(_pending_scans),
     }

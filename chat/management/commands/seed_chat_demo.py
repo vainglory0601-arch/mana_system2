@@ -12,9 +12,36 @@ from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
 from chat import services as S
-from chat.models import ChatProfile, Follow, Message
+from chat.models import ChatProfile, FaceScan, Follow, Message
 
 PASSWORD = "demo1234"
+
+
+def _demo_image(text, size=(640, 400), bg=(10, 36, 112)):
+    """A plain placeholder picture (demo ID card / demo face scan), no real person."""
+    from io import BytesIO
+    from PIL import Image, ImageDraw
+    img = Image.new("RGB", size, bg)
+    d = ImageDraw.Draw(img)
+    d.rectangle([12, 12, size[0] - 12, size[1] - 12], outline=(233, 181, 42), width=6)
+    d.text((40, size[1] // 2 - 10), text, fill=(252, 226, 122))
+    buf = BytesIO()
+    img.save(buf, "JPEG", quality=85)
+    return buf.getvalue()
+
+
+def _demo_loan(user, name):
+    """A demo loan application with an ID card photo, so the face scan can be tried."""
+    from django.core.files.base import ContentFile
+    from accounts.models import LoanApplication
+    if LoanApplication.objects.filter(user=user).exists():
+        return
+    loan = LoanApplication(user=user, full_name=name, age=30, current_living="Cebu City", hometown="Cebu",
+                           guarantor_contact="09180000000", guarantor_current_living="Cebu City",
+                           identity_name="UMID (demo)", identity_number="0000-0000000-0")
+    loan.id_front.save("demo_id_front.jpg", ContentFile(_demo_image("DEMO ID CARD - FRONT")), save=False)
+    loan.id_back.save("demo_id_back.jpg", ContentFile(_demo_image("DEMO ID CARD - BACK")), save=False)
+    loan.save()
 PEOPLE = [
     ("09170000001", "Maria Santos", "maria", "Small sari-sari store owner in Cebu 🛒"),
     ("09170000002", "Juan Dela Cruz", "juan", "OFW in Dubai · saving for our house"),
@@ -69,6 +96,17 @@ class Command(BaseCommand):
             S.post(sup, m, Message.TEXT, "Hi, how long does a withdrawal take?")
             S.post(sup, staff, Message.TEXT, "Hello Maria! Withdrawals usually arrive within 24 hours. "
                                              "We'll message you here if we need anything else.", from_staff=True)
+        # verified badge demo: Juan is verified, Ana's scan waits for staff, Maria can try the scan
+        for u, n in ((m, "Maria Santos"), (a, "Ana Reyes")):
+            _demo_loan(u, n)
+        ChatProfile.objects.filter(user=j).update(verify_status=ChatProfile.VERIFIED, verified_at=timezone.now(),
+                                                  verified_by=staff)
+        if not FaceScan.objects.filter(user=a).exists() and not ChatProfile.objects.get(user=a).is_verified:
+            sq = (480, 480)
+            FaceScan.objects.create(user=a, front=_demo_image("DEMO SCAN 1 - straight", sq, (40, 60, 90)),
+                                    turn=_demo_image("DEMO SCAN 2 - turned", sq, (40, 60, 90)),
+                                    smile=_demo_image("DEMO SCAN 3 - smile", sq, (40, 60, 90)))
+            ChatProfile.objects.filter(user=a).update(verify_status=ChatProfile.PENDING, verify_updated_at=timezone.now())
         S.support_conversation(j)
         sj = S.support_conversation(j)
         if sj.messages.count() == 1:

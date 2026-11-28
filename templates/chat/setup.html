@@ -62,7 +62,7 @@ html #chRoot .su-at .ch-in{padding-left:34px;}
       <span>About you <em class="su-count" id="suCount">{{ bio|length }}/140</em></span>
       <textarea class="ch-in" name="bio" id="suBio" maxlength="140" rows="3" placeholder="Optional">{{ bio }}</textarea>
     </label>
-    <p class="su-note">{% icon "lock" %}<span>Other members only see your name, username, this photo and “About you”. <b>Never</b> your phone number, loan or account details.</span></p>
+    <p class="su-note">{% icon "lock" %}<span>Other members see your name, username and “About you”. Your photo is shown only to people who <b>follow each other</b> with you. Never your phone number, loan or account details.</span></p>
   </div>
   <div class="su-foot"><button class="ch-btn is-gold is-full" type="submit">{% icon "circle-check" %}{% if editing %}Save changes{% else %}Start chatting{% endif %}</button></div>
 </form>

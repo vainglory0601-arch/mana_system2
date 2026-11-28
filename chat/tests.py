@@ -229,3 +229,123 @@ class PageSmokeTests(TestCase):
         for u in [reverse("staff_chat"), reverse("staff_chat") + "?show=unread", reverse("staff_chat_room", args=[sup.pk]),
                   reverse("staff_dashboard")]:
             self.assertEqual(self.client.get(u).status_code, 200, u)
+
+
+def _jpeg(color="red", size=(400, 400)):
+    from io import BytesIO
+    from PIL import Image
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    buf = BytesIO()
+    Image.new("RGB", size, color).save(buf, "JPEG")
+    return SimpleUploadedFile("x.jpg", buf.getvalue(), content_type="image/jpeg")
+
+
+class VerifyAndPhotoTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()                     # throttle counters live in the cache
+        self.a = client_user("09170000001", "Ana Cruz", "ana")
+        self.b = client_user("09170000002", "Ben Reyes", "ben")
+        self.staff = User.objects.create_user(phone="09990000000", password="pw", is_staff=True)
+        ChatProfile.objects.filter(user=self.a).update(photo="chat_photos/ana.webp")
+
+    def login(self, u):
+        self.client.force_login(u)
+        self.client.cookies["staff_sessionid"] = self.client.cookies["sessionid"].value
+
+    def give_id(self, u):
+        from accounts.models import LoanApplication
+        LoanApplication.objects.create(user=u, full_name="Ana Cruz", age=30, current_living="x", hometown="y",
+                                       guarantor_contact="1", guarantor_current_living="z", identity_name="UMID",
+                                       identity_number="1", id_front=_jpeg("blue"))
+
+    # ── photo only for people who follow each other ──
+    def test_photo_hidden_until_follow_each_other(self):
+        self.login(self.b)
+        self.assertEqual(self.client.get(reverse("chat_api_people"), {"q": "ana"}).json()["people"][0]["photo"], "")
+        Follow.objects.create(follower=self.b, following=self.a)                     # one way: still hidden
+        r = self.client.get(reverse("chat_profile", args=["ana"]))
+        self.assertNotContains(r, "chat_photos/ana")
+        self.assertContains(r, "Follow each other")
+        Follow.objects.create(follower=self.a, following=self.b)                     # both ways: shown
+        self.assertContains(self.client.get(reverse("chat_profile", args=["ana"])), "chat_photos/ana")
+        d = S.direct_conversation(self.a, self.b)
+        S.post(d, self.a, Message.TEXT, "hi")
+        self.assertIn("chat_photos/ana", self.client.get(reverse("chat_api_messages", args=[d.pk])).content.decode())
+
+    def test_owner_and_staff_always_see_photo(self):
+        self.login(self.a)
+        self.assertContains(self.client.get(reverse("chat_profile", args=["ana"])), "chat_photos/ana")
+        self.assertTrue(S.can_see_photo(self.staff, self.a.pk))
+
+    # ── verification ──
+    def scan(self):
+        return self.client.post(reverse("chat_api_verify"), {"consent": "1", "front": _jpeg(), "turn": _jpeg("green"),
+                                                              "smile": _jpeg("yellow")})
+
+    def test_scan_needs_id_and_consent(self):
+        self.login(self.a)
+        self.assertEqual(self.scan().status_code, 400)                                # no ID on file
+        self.give_id(self.a)
+        r = self.client.post(reverse("chat_api_verify"), {"front": _jpeg(), "turn": _jpeg(), "smile": _jpeg()})
+        self.assertEqual(r.status_code, 400)                                          # no consent
+        self.assertEqual(self.scan().json(), {"ok": True})
+        self.assertEqual(ChatProfile.objects.get(user=self.a).verify_status, "PENDING")
+        self.assertEqual(self.scan().status_code, 409)                                # already sent
+
+    def test_approve_deletes_photos_and_gives_badge(self):
+        from chat.models import FaceScan
+        self.give_id(self.a)
+        self.login(self.a)
+        self.scan()
+        scan = FaceScan.objects.get(user=self.a)
+        self.login(self.staff)
+        self.assertEqual(self.client.get(reverse("staff_verify")).status_code, 200)
+        self.assertContains(self.client.get(reverse("staff_verify_detail", args=[scan.pk])), "Live face scan")
+        img = self.client.get(reverse("staff_verify_image", args=[scan.pk, "front"]))
+        self.assertEqual((img.status_code, img["Content-Type"], img["Cache-Control"]), (200, "image/jpeg", "no-store, private"))
+        self.client.post(reverse("staff_verify_detail", args=[scan.pk]), {"action": "approve"})
+        self.assertFalse(FaceScan.objects.exists())
+        p = ChatProfile.objects.get(user=self.a)
+        self.assertEqual((p.verify_status, p.verified_by), ("VERIFIED", self.staff))
+        self.assertTrue(Message.objects.filter(from_staff=True, body__contains="verified").exists())
+        self.assertEqual(self.client.get(reverse("staff_verify_image", args=[scan.pk, "front"])).status_code, 404)
+        self.login(self.b)
+        self.assertTrue(self.client.get(reverse("chat_api_people"), {"q": "ana"}).json()["people"][0]["verified"])
+
+    def test_reject_with_reason(self):
+        from chat.models import FaceScan
+        self.give_id(self.a)
+        self.login(self.a)
+        self.scan()
+        scan = FaceScan.objects.get(user=self.a)
+        self.login(self.staff)
+        self.client.post(reverse("staff_verify_detail", args=[scan.pk]), {"action": "reject", "reason": "other", "other": "Wear no hat"})
+        p = ChatProfile.objects.get(user=self.a)
+        self.assertEqual((p.verify_status, p.verify_note), ("REJECTED", "Wear no hat"))
+        self.assertFalse(FaceScan.objects.exists())
+        self.login(self.a)
+        self.assertContains(self.client.get(reverse("chat_verify")), "Wear no hat")
+        self.assertEqual(self.scan().json(), {"ok": True})                          # can try again
+
+    def test_old_scans_are_deleted_after_7_days(self):
+        from chat.models import FaceScan
+        self.give_id(self.a)
+        self.login(self.a)
+        self.scan()
+        FaceScan.objects.update(created_at=timezone.now() - timedelta(days=8))
+        self.client.get(reverse("chat_verify"))
+        self.assertFalse(FaceScan.objects.exists())
+        self.assertEqual(ChatProfile.objects.get(user=self.a).verify_status, "REJECTED")
+
+    def test_only_staff_see_scans(self):
+        from chat.models import FaceScan
+        self.give_id(self.a)
+        self.login(self.a)
+        self.scan()
+        scan = FaceScan.objects.get(user=self.a)
+        self.login(self.b)
+        r = self.client.get(reverse("staff_verify_image", args=[scan.pk, "front"]))
+        self.assertNotEqual(r.status_code, 200)
+        self.assertNotEqual(self.client.post(reverse("staff_verify_detail", args=[scan.pk]), {"action": "approve"}).status_code, 200)
+        self.assertEqual(ChatProfile.objects.get(user=self.a).verify_status, "PENDING")

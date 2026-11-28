@@ -10,6 +10,8 @@
 .ib-me div{flex:1;min-width:0;}
 .ib-me h1{margin:0;font-size:22px;line-height:28px;font-weight:800;letter-spacing:-.02em;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .ib-me p{margin:2px 0 0;font-size:13px;color:rgba(234,241,253,.7);}
+.ib-me h1 .ch-vf{height:17px;}
+.ib-me .ib-vf{font-weight:700;color:#FCE27A!important;}
 .ib-me a.ib-edit{flex-shrink:0;padding:8px 14px;border-radius:999px;font-size:12.5px;font-weight:700;color:#0A2470!important;background:linear-gradient(to top right,#E9B52A,#FCE27A);}
 .ib-card{margin:-52px 16px 0;padding:14px 12px 10px;}
 .ib-search{position:relative;margin:0 4px;}
@@ -58,7 +60,7 @@ html #chRoot .ib-search .ch-in{height:46px;padding-left:44px;font-size:14px;}
   </div>
   <div class="ib-me">
     <span class="ch-av {% if me.photo %}is-photo{% else %}t{{ me.tone }}{% endif %}" {% if me.photo %}style="background-image:url('{{ me.photo }}')"{% endif %} aria-hidden="true">{{ me.initials }}</span>
-    <div><h1>{{ me.name }}</h1><p>@{{ me.handle }}</p></div>
+    <div><h1>{{ me.name }}{% if me.verified %} {% icon "circle-check" "ch-vf" %}{% endif %}</h1><p>@{{ me.handle }}{% if not me.verified %} · <a class="ib-vf" href="{% url 'chat_verify' %}">Get verified</a>{% endif %}</p></div>
     <a class="ib-edit" href="{% url 'chat_me' %}">Edit</a>
   </div>
 </header>

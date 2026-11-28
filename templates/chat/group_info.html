@@ -62,7 +62,7 @@
   <div class="ch-row">
     <a href="{% url 'chat_profile' p.handle %}" style="display:contents">
       <span class="ch-av {% if p.photo %}is-photo{% else %}t{{ p.tone }}{% endif %}" style="--s:44px;{% if p.photo %}background-image:url('{{ p.photo }}');{% endif %}">{{ p.initials }}{% if p.online %}<span class="ch-on"></span>{% endif %}</span>
-      <span class="ch-row-m"><span class="ch-row-t"><b>{{ p.name }}{% if p.me %} (you){% endif %}</b>{% if p.owner %}<span class="gi-own">{% icon "crown" %}Owner</span>{% endif %}</span><span class="ch-row-p">@{{ p.handle }}</span></span>
+      <span class="ch-row-m"><span class="ch-row-t"><b>{{ p.name }}{% if p.me %} (you){% endif %}</b>{% if p.verified %}{% icon "circle-check" "ch-vf" %}{% endif %}{% if p.owner %}<span class="gi-own">{% icon "crown" %}Owner</span>{% endif %}</span><span class="ch-row-p">@{{ p.handle }}</span></span>
     </a>
     {% if is_owner and not p.me %}
     <form method="post" action="{% url 'chat_group_action' conv.pk %}" data-confirm="Remove {{ p.name }} from the group?">{% csrf_token %}<input type="hidden" name="action" value="remove"><input type="hidden" name="user" value="{{ p.id }}">

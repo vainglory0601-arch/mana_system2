@@ -145,8 +145,8 @@ def setup(request):
 def inbox(request):
     S.support_conversation(request.user)
     rows = S.inbox(request.user)
-    me = S.person(request.user)
-    following = [S.person(f.following) for f in Follow.objects.filter(follower=request.user)
+    me = S.person(request.user, request.user)
+    following = [S.person(f.following, request.user) for f in Follow.objects.filter(follower=request.user)
                  .select_related("following__chat_profile").order_by("-id")[:12]]
     return render(request, "chat/inbox.html", {"rows": rows, "me": me, "following": [p for p in following if p]})
 
@@ -166,7 +166,7 @@ def api_pulse(request):
     data = {"ok": True, "unread": S.unread_total(request.user), "call": None}
     c = S.open_call_of(request.user)
     if c and c.status == Call.RINGING and c.callee_id == request.user.pk:
-        p = S.person(c.caller)
+        p = S.person(c.caller, request.user)
         data["call"] = {"id": c.pk, "name": p["name"] if p else "Someone", "url": reverse("chat_call", args=[c.pk]),
                         "photo": p["photo"] if p else "", "initials": p["initials"] if p else "?",
                         "tone": p["tone"] if p else 0}
@@ -252,7 +252,7 @@ def people(request):
         users = search_users(me, q) if len(q) >= 2 else []
     following = set(Follow.objects.filter(follower=me).values_list("following_id", flat=True))
     for u in users:
-        p = S.person(u)
+        p = S.person(u, me)
         if p:
             p["i_follow"] = u.pk in following
             rows.append(p)
@@ -273,7 +273,7 @@ def profile(request, handle):
     p = get_object_or_404(ChatProfile.objects.select_related("user"), handle=handle.lower())
     if not S.is_client(p.user):
         raise Http404
-    card = S.person(p.user, request.user)
+    card = S.person(p.user, request.user, rel=True)
     stats = {"followers": Follow.objects.filter(following=p.user).count(),
              "following": Follow.objects.filter(follower=p.user).count()}
     mine = p.user_id == request.user.pk
@@ -344,7 +344,7 @@ def group_new(request):
         else:
             conv = S.create_group(me, title, members)
             return redirect("chat_room", conv.pk)
-    following = [S.person(f.following) for f in Follow.objects.filter(follower=me)
+    following = [S.person(f.following, me) for f in Follow.objects.filter(follower=me)
                  .select_related("following__chat_profile").order_by("-id")[:200]]
     following = [{k: v for k, v in p.items() if k != "last_seen"} for p in following if p]
     return render(request, "chat/group_new.html", {"following": following, "error": error, "title": title})
@@ -355,7 +355,7 @@ def group_new(request):
 def api_people(request):
     q = (request.GET.get("q") or "").strip()[:40]
     users = search_users(request.user, q) if len(q) >= 2 else []
-    return JsonResponse({"ok": True, "people": [{k: v for k, v in S.person(u).items() if k != "last_seen"}
+    return JsonResponse({"ok": True, "people": [{k: v for k, v in S.person(u, request.user).items() if k != "last_seen"}
                                                 for u in users if S.profile_of(u)]})
 
 
@@ -371,14 +371,14 @@ def group_info(request, conv_id):
     mine = Membership.objects.get(conversation=conv, user=request.user)
     members = []
     for m in conv.memberships.select_related("user__chat_profile").order_by("joined_at"):
-        p = S.person(m.user)
+        p = S.person(m.user, request.user)
         if p:
             p["owner"] = m.role == Membership.OWNER
             p["me"] = m.user_id == request.user.pk
             members.append(p)
     following = []
     if mine.role == Membership.OWNER:
-        following = [S.person(f.following) for f in Follow.objects.filter(follower=request.user)
+        following = [S.person(f.following, request.user) for f in Follow.objects.filter(follower=request.user)
                      .select_related("following__chat_profile").order_by("-id")[:200]]
         following = [{k: v for k, v in p.items() if k != "last_seen"} for p in following if p]
     return render(request, "chat/group_info.html", {
@@ -531,3 +531,53 @@ def api_call_end(request, call_id):
     if call.status in Call.OPEN:
         S.finish_call(call, status)
     return JsonResponse({"ok": True, "status": call.status})
+
+
+# ── verified badge: face scan ──────────────────────────────────────────────
+def _scan_jpeg(f):
+    """Re-encode one camera shot: max 720 px JPEG, no EXIF (location etc. removed)."""
+    from io import BytesIO
+    from PIL import Image, ImageOps
+    if not f or f.size > 4 * 1024 * 1024:
+        raise ValueError("photo")
+    img = ImageOps.exif_transpose(Image.open(f)).convert("RGB")
+    img.thumbnail((720, 720))
+    if min(img.size) < 200:
+        raise ValueError("small")
+    buf = BytesIO()
+    img.save(buf, "JPEG", quality=82)
+    return buf.getvalue()
+
+
+@client_page
+def verify(request):
+    S.purge_old_scans()
+    prof = S.profile_of(request.user)
+    return render(request, "chat/verify.html", {
+        "prof": prof, "has_id": S.id_on_file(request.user) is not None,
+        "me": S.person(request.user, request.user), "days": S.SCAN_DAYS,
+    })
+
+
+@require_POST
+@api
+def api_verify(request):
+    from .models import FaceScan
+    prof = S.profile_of(request.user)
+    if prof.verify_status in (ChatProfile.PENDING, ChatProfile.VERIFIED):
+        return JsonResponse({"ok": False, "error": "Your scan is already sent."}, status=409)
+    if request.POST.get("consent") != "1":
+        return JsonResponse({"ok": False, "error": "Please agree first."}, status=400)
+    if S.id_on_file(request.user) is None:
+        return JsonResponse({"ok": False, "error": "We need the ID card from your loan application first."}, status=400)
+    if throttled(request.user, "verify", 5, 24 * 3600):
+        return JsonResponse({"ok": False, "error": "Too many tries today. Please try again tomorrow."}, status=429)
+    try:
+        shots = {k: _scan_jpeg(request.FILES.get(k)) for k in ("front", "turn", "smile")}
+    except Exception:
+        return JsonResponse({"ok": False, "error": "The photos could not be read. Please scan again."}, status=400)
+    FaceScan.objects.update_or_create(user=request.user, defaults=shots)
+    FaceScan.objects.filter(user=request.user).update(created_at=timezone.now())
+    prof.verify_status, prof.verify_note, prof.verify_updated_at = ChatProfile.PENDING, "", timezone.now()
+    prof.save(update_fields=["verify_status", "verify_note", "verify_updated_at"])
+    return JsonResponse({"ok": True})

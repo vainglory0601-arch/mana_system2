@@ -34,7 +34,7 @@ html #chRoot .pk-search .ch-in{height:46px;padding-left:44px;font-size:14px;}
   function row(p){
     var on=!!picked[p.handle], full=!on&&order.length>=max;
     return '<button type="button" class="ch-row pk-row" data-h="'+CH.esc(p.handle)+'" aria-pressed="'+on+'"'+(full?' disabled':'')+'>'+CH.av(p,42)+
-      '<span class="ch-row-m"><span class="ch-row-t"><b>'+CH.esc(p.name)+'</b></span><span class="ch-row-p">@'+CH.esc(p.handle)+'</span></span><span class="pk-tick">{% icon "check" %}</span></button>';
+      '<span class="ch-row-m"><span class="ch-row-t"><b>'+CH.esc(p.name)+'</b>'+CH.vf(p)+'</span><span class="ch-row-p">@'+CH.esc(p.handle)+'</span></span><span class="pk-tick">{% icon "check" %}</span></button>';
   }
   var found=[];
   function draw(){

@@ -7,7 +7,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, OuterRef, Q, Subquery
 from django.utils import timezone
 
-from .models import Call, ChatProfile, Conversation, Follow, Membership, Message
+from .models import Call, ChatProfile, Conversation, FaceScan, Follow, Membership, Message
 
 SUPPORT_NAME = "Support Team"
 MAX_BODY = 2000
@@ -77,19 +77,43 @@ def avatar_of(name, seed):
     return {"initials": initials, "tone": tone}
 
 
-def person(user, me=None):
-    """Public card of a client: only chat-profile fields."""
+def mutual_ids(viewer):
+    """Ids of clients who follow `viewer` and are followed back (cached on the user for one request)."""
+    cache = getattr(viewer, "_chat_mutual", None)
+    if cache is None:
+        following = set(Follow.objects.filter(follower=viewer).values_list("following_id", flat=True))
+        followers = set(Follow.objects.filter(following=viewer).values_list("follower_id", flat=True))
+        cache = viewer._chat_mutual = following & followers
+    return cache
+
+
+def can_see_photo(viewer, owner_id):
+    """A chat photo is shown to its owner, to staff, and to people who follow each other with the owner."""
+    if viewer is None or not getattr(viewer, "is_authenticated", False):
+        return False
+    if viewer.pk == owner_id or viewer.is_staff or viewer.is_superuser:
+        return True
+    return owner_id in mutual_ids(viewer)
+
+
+def photo_of(p, viewer):
+    return _url(p.photo) if p.photo and can_see_photo(viewer, p.user_id) else ""
+
+
+def person(user, viewer=None, rel=False):
+    """Public card of a client as `viewer` sees it: only chat-profile fields; the photo only when allowed."""
     p = profile_of(user)
     if p is None:
         return None
     d = {
         "id": user.pk, "name": p.display_name, "handle": p.handle, "bio": p.bio,
-        "photo": _url(p.photo), "online": is_online(p), "last_seen": p.last_seen,
+        "photo": photo_of(p, viewer), "photo_locked": bool(p.photo) and not can_see_photo(viewer, user.pk),
+        "verified": p.is_verified, "online": is_online(p), "last_seen": p.last_seen,
         **avatar_of(p.display_name, f"u{user.pk}"),
     }
-    if me is not None and me.pk != user.pk:
-        d["i_follow"] = Follow.objects.filter(follower=me, following=user).exists()
-        d["follows_me"] = Follow.objects.filter(follower=user, following=me).exists()
+    if rel and viewer is not None and viewer.pk != user.pk:
+        d["i_follow"] = Follow.objects.filter(follower=viewer, following=user).exists()
+        d["follows_me"] = Follow.objects.filter(follower=user, following=viewer).exists()
     return d
 
 
@@ -166,10 +190,10 @@ def header_of(conv, me):
         return {"name": conv.title or "Group", "group": True, "photo": "", "other": None,
                 "sub": f"{n} member{'s' if n != 1 else ''}", **avatar_of(conv.title, f"g{conv.pk}")}
     other = other_member(conv, me)
-    pd = person(other) if other else None
+    pd = person(other, me) if other else None
     if not pd:
         return {"name": "Deleted user", "initials": "?", "tone": 0, "photo": "", "sub": "", "other": None}
-    return {"name": pd["name"], "photo": pd["photo"], "initials": pd["initials"], "tone": pd["tone"],
+    return {"name": pd["name"], "photo": pd["photo"], "initials": pd["initials"], "tone": pd["tone"], "verified": pd["verified"],
             "handle": pd["handle"], "online": pd["online"], "other": other,
             "sub": "Online" if pd["online"] else "@" + pd["handle"]}
 
@@ -198,7 +222,7 @@ def inbox(me, kind=None):
         rows.append({
             "id": c.pk, "kind": c.kind, "name": h["name"], "photo": h.get("photo", ""),
             "initials": h.get("initials", ""), "tone": h.get("tone", 0), "official": h.get("official", False),
-            "group": c.kind == Conversation.GROUP, "online": h.get("online", False),
+            "group": c.kind == Conversation.GROUP, "online": h.get("online", False), "verified": h.get("verified", False),
             "preview": preview_of(m, me) if m else "No messages yet",
             "at": m.created_at if m else c.created_at, "unread": unread.get(c.pk, 0),
         })
@@ -251,8 +275,8 @@ def serialize(m, me, staff_view=False):
         elif m.sender_id:
             p = profile_of(m.sender)
             if p:
-                d["sender"] = {"name": p.display_name, "handle": p.handle, "photo": _url(p.photo),
-                               **avatar_of(p.display_name, f"u{m.sender_id}")}
+                d["sender"] = {"name": p.display_name, "handle": p.handle, "photo": photo_of(p, me),
+                               "verified": p.is_verified, **avatar_of(p.display_name, f"u{m.sender_id}")}
     return d
 
 
@@ -310,3 +334,59 @@ def open_call_of(user):
         if c.status in Call.OPEN:
             return c
     return None
+
+
+# ── verified badge (face scan, reviewed by staff) ──────────────────────────
+SCAN_DAYS = 7
+REJECT_REASONS = [
+    "Your face does not match the ID card on your loan application",
+    "The photos were too dark or blurry",
+    "The ID card on file is not valid or not readable",
+    "It did not look like a live person in front of the camera",
+]
+
+
+def id_on_file(user):
+    """Latest loan application that has an ID card photo (the badge needs a real ID)."""
+    from accounts.models import LoanApplication
+    return (LoanApplication.objects.filter(user=user).exclude(id_front="").exclude(id_front__isnull=True)
+            .order_by("-id").first())
+
+
+def purge_old_scans():
+    """Scans nobody reviewed within SCAN_DAYS are deleted; the client is asked to scan again."""
+    old = FaceScan.objects.filter(created_at__lt=timezone.now() - timedelta(days=SCAN_DAYS))
+    users = list(old.values_list("user_id", flat=True))
+    if users:
+        old.delete()
+        ChatProfile.objects.filter(user_id__in=users, verify_status=ChatProfile.PENDING).update(
+            verify_status=ChatProfile.REJECTED, verify_updated_at=timezone.now(),
+            verify_note="Your scan expired before our team could check it. Please scan again.")
+
+
+def decide_scan(scan, staff, approve, reason=""):
+    """Staff decision: update the badge, delete the face photos at once, tell the client in Support."""
+    with transaction.atomic():
+        p = ChatProfile.objects.select_for_update().get(user_id=scan.user_id)
+        now = timezone.now()
+        p.verify_updated_at = now
+        if approve:
+            p.verify_status, p.verify_note, p.verified_at, p.verified_by = ChatProfile.VERIFIED, "", now, staff
+        else:
+            p.verify_status, p.verify_note = ChatProfile.REJECTED, (reason or REJECT_REASONS[0])[:240]
+        p.save(update_fields=["verify_status", "verify_note", "verify_updated_at", "verified_at", "verified_by"])
+        FaceScan.objects.filter(pk=scan.pk).delete()
+    conv = support_conversation(p.user)
+    if approve:
+        post(conv, staff, Message.TEXT, "🎉 Your account is now verified! A ✓ badge shows next to your name in chat.",
+             from_staff=True)
+    else:
+        post(conv, staff, Message.TEXT, f"Your face scan was not approved: {p.verify_note}. "
+             "You can try again any time from your chat profile.", from_staff=True)
+    return p
+
+
+def remove_badge(user, staff):
+    ChatProfile.objects.filter(user=user).update(verify_status=ChatProfile.NONE, verified_at=None, verified_by=None,
+                                                 verify_updated_at=timezone.now(),
+                                                 verify_note="Your badge was removed by our team.")

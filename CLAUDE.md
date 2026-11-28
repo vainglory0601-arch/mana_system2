@@ -62,6 +62,14 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
 - Clients chat 1-to-1, in groups (owner adds/removes, max 50), and with the company in one **Support** chat per
   client (official badge). Staff answer at `/staff/chat/`; their replies show as "Support Team" (`from_staff=True`).
   Follow / followers like a social app. **Voice calls only** (1-to-1, WebRTC audio, no video, no group calls).
+- Chat photo is shown only to people who **follow each other** with its owner (owner and staff always see it):
+  `services.can_see_photo` / `person(user, viewer)`; others see initials and "Follow each other to see … photo".
+- ✓ Verified badge (owner's design): client does a live 3-shot face scan in the browser camera (look straight, turn
+  head, smile; no file upload) on `/chat/verify/`, only if their loan application has an ID photo. Staff compare it
+  with the ID at `/staff/chat/verify/` and Approve / Reject with a reason. **The face photos are never kept**: stored
+  as bytes in `FaceScan` (never in Cloudinary, whose URLs are public), served only to staff with no-store, deleted
+  the moment staff decide or after 7 days (`purge_old_scans`). Only the result is kept on `ChatProfile`
+  (`verify_status`, `verified_at`, `verified_by`, `verify_note`). The client is told in the Support chat.
 - Privacy: other clients only ever see a `ChatProfile` (display name, @handle, bio, chat photo the client picked for chat).
   **Never** expose the phone number, loan data, `profile_photo` or the ID selfie to other clients. Only clients who
   created a chat profile can be found, and only by searching (no public member list). Staff/control/view users are
@@ -136,6 +144,10 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
 - Compare against the mockup side by side and send the owner screenshots.
 
 ## Known open items (tell the owner, do not fix silently)
+- ID card photos and other uploads are on Cloudinary with public URLs (anyone with the link can open them). Face scans
+  avoid this by living in the database; moving ID photos to private/authenticated delivery is still open.
+- Chat part 2 agreed but not built yet: voice messages, files, stickers, location (Support chat only), calling
+  Support from the staff panel + "call me back" request.
 - Chat: no block / report / delete-message yet; a group owner can add anyone by @handle without asking them. Calls
   have no TURN server (some mobile networks will fail to connect). Polling every few seconds per open client page is
   fine for a test but should move to websockets (Django Channels + Redis) before many users are online.

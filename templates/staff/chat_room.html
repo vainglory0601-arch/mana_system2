@@ -59,7 +59,7 @@
     <h3>Client</h3>
     <dl>
       <dt>Phone</dt><dd>{{ client.phone }}</dd>
-      {% if prof %}<dt>Chat name</dt><dd>{{ prof.display_name }}</dd><dt>Username</dt><dd>@{{ prof.handle }}</dd>{% endif %}
+      {% if prof %}<dt>Chat name</dt><dd>{{ prof.display_name }}</dd><dt>Username</dt><dd>@{{ prof.handle }}</dd><dt>Badge</dt><dd>{{ prof.get_verify_status_display }}</dd>{% endif %}
       <dt>Status</dt><dd>{{ client.get_account_status_display }}</dd>
       <dt>Balance</dt><dd>₱{{ client.balance }}</dd>
       {% if loan %}<dt>Loan</dt><dd>{{ loan.full_name }}<br>₱{{ loan.amount|floatformat:0 }} · {{ loan.term_months }} mo · {{ loan.get_status_display }}</dd>{% endif %}
