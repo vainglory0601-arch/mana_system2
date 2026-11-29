@@ -144,6 +144,41 @@ html #chRoot .ch-in::placeholder{color:var(--ch-mut)!important;}
 .ch-skel-row div{flex:1;display:grid;gap:7px;}
 .ch-skel-row div .ch-skel{height:11px;border-radius:6px;}
 .ch-skel-row div .ch-skel:last-child{width:60%;}
+/* chat list extras: pin, muted, "marked as unread" dot */
+.ch-row-ic{display:flex;align-items:center;gap:6px;min-height:20px;}
+.ch-badge.is-dot{min-width:12px;width:12px;height:12px;padding:0;}
+.ch .ch-pin svg{height:13px;color:var(--ch-mut);transform:rotate(45deg);}
+.sd-list .ch-row.is-active .ch-pin svg,.sd-list .ch-row.is-active .ch-mute svg{color:#FCE27A;}
+[data-menu-row],[data-member-row]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;}
+.ch-row.is-held{background:var(--ch-tint)!important;}
+/* right-click menu (mouse) and hold menu (phone) */
+.ch-ctx{position:fixed;z-index:9993;min-width:220px;padding:6px;border-radius:16px;background:#fff;border:1px solid var(--ch-line2);box-shadow:0 24px 48px -16px rgba(4,14,43,.4);
+  opacity:0;visibility:hidden;transform:scale(.96);transition:opacity .14s,transform .14s var(--ch-ease),visibility 0s linear .14s;}
+.ch-ctx.is-open{opacity:1;visibility:visible;transform:none;transition:opacity .14s,transform .14s var(--ch-ease);}
+.ch-ctx-h{padding:8px 12px 6px;font-size:12px;font-weight:800;color:var(--ch-mut2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px;}
+.ch-ctx button,.ch-ctxs button.ch-ctx-i{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border:0;border-radius:10px;background:none;font-size:14px;font-weight:600;color:var(--ch-ink);text-align:left;}
+.ch-ctx button:hover,.ch-ctx button:focus-visible{background:var(--ch-bg);outline:0;}
+.ch-ctx svg,.ch-ctxs svg{width:18px;font-size:15px;color:var(--ch-primary);}
+.ch-ctx .is-bad,.ch-ctxs .is-bad,.ch-ctx .is-bad svg,.ch-ctxs .is-bad svg{color:var(--ch-bad)!important;}
+.ch-ctxs,.ch-cf{position:fixed;inset:0;z-index:9994;display:flex;align-items:flex-end;justify-content:center;background:rgba(6,21,54,.5);
+  opacity:0;visibility:hidden;transition:opacity .25s,visibility 0s linear .25s;}
+.ch-ctxs.is-open,.ch-cf.is-open{opacity:1;visibility:visible;transition:opacity .25s;}
+.ch-ctxs-p,.ch-cf-p{width:100%;max-width:420px;padding:10px 16px calc(20px + env(safe-area-inset-bottom,0px));border-radius:28px 28px 0 0;background:#fff;
+  transform:translateY(100%);transition:transform .32s var(--ch-ease);}
+.ch-ctxs.is-open .ch-ctxs-p,.ch-cf.is-open .ch-cf-p{transform:none;}
+.ch-ctxs-p:before,.ch-cf-p:before{content:'';display:block;width:36px;height:4px;margin:0 auto 12px;border-radius:2px;background:var(--ch-line2);}
+.ch-ctxs-p .ch-ctx-h{margin:0 4px 4px;font-size:13px;max-width:none;}
+.ch-ctxs button.ch-ctx-i{padding:14px 12px;font-size:15px;border-radius:14px;}
+.ch-cf-p h3{margin:4px 4px 6px;font-size:17px;font-weight:800;color:var(--ch-ink);}
+.ch-cf-p p{margin:0 4px 16px;font-size:13.5px;line-height:20px;color:var(--ch-mut2);}
+.ch-cf-p div{display:flex;gap:10px;}
+.ch-cf-p .ch-btn{flex:1;}
+@media (min-width:900px){
+  .ch-cf{align-items:center;}
+  .ch-cf-p{max-width:400px;border-radius:24px;padding-bottom:20px;opacity:0;transform:translateY(16px) scale(.98);transition:transform .25s var(--ch-ease),opacity .2s;}
+  .ch-cf.is-open .ch-cf-p{opacity:1;transform:none;}
+  .ch-cf-p:before{display:none;}
+}
 @media (prefers-reduced-motion:reduce){ .ch *{transition:none!important;animation:none!important;} .ch-rise{opacity:1;transform:none;} }
 /* desktop with the chat list: pages sit as a card on the wallpaper; bottom sheets open as centred dialogs */
 @media (min-width:900px){
@@ -229,12 +264,129 @@ window.CH = (function(){
   function rise(el){ if(!el||reduce) return; el.classList.add('ch-rise','is-in'); }
   function skel(n){ var h=''; for(var i=0;i<n;i++) h+='<div class="ch-skel-row" aria-hidden="true"><span class="ch-skel"></span><div><span class="ch-skel"></span><span class="ch-skel"></span></div></div>'; return h; }
   document.addEventListener('DOMContentLoaded',function(){ reveal(document.querySelectorAll('[data-rise]')); });
-  return {reveal:reveal,rise:rise,skel:skel,vf:vf,esc:esc,get:function(u){return req(u);},post:post,av:av,hm:hm,day:day,toast:toast,every:every,shrink:shrink};
+
+  /* menu(items, opts): right-click → small menu at the mouse; hold on a phone → bottom sheet. Resolves the chosen key.
+     items: [{k, icon, t, bad}] · opts: {x, y, touch, title} */
+  var ctxEl, ctxsEl, ctxDone=null, ctxAt=0;
+  function ctxClose(k){ if(ctxEl) ctxEl.classList.remove('is-open'); if(ctxsEl) ctxsEl.classList.remove('is-open');
+    var d=ctxDone; ctxDone=null; if(d) d(k||null); }
+  function menu(items,o){
+    o=o||{};
+    if(ctxDone) ctxClose(null);
+    if(!ctxEl){
+      ctxEl=document.createElement('div'); ctxEl.className='ch-ctx'; ctxEl.setAttribute('role','menu'); document.body.appendChild(ctxEl);
+      ctxsEl=document.createElement('div'); ctxsEl.className='ch-ctxs'; ctxsEl.setAttribute('role','dialog'); ctxsEl.setAttribute('aria-modal','true');
+      ctxsEl.innerHTML='<div class="ch-ctxs-p" role="menu"></div>'; document.body.appendChild(ctxsEl);
+      [ctxEl,ctxsEl].forEach(function(box){ box.addEventListener('click',function(e){
+        if(Date.now()-ctxAt<400){ e.preventDefault(); e.stopPropagation(); return; }   /* the 2nd tap of a double tap */
+        var b=e.target.closest('[data-k]'); if(b){ ctxClose(b.dataset.k); return; } if(e.target===ctxsEl) ctxClose(null);
+      },true); });
+      document.addEventListener('mousedown',function(e){ if(ctxEl.classList.contains('is-open')&&!ctxEl.contains(e.target)) ctxClose(null); });
+      document.addEventListener('keydown',function(e){
+        if(!ctxDone) return;
+        if(e.key==='Escape'){ e.preventDefault(); ctxClose(null); return; }
+        if(ctxEl.classList.contains('is-open')&&(e.key==='ArrowDown'||e.key==='ArrowUp')){ e.preventDefault();
+          var bs=[].slice.call(ctxEl.querySelectorAll('button')), i=bs.indexOf(document.activeElement);
+          bs[(i+(e.key==='ArrowDown'?1:-1)+bs.length)%bs.length].focus(); }
+      });
+      ['wheel','touchmove'].forEach(function(ev){ addEventListener(ev,function(e){ if(ctxEl.classList.contains('is-open')&&!ctxEl.contains(e.target)) ctxClose(null); },{passive:true,capture:true}); });
+      addEventListener('resize',function(){ if(ctxDone) ctxClose(null); });
+    }
+    var head=o.title?'<div class="ch-ctx-h">'+esc(o.title)+'</div>':'';
+    var html=head+items.map(function(it){ return '<button type="button" role="menuitem" class="ch-ctx-i'+(it.bad?' is-bad':'')+'" data-k="'+it.k+'">'+(it.icon||'')+esc(it.t)+'</button>'; }).join('');
+    ctxAt=o.touch?Date.now():0;
+    return new Promise(function(res){
+      ctxDone=res;
+      if(o.touch||o.x==null){ ctxsEl.firstChild.innerHTML=html; ctxsEl.classList.add('is-open'); return; }
+      ctxEl.innerHTML=html; ctxEl.classList.add('is-open');
+      var w=ctxEl.offsetWidth, h=ctxEl.offsetHeight, x=Math.max(8,Math.min(o.x,innerWidth-w-8)), y=Math.max(8,Math.min(o.y,innerHeight-h-8));
+      ctxEl.style.left=x+'px'; ctxEl.style.top=y+'px'; ctxEl.style.transformOrigin=(o.x>innerWidth-w-8?'right':'left')+' '+(o.y>innerHeight-h-8?'bottom':'top');
+      var f=ctxEl.querySelector('button'); if(f) f.focus({preventScroll:true});
+    });
+  }
+  /* confirm({title, text, ok, bad}) → Promise<boolean> */
+  var cfEl, cfDone=null, cfAt=0;
+  function confirm2(o){
+    if(!cfEl){
+      cfEl=document.createElement('div'); cfEl.className='ch-cf'; cfEl.setAttribute('role','dialog'); cfEl.setAttribute('aria-modal','true');
+      cfEl.innerHTML='<div class="ch-cf-p"><h3></h3><p></p><div><button type="button" class="ch-btn is-line" data-no>Cancel</button><button type="button" class="ch-btn" data-yes></button></div></div>';
+      document.body.appendChild(cfEl);
+      cfEl.addEventListener('click',function(e){
+        if(Date.now()-cfAt<400){ e.preventDefault(); e.stopPropagation(); return; }
+        var yes=!!e.target.closest('[data-yes]'); if(!yes&&!e.target.closest('[data-no]')&&e.target!==cfEl) return;
+        cfEl.classList.remove('is-open'); var d=cfDone; cfDone=null; if(d) d(yes);
+      },true);
+      document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&cfDone){ cfEl.classList.remove('is-open'); var d=cfDone; cfDone=null; d(false); } });
+    }
+    cfEl.querySelector('h3').textContent=o.title||'Are you sure?';
+    cfEl.querySelector('p').textContent=o.text||'';
+    var y=cfEl.querySelector('[data-yes]'); y.textContent=o.ok||'OK'; y.className='ch-btn'+(o.bad?' is-bad':'');
+    cfAt=Date.now(); cfEl.classList.add('is-open'); y.focus({preventScroll:true});
+    return new Promise(function(res){ cfDone=res; });
+  }
+  /* hold(selector, cb): right-click on a computer, hold ~0.5 s on a phone. A hold never also opens the row. */
+  function hold(selector,cb){
+    var timer=0, sx=0, sy=0, firedAt=0, touchAt=0, el=null;   /* firedAt: last hold opened by touch (guards apply to touch only) */
+    function fire(target,x,y,touch){ if(touch) firedAt=Date.now(); target.classList.add('is-held');
+      if(touch&&navigator.vibrate) try{ navigator.vibrate(8); }catch(e){}
+      Promise.resolve(cb(target,{x:x,y:y,touch:touch})).then(function(){ target.classList.remove('is-held'); },function(){ target.classList.remove('is-held'); }); }
+    document.addEventListener('touchstart',function(e){
+      touchAt=Date.now(); el=e.target.closest&&e.target.closest(selector); clearTimeout(timer); if(!el||e.touches.length>1) return;
+      var t=e.touches[0]; sx=t.clientX; sy=t.clientY; var target=el;
+      timer=setTimeout(function(){ if(Date.now()-firedAt>800) fire(target,sx,sy,true); },480);
+    },{passive:true});
+    document.addEventListener('touchmove',function(e){ var t=e.touches[0]; if(Math.abs(t.clientX-sx)>10||Math.abs(t.clientY-sy)>10) clearTimeout(timer); },{passive:true});
+    document.addEventListener('touchend',function(){ clearTimeout(timer); });
+    document.addEventListener('touchcancel',function(){ clearTimeout(timer); });
+    document.addEventListener('contextmenu',function(e){
+      var target=e.target.closest&&e.target.closest(selector); if(!target) return;
+      e.preventDefault(); clearTimeout(timer);
+      if(Date.now()-firedAt<800) return;                       /* the hold timer already opened it */
+      fire(target,e.clientX,e.clientY,Date.now()-touchAt<1500);
+    });
+    document.addEventListener('click',function(e){
+      if(Date.now()-firedAt<700&&e.target.closest&&e.target.closest(selector)){ e.preventDefault(); e.stopPropagation(); }
+    },true);
+  }
+  return {menu:menu,confirm:confirm2,hold:hold,reveal:reveal,rise:rise,skel:skel,vf:vf,esc:esc,get:function(u){return req(u);},post:post,av:av,hm:hm,day:day,toast:toast,every:every,shrink:shrink};
 })();
 </script>
 
 <div class="ch" id="chRoot">{% block side %}{% chat_side %}{% endblock %}<div class="ch-main"><div class="ch-app {% block app_class %}{% endblock %}">{% block chat_body %}{% endblock %}</div>{% block main_extra %}{% endblock %}</div></div>
 <div class="ch-toast" id="chToast" role="status" aria-live="polite"></div>
+<script>
+/* chat list menu: right-click a chat (computer) or hold it (phone) */
+(function(){
+  'use strict';
+  var LIST='{% url "chat_api_list" 0 %}';
+  var IC={pin:'{% icon "thumbtack" %}',read:'{% icon "envelope-open" %}',unread:'{% icon "envelope" %}',mute:'{% icon "bell-slash" %}',
+    bell:'{% icon "bell" %}',trash:'{% icon "trash" %}',leave:'{% icon "leave" %}'};
+  var DONE={pin:'Pinned to the top',unpin:'Unpinned',read:'Marked as read',unread:'Marked as unread',mute:'Muted',unmute:'Unmuted',
+    delete:'Chat deleted',leave:'You left the group'};
+  CH.hold('[data-menu-row]',function(row,at){
+    var id=row.dataset.id, kind=row.dataset.kind, name=row.dataset.title||'this chat';
+    var pinned=row.dataset.pinned==='1', muted=row.dataset.muted==='1', unread=+row.dataset.unread>0;
+    var items=[{k:pinned?'unpin':'pin',icon:IC.pin,t:pinned?'Unpin from top':'Pin to top'},
+      {k:unread?'read':'unread',icon:unread?IC.read:IC.unread,t:unread?'Mark as read':'Mark as unread'},
+      {k:muted?'unmute':'mute',icon:muted?IC.bell:IC.mute,t:muted?'Unmute':'Mute'}];
+    if(kind==='DIRECT') items.push({k:'delete',icon:IC.trash,t:'Delete chat',bad:true});
+    if(kind==='GROUP') items.push({k:'leave',icon:IC.leave,t:'Leave group',bad:true});
+    return CH.menu(items,{x:at.x,y:at.y,touch:at.touch,title:name}).then(function(k){
+      if(!k) return;
+      var ask=k==='delete'?CH.confirm({title:'Delete this chat?',text:'The messages are removed for you only. '+name+' still has them. If '+name+' writes again, the chat comes back.',ok:'Delete chat',bad:true})
+        :k==='leave'?CH.confirm({title:'Leave “'+name+'”?',text:'You will stop getting its messages.',ok:'Leave group',bad:true}):Promise.resolve(true);
+      return ask.then(function(yes){
+        if(!yes) return;
+        return CH.post(LIST.replace('/0/','/'+id+'/'),{action:k}).then(function(j){
+          if(!j.ok){ CH.toast(j.error||'Please try again.'); return; }
+          if((k==='delete'||k==='leave')&&location.pathname.indexOf('/chat/c/'+id+'/')===0){ location.href='{% url "chat_inbox" %}'; return; }
+          CH.toast(DONE[k]); document.dispatchEvent(new Event('ch:refresh'));
+        }).catch(function(){ CH.toast('No connection. Please try again.'); });
+      });
+    });
+  });
+})();
+</script>
 
 {% block chat_js %}{% endblock %}
 {% endblock %}

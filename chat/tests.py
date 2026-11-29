@@ -848,3 +848,69 @@ class FormattingTests(TestCase):
         d = S.direct_conversation(a, b)
         S.post(d, a, Message.TEXT, "**Important:** __read__ ++this++")
         self.assertEqual(S.inbox(b)[0]["preview"], "Important: read this")
+
+
+class ChatListMenuTests(TestCase):
+    """Right-click / hold menus: pin to top, mark unread, mute, delete chat for me, leave; restrict members."""
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.a = client_user("09170000001", "Ana Cruz", "ana")
+        self.b = client_user("09170000002", "Ben Reyes", "ben")
+        self.c = client_user("09170000003", "Cara Lim", "cara")
+        self.ab = S.direct_conversation(self.a, self.b)
+        self.ac = S.direct_conversation(self.a, self.c)
+        S.post(self.ab, self.b, Message.TEXT, "older")
+        S.post(self.ac, self.c, Message.TEXT, "newer")
+        self.client.force_login(self.a)
+
+    def act(self, conv, action):
+        return self.client.post(reverse("chat_api_list", args=[conv.pk]), {"action": action})
+
+    def test_pin_goes_to_top_and_limit(self):
+        self.assertEqual(S.inbox(self.a)[0]["id"], self.ac.pk)
+        self.act(self.ab, "pin")
+        rows = S.inbox(self.a)
+        self.assertEqual((rows[0]["id"], rows[0]["pinned"]), (self.ab.pk, True))
+        self.act(self.ab, "unpin")
+        self.assertEqual(S.inbox(self.a)[0]["id"], self.ac.pk)
+        for i in range(5):
+            u = client_user(f"0918000000{i}", f"P{i}", f"p{i}x")
+            self.act(S.direct_conversation(self.a, u), "pin")
+        self.assertEqual(self.act(self.ab, "pin").status_code, 400)
+
+    def test_mark_unread_then_open_clears_it(self):
+        self.act(self.ab, "read")
+        self.act(self.ab, "unread")
+        row = next(r for r in S.inbox(self.a) if r["id"] == self.ab.pk)
+        self.assertTrue(row["marked"])
+        self.client.get(reverse("chat_room", args=[self.ab.pk]))
+        row = next(r for r in S.inbox(self.a) if r["id"] == self.ab.pk)
+        self.assertFalse(row["marked"])
+
+    def test_delete_chat_for_me_only_and_comes_back(self):
+        self.act(self.ab, "delete")
+        self.assertNotIn(self.ab.pk, [r["id"] for r in S.inbox(self.a)])
+        self.assertIn(self.ab.pk, [r["id"] for r in S.inbox(self.b)])           # Ben still has it
+        self.assertEqual(self.client.get(reverse("chat_api_messages", args=[self.ab.pk])).json()["messages"], [])
+        S.post(self.ab, self.b, Message.TEXT, "hello again")
+        self.assertIn(self.ab.pk, [r["id"] for r in S.inbox(self.a)])
+        msgs = self.client.get(reverse("chat_api_messages", args=[self.ab.pk])).json()["messages"]
+        self.assertEqual([m["body"] for m in msgs], ["hello again"])
+        sup = S.support_conversation(self.a)
+        self.assertEqual(self.act(sup, "delete").status_code, 400)                # Support keeps its record
+
+    def test_restricted_member_reads_only(self):
+        g = S.create_group(self.a, "Club", [self.b])
+        r = self.client.post(reverse("chat_group_action", args=[g.pk]), {"action": "restrict", "user": self.b.pk})
+        self.assertEqual(r.status_code, 302)
+        self.client.force_login(self.b)
+        r = self.client.post(reverse("chat_api_send", args=[g.pk]), {"body": "hi"})
+        self.assertEqual(r.status_code, 403)
+        self.assertContains(self.client.get(reverse("chat_room", args=[g.pk])), "you can read messages only")
+        r = self.client.post(reverse("chat_group_action", args=[g.pk]), {"action": "restrict", "user": self.a.pk})
+        self.assertEqual(r.status_code, 403)                                        # members cannot restrict
+        self.client.force_login(self.a)
+        self.client.post(reverse("chat_group_action", args=[g.pk]), {"action": "unrestrict", "user": self.b.pk})
+        self.client.force_login(self.b)
+        self.assertEqual(self.client.post(reverse("chat_api_send", args=[g.pk]), {"body": "hi"}).status_code, 200)

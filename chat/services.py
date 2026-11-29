@@ -252,9 +252,12 @@ def inbox(me, kind=None):
     """Conversations of `me`, newest first, with last message and unread count."""
     last = Message.objects.filter(conversation=OuterRef("pk")).exclude(kind=Message.DELETED).order_by("-id")
     my_read = Membership.objects.filter(conversation=OuterRef("pk"), user=me).values("last_read_id")[:1]
-    my_mute = Membership.objects.filter(conversation=OuterRef("pk"), user=me).values("muted")[:1]
+    mine = Membership.objects.filter(conversation=OuterRef("pk"), user=me)
+    my_mute = mine.values("muted")[:1]
     qs = (Conversation.objects.filter(memberships__user=me)
-          .annotate(last_id=Subquery(last.values("id")[:1]), my_read=Subquery(my_read), my_mute=Subquery(my_mute))
+          .annotate(last_id=Subquery(last.values("id")[:1]), my_read=Subquery(my_read), my_mute=Subquery(my_mute),
+                    my_pin=Subquery(mine.values("pinned_at")[:1]), my_mark=Subquery(mine.values("marked_unread")[:1]),
+                    my_hidden=Subquery(mine.values("hidden_upto")[:1]))
           .order_by("-last_message_at", "-id"))
     if kind:
         qs = qs.filter(kind=kind)
@@ -268,6 +271,8 @@ def inbox(me, kind=None):
                   .values_list("conversation").annotate(n=Count("id")))
     rows = []
     for c in convs:
+        if c.my_hidden and (not c.last_id or c.last_id <= c.my_hidden):
+            continue                       # "Delete chat": gone from the list until a new message arrives
         h = header_of(c, me)
         m = lasts.get(c.pk)
         rows.append({
@@ -276,8 +281,11 @@ def inbox(me, kind=None):
             "group": c.kind == Conversation.GROUP, "online": h.get("online", False), "verified": h.get("verified", False),
             "preview": preview_of(m, me) if m else "No messages yet",
             "at": m.created_at if m else c.created_at, "unread": unread.get(c.pk, 0), "muted": bool(c.my_mute),
+            "pinned": c.my_pin is not None, "pinned_at": c.my_pin, "marked": bool(c.my_mark),
         })
-    return rows
+    # chats pinned to the top come first (last pinned on top), like Telegram
+    pinned = sorted((r for r in rows if r["pinned"]), key=lambda r: r["pinned_at"], reverse=True)
+    return pinned + [r for r in rows if not r["pinned"]]
 
 
 def unread_total(me):
@@ -339,9 +347,12 @@ def post(conv, sender, kind, body="", image=None, from_staff=False, **extra):
     return m
 
 
-def messages_of(conv, deleted=False):
-    """Messages of a chat with what serialize() needs already joined (one query per page)."""
+def messages_of(conv, deleted=False, mem=None):
+    """Messages of a chat with what serialize() needs already joined (one query per page).
+    With `mem`: without the messages this member removed with "Delete chat"."""
     qs = conv.messages.select_related("sender__chat_profile", "reply_to__sender__chat_profile")
+    if mem is not None and mem.hidden_upto:
+        qs = qs.filter(id__gt=mem.hidden_upto)
     return qs if deleted else qs.exclude(kind=Message.DELETED)
 
 
@@ -602,7 +613,11 @@ def can(conv, mem, what):
         return what in ("send", "media", "pin") and mem is not None
     if mem is None:
         return False
-    return mem.is_admin or getattr(conv, PERMS[what])
+    if mem.is_admin:
+        return True
+    if mem.restricted:                     # an admin made this member read-only
+        return False
+    return getattr(conv, PERMS[what])
 
 
 def slow_wait(conv, mem):
@@ -785,7 +800,7 @@ def search_messages(conv, q, me):
     q = (q or "").strip()[:60]
     if len(q) < 2:
         return []
-    qs = (messages_of(conv).filter(Q(kind__in=(Message.TEXT, Message.IMAGE), body__icontains=q)
+    qs = (messages_of(conv, mem=membership(conv, me)).filter(Q(kind__in=(Message.TEXT, Message.IMAGE), body__icontains=q)
                                    | Q(kind=Message.FILE, file_name__icontains=q)).order_by("-id")[:40])
     out = []
     for m in qs:
@@ -808,3 +823,42 @@ def typing_text(conv, me):
     if len(names) == 2:
         return f"{names[0]} and {names[1]} are typing…"
     return "Several people are typing…"
+
+
+# ── chat list menu (right-click on a computer, hold on a phone) ──────────────────────────────────
+PIN_LIMIT = 5
+
+
+def list_action(conv, mem, action):
+    """Pin to top / unpin, mark as read / unread, mute / unmute, delete chat (private, for me), leave group.
+    Returns an error text, or "" when done."""
+    if action == "pin":
+        if mem.pinned_at is None:
+            if Membership.objects.filter(user=mem.user, pinned_at__isnull=False).count() >= PIN_LIMIT:
+                return f"You can pin up to {PIN_LIMIT} chats."
+            mem.pinned_at = timezone.now()
+            mem.save(update_fields=["pinned_at"])
+    elif action == "unpin":
+        mem.pinned_at = None
+        mem.save(update_fields=["pinned_at"])
+    elif action == "read":
+        last = conv.messages.order_by("-id").values_list("id", flat=True).first() or 0
+        mark_read(conv, mem.user, last)
+        Membership.objects.filter(pk=mem.pk).update(marked_unread=False)
+    elif action == "unread":
+        Membership.objects.filter(pk=mem.pk).update(marked_unread=True)
+    elif action in ("mute", "unmute"):
+        Membership.objects.filter(pk=mem.pk).update(muted=action == "mute")
+    elif action == "delete":
+        if conv.kind != Conversation.DIRECT:
+            return "Only private chats can be deleted. Leave a group instead."
+        last = conv.messages.order_by("-id").values_list("id", flat=True).first() or 0
+        Membership.objects.filter(pk=mem.pk).update(hidden_upto=last, last_read_id=max(mem.last_read_id, last),
+                                                    pinned_at=None, marked_unread=False)
+    elif action == "leave":
+        if conv.kind != Conversation.GROUP:
+            return "This chat cannot be left."
+        leave_group(conv, mem)
+    else:
+        return "Unknown action."
+    return ""

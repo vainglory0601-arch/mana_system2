@@ -148,6 +148,7 @@ html #chRoot .sd-search input::placeholder{color:var(--ch-mut)!important;}
     });
   }
   if(wide.matches&&!list.querySelector('.ch-row')) refresh();
+  document.addEventListener('ch:refresh',function(){ last=''; pressed=false; refresh(); });
   CH.every(5000,refresh);
   window.CHside={refresh:refresh};
   /* Alt + ↑ / ↓ : previous / next chat */

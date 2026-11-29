@@ -150,11 +150,13 @@ html #chRoot .ib-search .ch-in{height:46px;padding-left:44px;font-size:14px;}
   list.addEventListener('pointerdown',function(){ pressed=true; });
   addEventListener('pointerup',function(){ setTimeout(function(){ pressed=false; },0); });
   addEventListener('pointercancel',function(){ pressed=false; });
-  CH.every(5000,function(){
+  function refreshList(){
     if(desk.matches&&document.getElementById('chSide')) return;   /* the desktop list refreshes itself */
     if(pressed) return;                                            /* never swap a row while it is being pressed */
     CH.get('{% url "chat_api_inbox" %}').then(function(j){ if(j.ok&&j.html!==list.__last){ list.__last=j.html; list.innerHTML=j.html; apply(); } });
-  });
+  }
+  CH.every(5000,refreshList);
+  document.addEventListener('ch:refresh',function(){ pressed=false; refreshList(); });
   /* compose sheet (ignores taps for 400 ms after opening) */
   var sheet=document.getElementById('ibSheet'), openedAt=0;
   document.getElementById('ibCompose').addEventListener('click',function(){ sheet.classList.add('is-open'); openedAt=Date.now(); });

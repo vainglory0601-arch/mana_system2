@@ -208,11 +208,14 @@ def room(request, conv_id):
     conv = my_conversation(request, conv_id)
     head = S.header_of(conv, request.user)
     mem = Membership.objects.get(conversation=conv, user=request.user)
-    msgs = list(S.messages_of(conv).order_by("-id")[:PAGE])[::-1]
+    msgs = list(S.messages_of(conv, mem=mem).order_by("-id")[:PAGE])[::-1]
     unread_from = next((m.id for m in msgs if m.id > mem.last_read_id and m.sender_id != request.user.pk
                         and m.kind not in (Message.SYSTEM,)), 0)
-    if msgs and not _prefetch(request):
-        S.mark_read(conv, request.user, msgs[-1].id)
+    if not _prefetch(request):
+        if msgs:
+            S.mark_read(conv, request.user, msgs[-1].id)
+        if mem.marked_unread:
+            Membership.objects.filter(pk=mem.pk).update(marked_unread=False)
     data = {
         "conv": conv.pk, "kind": conv.kind, "me": request.user.pk,
         "messages": [S.serialize(m, request.user) for m in msgs],
@@ -229,7 +232,7 @@ def room(request, conv_id):
     return render(request, "chat/room.html", {
         "conv": conv, "head": head, "data": data, "can_send": S.can(conv, mem, "send"), "can_media": S.can(conv, mem, "media"),
         "can_call": conv.kind == Conversation.SUPPORT or (conv.kind == Conversation.DIRECT and head.get("other") is not None),
-        "stickers": S.STICKERS, "max_voice": S.MAX_VOICE_SECONDS, "active_conv": conv.pk,
+        "stickers": S.STICKERS, "max_voice": S.MAX_VOICE_SECONDS, "active_conv": conv.pk, "restricted": mem.restricted and not mem.is_admin,
     })
 
 
@@ -246,7 +249,8 @@ def api_messages(request, conv_id):
     """?after=N new messages · ?before=N older page · ?before=N&from=M everything from M up to N (jump to a quote)
     · ?since=<time> edits and deletes since the last poll · ?seen=N mark read · ?typing=1 "typing…" signal."""
     conv = my_conversation(request, conv_id)
-    qs = S.messages_of(conv)
+    mem = S.membership(conv, request.user)
+    qs = S.messages_of(conv, mem=mem)
     before, start = _int(request.GET.get("before")), _int(request.GET.get("from"))
     now = timezone.now()
     if before and start:
@@ -266,7 +270,9 @@ def api_messages(request, conv_id):
         upto = max(upto, min(seen, after))
     if upto:
         S.mark_read(conv, request.user, upto)
-    if request.GET.get("typing") == "1" and S.can(conv, S.membership(conv, request.user), "send"):
+    if seen and mem.marked_unread:
+        Membership.objects.filter(pk=mem.pk).update(marked_unread=False)
+    if request.GET.get("typing") == "1" and S.can(conv, mem, "send"):
         Membership.objects.filter(conversation=conv, user=request.user).update(typing_at=now)
     changed, upto_time = [], now
     since = request.GET.get("since")
@@ -276,7 +282,7 @@ def api_messages(request, conv_id):
         except (ValueError, TypeError):
             t = None
         if t is not None:
-            rows = list(S.messages_of(conv, deleted=True).filter(changed_at__gt=t - timedelta(seconds=2), id__lte=after)
+            rows = list(S.messages_of(conv, deleted=True, mem=mem).filter(changed_at__gt=t - timedelta(seconds=2), id__lte=after)
                         .order_by("changed_at")[:200])
             if len(rows) == 200:            # more to come: the next poll continues from the last one sent
                 upto_time = rows[-1].changed_at
@@ -405,6 +411,18 @@ def api_forward(request, conv_id):
 def api_search(request, conv_id):
     conv = my_conversation(request, conv_id)
     return JsonResponse({"ok": True, "results": S.search_messages(conv, request.GET.get("q"), request.user)})
+
+
+@require_POST
+@api
+def api_list(request, conv_id):
+    """Chat list menu (right-click / hold): pin, unpin, read, unread, mute, unmute, delete (private chat), leave (group)."""
+    conv = my_conversation(request, conv_id)
+    mem = Membership.objects.get(conversation=conv, user=request.user)
+    error = S.list_action(conv, mem, request.POST.get("action", ""))
+    if error:
+        return JsonResponse({"ok": False, "error": error}, status=400)
+    return JsonResponse({"ok": True})
 
 
 @require_GET
@@ -586,7 +604,7 @@ def _member_cards(conv, viewer):
     for m in mems:
         p = S.person(m.user, viewer)
         if p:
-            p.update(role=m.role, me=m.user_id == viewer.pk, admin=m.is_admin)
+            p.update(role=m.role, me=m.user_id == viewer.pk, admin=m.is_admin, restricted=m.restricted and not m.is_admin)
             out.append(p)
     return out
 
@@ -623,7 +641,7 @@ def group_info(request, conv_id):
 @require_POST
 @client_page
 def group_action(request, conv_id):
-    """Member actions from the group info page: leave, mute, add, remove, make / remove admin."""
+    """Member actions from the group info page: leave, mute, add, remove, make / remove admin, restrict."""
     conv = my_conversation(request, conv_id)
     if conv.kind != Conversation.GROUP:
         return redirect("chat_room", conv.pk)
@@ -654,11 +672,19 @@ def group_action(request, conv_id):
             return HttpResponseForbidden("You can't remove this member.")
         target.delete()
         S.post(conv, None, Message.SYSTEM, f"{S.name_of(me)} removed {S.name_of(target.user)}")
+    elif action in ("restrict", "unrestrict"):
+        # like Telegram "Restrict user": admins make a plain member read-only (admins and the owner cannot be restricted)
+        if not mine.is_admin or target.role != Membership.MEMBER:
+            return HttpResponseForbidden("You can't restrict this member.")
+        target.restricted = action == "restrict"
+        target.save(update_fields=["restricted"])
     elif action in ("promote", "demote"):
         if mine.role != Membership.OWNER:
             return HttpResponseForbidden("Only the group owner can change admins.")
         target.role = Membership.ADMIN if action == "promote" else Membership.MEMBER
-        target.save(update_fields=["role"])
+        if action == "promote":
+            target.restricted = False
+        target.save(update_fields=["role", "restricted"])
         S.post(conv, None, Message.SYSTEM, f"{S.name_of(target.user)} is {'now an admin' if action == 'promote' else 'no longer an admin'}")
     return back
 

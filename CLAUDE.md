@@ -140,6 +140,12 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   (also in the photo caption and the staff reply box), select words → "B I U" buttons on a phone; stored as `**bold**`,
   `__italic__`, `++underline++`, stripped by `services.plain()` in the chat list, quotes, pinned bar and search. Links (http(s):// and www.) open in a new tab and are blue (`#2563EB`; light
   blue `#93C5FD` on navy bubbles). The page escapes everything first, so typed HTML stays plain text.
+- Right-click (computer) / hold ~0.5 s (phone) menus (owner, like Telegram; `CH.hold` + `CH.menu` + `CH.confirm` in
+  `chat/_base.html`): a chat in the list → Pin to top (max 5, `Membership.pinned_at`) / Mark as read or unread
+  (`marked_unread`, cleared when the chat opens) / Mute / Delete chat (private chats only, for me: `hidden_upto`, the chat
+  comes back with the next message; the other person keeps everything) or Leave group; Support has no delete. A group
+  member (also the ⋯ button) → View profile / Promote to admin or Remove admin (owner) / Restrict user (admins on plain
+  members: read only, `Membership.restricted`) / Remove from group. A hold never also opens the row.
 - Icons come from `chat/icons.py` (generated from @fortawesome/fontawesome-free@6.4.0) via `{% icon "name" %}`.
 - Inputs on chat pages are scoped with `#chRoot` so base.html's dark-mode input colours do not win.
 - Local demo data: `python manage.py seed_chat_demo` (DEBUG only): clients 09170000001–5 / demo1234, staff 09990000000 / staff1234.

@@ -28,6 +28,7 @@
 .gi-list{margin:0 12px;padding:6px;}
 .gi-role{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:800;color:var(--ch-gold-dk);background:#FEF6DD;flex-shrink:0;}
 .gi-role.is-admin{color:var(--ch-primary);background:var(--ch-tint);}
+.gi-role.is-ro{color:var(--ch-bad);background:#fef2f2;}
 .gi-role svg{height:10px;}
 .gi-more{width:36px;height:36px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;font-size:15px;color:var(--ch-mut2);background:none;flex-shrink:0;}
 .gi-menu{display:none;gap:8px;flex-wrap:wrap;padding:0 14px 12px 70px;}
@@ -85,29 +86,17 @@
 <div class="ch-card gi-list">
   {% for p in members %}
   <div data-rise>
-    <div class="ch-row">
+    <div class="ch-row" data-member-row data-id="{{ p.id }}" data-handle="{{ p.handle }}" data-title="{{ p.name }}" data-role="{{ p.role }}"
+         data-me="{{ p.me|yesno:'1,0' }}" data-restricted="{{ p.restricted|yesno:'1,0' }}">
       <a href="{% url 'chat_profile' p.handle %}" style="display:contents">
         <span class="ch-av {% if p.photo %}is-photo{% else %}t{{ p.tone }}{% endif %}" style="--s:44px;{% if p.photo %}background-image:url('{{ p.photo }}');{% endif %}">{{ p.initials }}{% if p.online %}<span class="ch-on"></span>{% endif %}</span>
-        <span class="ch-row-m"><span class="ch-row-t"><b>{{ p.name }}{% if p.me %} (you){% endif %}</b>{% if p.verified %}{% icon "circle-check" "ch-vf" %}{% endif %}</span><span class="ch-row-p">{% if p.online %}online{% else %}@{{ p.handle }}{% endif %}</span></span>
+        <span class="ch-row-m"><span class="ch-row-t"><b>{{ p.name }}{% if p.me %} (you){% endif %}</b>{% if p.verified %}{% icon "circle-check" "ch-vf" %}{% endif %}</span><span class="ch-row-p">{% if p.restricted %}read only · {% endif %}{% if p.online %}online{% else %}@{{ p.handle }}{% endif %}</span></span>
       </a>
-      {% if p.role == 'OWNER' %}<span class="gi-role">{% icon "crown" %}Owner</span>{% elif p.role == 'ADMIN' %}<span class="gi-role is-admin">Admin</span>{% endif %}
+      {% if p.role == 'OWNER' %}<span class="gi-role">{% icon "crown" %}Owner</span>{% elif p.role == 'ADMIN' %}<span class="gi-role is-admin">Admin</span>{% elif p.restricted %}<span class="gi-role is-ro">{% icon "ban" %}Restricted</span>{% endif %}
       {% if not p.me and is_admin and p.role != 'OWNER' and not p.admin or not p.me and is_owner and p.role != 'OWNER' %}
-      <button type="button" class="gi-more" data-menu="m{{ p.id }}" aria-label="Options for {{ p.name }}" aria-expanded="false">{% icon "more" %}</button>
+      <button type="button" class="gi-more" data-more aria-label="Options for {{ p.name }}" aria-haspopup="menu">{% icon "more" %}</button>
       {% endif %}
     </div>
-    {% if not p.me and p.role != 'OWNER' %}
-    <div class="gi-menu" id="m{{ p.id }}">
-      {% if is_owner %}
-      <form method="post" action="{% url 'chat_group_action' conv.pk %}">{% csrf_token %}<input type="hidden" name="user" value="{{ p.id }}">
-        <input type="hidden" name="action" value="{% if p.admin %}demote{% else %}promote{% endif %}">
-        <button class="ch-btn is-line is-sm" type="submit">{% if p.admin %}Remove admin{% else %}{% icon "crown" %}Make admin{% endif %}</button></form>
-      {% endif %}
-      {% if is_owner or is_admin and not p.admin %}
-      <form method="post" action="{% url 'chat_group_action' conv.pk %}" data-confirm="Remove {{ p.name }} from the group?">{% csrf_token %}<input type="hidden" name="user" value="{{ p.id }}"><input type="hidden" name="action" value="remove">
-        <button class="ch-btn is-bad is-sm" type="submit">{% icon "user-minus" %}Remove</button></form>
-      {% endif %}
-    </div>
-    {% endif %}
   </div>
   {% endfor %}
 </div>
@@ -122,11 +111,39 @@
 <script>
 (function(){
   document.querySelectorAll('form[data-confirm]').forEach(function(f){
-    f.addEventListener('submit',function(e){ if(!confirm(f.dataset.confirm)) e.preventDefault(); });
+    f.addEventListener('submit',function(e){ if(f.__ok) return; e.preventDefault();
+      CH.confirm({title:'Are you sure?',text:f.dataset.confirm,ok:'Leave group',bad:true}).then(function(yes){ if(yes){ f.__ok=true; f.submit(); } }); });
   });
-  document.querySelectorAll('[data-menu]').forEach(function(b){
-    b.addEventListener('click',function(){ var m=document.getElementById(b.dataset.menu), on=!m.classList.contains('is-on');
-      m.classList.toggle('is-on',on); b.setAttribute('aria-expanded',on?'true':'false'); });
+  /* member menu like Telegram: right-click a member (computer), hold (phone) or tap ⋯ */
+  var IS_OWNER={{ is_owner|yesno:"true,false" }}, IS_ADMIN={{ is_admin|yesno:"true,false" }};
+  var ACT='{% url "chat_group_action" conv.pk %}', PROFILE='{% url "chat_profile" "x" %}'.slice(0,-2);
+  var IC={user:'{% icon "user" %}',crown:'{% icon "crown" %}',ban:'{% icon "ban" %}',check:'{% icon "circle-check" %}',out:'{% icon "user-minus" %}'};
+  function post(action,user){
+    var f=document.createElement('form'); f.method='post'; f.action=ACT;
+    [['csrfmiddlewaretoken','{{ csrf_token }}'],['action',action],['user',user]].forEach(function(kv){
+      var i=document.createElement('input'); i.type='hidden'; i.name=kv[0]; i.value=kv[1]; f.appendChild(i); });
+    document.body.appendChild(f); f.submit();
+  }
+  function memberMenu(row,at){
+    var d=row.dataset, items=[];
+    if(d.me==='1') return;
+    var isOwnerRow=d.role==='OWNER', isAdminRow=d.role==='ADMIN';
+    items.push({k:'profile',icon:IC.user,t:'View profile'});
+    if(IS_OWNER&&!isOwnerRow) items.push({k:isAdminRow?'demote':'promote',icon:IC.crown,t:isAdminRow?'Remove admin':'Promote to admin'});
+    if(IS_ADMIN&&d.role==='MEMBER') items.push({k:d.restricted==='1'?'unrestrict':'restrict',icon:d.restricted==='1'?IC.check:IC.ban,t:d.restricted==='1'?'Unrestrict user':'Restrict user'});
+    if(!isOwnerRow&&(IS_OWNER||(IS_ADMIN&&!isAdminRow))) items.push({k:'remove',icon:IC.out,t:'Remove from group',bad:true});
+    return CH.menu(items,{x:at.x,y:at.y,touch:at.touch,title:d.title}).then(function(k){
+      if(!k) return;
+      if(k==='profile'){ location.href=PROFILE+encodeURIComponent(d.handle)+'/'; return; }
+      var ask={remove:{title:'Remove '+d.title+'?',text:d.title+' will leave the group and stop getting its messages.',ok:'Remove',bad:true},
+        restrict:{title:'Restrict '+d.title+'?',text:d.title+' can still read the group but cannot send messages, photos or files until you unrestrict them.',ok:'Restrict',bad:true}}[k];
+      return (ask?CH.confirm(ask):Promise.resolve(true)).then(function(yes){ if(yes) post(k,d.id); });
+    });
+  }
+  CH.hold('[data-member-row]',memberMenu);
+  document.querySelectorAll('[data-more]').forEach(function(b){
+    b.addEventListener('click',function(e){ e.preventDefault(); var r=b.getBoundingClientRect();
+      memberMenu(b.closest('[data-member-row]'),{x:r.right-220,y:r.bottom+4,touch:!matchMedia('(hover: hover) and (pointer: fine)').matches}); });
   });
   document.querySelectorAll('[data-copy]').forEach(function(b){
     b.addEventListener('click',function(){
