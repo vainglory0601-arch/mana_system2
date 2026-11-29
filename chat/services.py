@@ -720,6 +720,11 @@ def group_admin_ids(conv):
     return list(conv.memberships.filter(role__in=(Membership.OWNER, Membership.ADMIN)).values_list("user_id", flat=True))
 
 
+def group_roles(conv):
+    """{user id: [role, restricted]} of everyone in a group (max 50) for the message menu."""
+    return {str(uid): [role, bool(r)] for uid, role, r in conv.memberships.values_list("user_id", "role", "restricted")}
+
+
 def deletable_senders(conv, mem):
     """Whose messages this member may delete for everyone: always their own; the group owner anyone's;
     admins the messages of plain members (and of people who left)."""

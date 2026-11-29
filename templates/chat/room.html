@@ -242,6 +242,7 @@ html #chRoot .rm-find input:focus{border-color:var(--ch-primary)!important;backg
 .rm-menu button:hover,.rm-menu button:focus-visible{background:var(--ch-bg);outline:0;}
 .rm-menu svg,.rm-actlist svg{width:18px;font-size:15px;color:var(--ch-primary);}
 .rm-menu .is-bad,.rm-actlist .is-bad{color:var(--ch-bad);}
+.rm-sep{height:1px;margin:6px 8px;border:0;background:var(--ch-line2);}
 .rm-menu .is-bad svg,.rm-actlist .is-bad svg{color:var(--ch-bad);}
 /* delete confirm + forward picker */
 .rm-sheet p.rm-note{margin:-4px 4px 16px;font-size:13.5px;line-height:20px;color:var(--ch-mut2);}
@@ -472,7 +473,8 @@ a.rm-name:hover,button.rm-name:hover{text-decoration:underline!important;}
     play:'{% icon "play" %}',pause:'{% icon "pause" %}',pdf:'{% icon "file-pdf" %}',doc:'{% icon "file-word" %}',xls:'{% icon "file-excel" %}',
     ppt:'{% icon "file-ppt" %}',file:'{% icon "file" %}',dl:'{% icon "download" %}',pin:'{% icon "pin" %}',reply:'{% icon "reply" %}',
     more:'{% icon "more" %}',copy:'{% icon "copy" %}',pen:'{% icon "pen-line" %}',fwd:'{% icon "forward" %}',trash:'{% icon "trash" %}',
-    send:'{% icon "send" %}',ok:'{% icon "check" %}'};
+    send:'{% icon "send" %}',ok:'{% icon "check" %}',user:'{% icon "user" %}',crown:'{% icon "crown" %}',ban:'{% icon "ban" %}',
+    unban:'{% icon "circle-check" %}',out:'{% icon "user-minus" %}'};
   var STK=JSON.parse(document.getElementById('rmStkData').textContent);
   var RICH=['TEXT','IMAGE','AUDIO','FILE','STICKER','LOCATION'];
   var CAN_SEND={{ can_send|yesno:"true,false" }}, CAN_MEDIA={{ can_media|yesno:"true,false" }};
@@ -663,9 +665,21 @@ a.rm-name:hover,button.rm-name:hover{text-decoration:underline!important;}
     if(D.can_pin&&live(m)) a.push(['pin',IC.pin,String(pinBar.dataset.id)===String(m.id)&&!pinBar.hidden?'Unpin':'Pin']);
     if(live(m)&&!(m.kind==='LOCATION')) a.push(['forward',IC.fwd,'Forward']);
     if(canDel(m)) a.push(['delete',IC.trash,'Delete','is-bad']);
+    /* group: what you can do with the person who wrote it (like the member list) */
+    var who=D.kind==='GROUP'&&!m.mine&&!m.from_staff&&m.sid!=null&&m.sender&&m.sender.handle?(D.members||{})[m.sid]:undefined;
+    if(D.kind==='GROUP'&&!m.mine&&!m.from_staff&&m.sender&&m.sender.handle){
+      a.push(['sep']); a.push(['profile',IC.user,'View profile']);
+      if(who){
+        var owner=D.my_role==='OWNER', admin=owner||D.my_role==='ADMIN', role=who[0];
+        if(owner&&role!=='OWNER') a.push([role==='ADMIN'?'demote':'promote',IC.crown,role==='ADMIN'?'Remove admin':'Promote to admin']);
+        if(admin&&role==='MEMBER') a.push([who[1]?'unrestrict':'restrict',who[1]?IC.unban:IC.ban,who[1]?'Unrestrict user':'Restrict user']);
+        if(role!=='OWNER'&&(owner||(admin&&role==='MEMBER'))) a.push(['remove',IC.out,'Remove from group','is-bad']);
+      }
+    }
     return a;
   }
-  function buttons(a){ return a.map(function(x){ return '<button type="button" role="menuitem" data-do="'+x[0]+'" class="'+(x[3]||'')+'">'+x[1]+x[2]+'</button>'; }).join(''); }
+  function buttons(a){ return a.map(function(x){ if(x[0]==='sep') return '<hr class="rm-sep" role="separator">';
+    return '<button type="button" role="menuitem" data-do="'+x[0]+'" class="'+(x[3]||'')+'">'+x[1]+x[2]+'</button>'; }).join(''); }
   var act=document.getElementById('rmAct'), menu=document.getElementById('rmMenu'), actAt=0;
   function select(m){ sel=m; list.querySelectorAll('.is-sel').forEach(function(e){ e.classList.remove('is-sel'); });
     if(m){ var el=list.querySelector('.rm-msg[data-id="'+m.id+'"]'); if(el) el.classList.add('is-sel'); } }
@@ -689,6 +703,26 @@ a.rm-name:hover,button.rm-name:hover{text-decoration:underline!important;}
     else if(what==='pin') setPin(String(pinBar.dataset.id)===String(m.id)&&!pinBar.hidden?null:m.id);
     else if(what==='forward') openForward(m);
     else if(what==='delete') askDelete(m);
+    else if(what==='profile') location.href=PROFILE+encodeURIComponent(m.sender.handle)+'/';
+    else if(['promote','demote','restrict','unrestrict','remove'].indexOf(what)>-1) memberAction(what,m);
+  }
+  /* member actions from the message menu (groups); the chat stays open */
+  function memberAction(what,m){
+    var name=m.sender.name;
+    var ask={remove:{title:'Remove '+name+'?',text:name+' will leave the group and stop getting its messages.',ok:'Remove',bad:true},
+      restrict:{title:'Restrict '+name+'?',text:name+' can still read the group but cannot send messages, photos or files until you unrestrict them.',ok:'Restrict',bad:true}}[what];
+    (ask?CH.confirm(ask):Promise.resolve(true)).then(function(yes){
+      if(!yes) return;
+      CH.post('{% url "chat_group_action" conv.pk %}',{action:what,user:m.sid}).then(function(j){
+        if(!j.ok){ CH.toast(j.error||'Please try again.'); return; }
+        var r=(D.members||{})[m.sid];
+        if(r){ if(what==='promote') r[0]='ADMIN', r[1]=false; if(what==='demote') r[0]='MEMBER'; if(what==='restrict') r[1]=true; if(what==='unrestrict') r[1]=false; }
+        if(what==='remove'&&D.members) delete D.members[m.sid];
+        CH.toast({promote:name+' is now an admin',demote:name+' is no longer an admin',restrict:name+' can now only read',
+          unrestrict:name+' can send messages again',remove:name+' was removed from the group'}[what]);
+        poll();
+      }).catch(function(){ CH.toast('No connection. Please try again.'); });
+    });
   }
   function msgOf(el){ var row=el&&el.closest('.rm-msg'); return row?byId(row.dataset.id):null; }
   [act,menu].forEach(function(box){
@@ -860,6 +894,7 @@ a.rm-name:hover,button.rm-name:hover{text-decoration:underline!important;}
       busy=false; if(!j.ok) return;
       if(j.now) since=j.now;
       if(j.admins) D.admins=j.admins;
+      if(j.members) D.members=j.members;
       var stick=nearBottom(), incoming=j.messages.filter(function(m){ return !m.mine&&!seen[m.id]; }).length;
       var changed=add(j.messages)||j.read_upto!==readUpto;
       (j.changed||[]).forEach(function(c){

@@ -914,3 +914,22 @@ class ChatListMenuTests(TestCase):
         self.client.post(reverse("chat_group_action", args=[g.pk]), {"action": "unrestrict", "user": self.b.pk})
         self.client.force_login(self.b)
         self.assertEqual(self.client.post(reverse("chat_api_send", args=[g.pk]), {"body": "hi"}).status_code, 200)
+
+
+class MessageMenuMemberActionTests(TestCase):
+    def test_member_actions_from_the_chat_answer_json(self):
+        o = client_user("09170000001", "Olive Owner", "olive")
+        m = client_user("09170000002", "Mia Member", "mia")
+        g = S.create_group(o, "Club", [m])
+        self.client.force_login(o)
+        page = self.client.get(reverse("chat_room", args=[g.pk]))
+        self.assertEqual(page.context["data"]["members"][str(m.pk)], ["MEMBER", False])
+        url = reverse("chat_group_action", args=[g.pk])
+        r = self.client.post(url, {"action": "restrict", "user": m.pk}, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+        self.assertEqual(r.json(), {"ok": True})
+        self.client.force_login(m)
+        r = self.client.post(url, {"action": "remove", "user": o.pk}, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+        self.assertEqual(r.status_code, 403)
+        self.assertFalse(r.json()["ok"])
+        r = self.client.post(reverse("chat_api_send", args=[g.pk]), {"body": "hi"})
+        self.assertIn("restricted", r.json()["error"])

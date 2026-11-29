@@ -226,6 +226,8 @@ def room(request, conv_id):
     rule = S.deletable_senders(conv, mem)
     if rule == "members":       # admins delete anyone's messages except the owner's and other admins'
         data["admins"] = S.group_admin_ids(conv)
+    if conv.kind == Conversation.GROUP:     # the message menu also offers member actions (promote, restrict, remove)
+        data.update(members=S.group_roles(conv), my_role=mem.role)
     data.update(del_rule=rule, pinned=S.pinned_of(conv, request.user),
                 can_pin=S.can(conv, mem, "pin"),
                 slow=conv.slow_mode if conv.kind == Conversation.GROUP and not mem.is_admin else 0)
@@ -291,6 +293,7 @@ def api_messages(request, conv_id):
     return JsonResponse({"ok": True, "messages": [S.serialize(m, request.user) for m in msgs], "more": None,
                          "changed": changed, "now": upto_time.isoformat(), "typing": S.typing_text(conv, request.user),
                          "admins": S.group_admin_ids(conv) if conv.kind == Conversation.GROUP else None,
+                         "members": S.group_roles(conv) if conv.kind == Conversation.GROUP else None,
                          "read_upto": S.others_read_upto(conv, request.user), "sub": head["sub"],
                          "online": head.get("online", False), "pinned": S.pinned_of(conv, request.user)})
 
@@ -306,7 +309,9 @@ def api_send(request, conv_id):
     kind = request.POST.get("kind", "")
     mem = Membership.objects.get(conversation=conv, user=request.user)
     if not S.can(conv, mem, "send"):
-        return JsonResponse({"ok": False, "error": "Only admins can send messages in this group."}, status=403)
+        text = ("An admin restricted you: you can read messages only." if mem.restricted and not mem.is_admin
+                else "Only admins can send messages in this group.")
+        return JsonResponse({"ok": False, "error": text}, status=403)
     if (img or kind in (Message.AUDIO, Message.FILE, Message.STICKER)) and not S.can(conv, mem, "media"):
         return JsonResponse({"ok": False, "error": "Only admins can send photos, files, voice messages or stickers here."}, status=403)
     wait = S.slow_wait(conv, mem)
@@ -648,7 +653,11 @@ def group_action(request, conv_id):
     me = request.user
     mine = Membership.objects.get(conversation=conv, user=me)
     action = request.POST.get("action")
-    back = redirect("chat_group_info", conv.pk)
+    xhr = request.headers.get("x-requested-with") == "XMLHttpRequest"     # from the message menu inside the chat
+    back = JsonResponse({"ok": True}) if xhr else redirect("chat_group_info", conv.pk)
+
+    def refuse(text):
+        return JsonResponse({"ok": False, "error": text}, status=403) if xhr else HttpResponseForbidden(text)
     if action == "leave":
         S.leave_group(conv, mine)
         return redirect("chat_inbox")
@@ -658,29 +667,29 @@ def group_action(request, conv_id):
         return back
     if action == "add":
         if not S.can(conv, mine, "add"):
-            return HttpResponseForbidden("Only admins can add members to this group.")
+            return refuse("Only admins can add members to this group.")
         room_left = S.MAX_GROUP - conv.memberships.count()
         for u in _users_from_handles(me, request.POST.getlist("members"))[:max(room_left, 0)]:
             S.add_member(conv, u, by=me)
         return back
     target = conv.memberships.filter(user_id=request.POST.get("user")).exclude(user=me).select_related("user__chat_profile").first()
     if target is None:
-        return back
+        return JsonResponse({"ok": False, "error": "This person is no longer in the group."}, status=400) if xhr else back
     if action == "remove":
         # admins remove members; only the owner removes admins; nobody removes the owner
         if not mine.is_admin or target.role == Membership.OWNER or (target.role == Membership.ADMIN and mine.role != Membership.OWNER):
-            return HttpResponseForbidden("You can't remove this member.")
+            return refuse("You can't remove this member.")
         target.delete()
         S.post(conv, None, Message.SYSTEM, f"{S.name_of(me)} removed {S.name_of(target.user)}")
     elif action in ("restrict", "unrestrict"):
         # like Telegram "Restrict user": admins make a plain member read-only (admins and the owner cannot be restricted)
         if not mine.is_admin or target.role != Membership.MEMBER:
-            return HttpResponseForbidden("You can't restrict this member.")
+            return refuse("You can't restrict this member.")
         target.restricted = action == "restrict"
         target.save(update_fields=["restricted"])
     elif action in ("promote", "demote"):
         if mine.role != Membership.OWNER:
-            return HttpResponseForbidden("Only the group owner can change admins.")
+            return refuse("Only the group owner can change admins.")
         target.role = Membership.ADMIN if action == "promote" else Membership.MEMBER
         if action == "promote":
             target.restricted = False

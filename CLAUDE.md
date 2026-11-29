@@ -146,6 +146,8 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   comes back with the next message; the other person keeps everything) or Leave group; Support has no delete. A group
   member (also the ⋯ button) → View profile / Promote to admin or Remove admin (owner) / Restrict user (admins on plain
   members: read only, `Membership.restricted`) / Remove from group. A hold never also opens the row.
+  In a group the message menu (right-click / tap / hold a message) adds the same member actions for its sender under a line
+  (View profile, Promote / Remove admin, Restrict, Remove); they post to `group_action` as JSON so the chat stays open.
 - Icons come from `chat/icons.py` (generated from @fortawesome/fontawesome-free@6.4.0) via `{% icon "name" %}`.
 - Inputs on chat pages are scoped with `#chRoot` so base.html's dark-mode input colours do not win.
 - Local demo data: `python manage.py seed_chat_demo` (DEBUG only): clients 09170000001–5 / demo1234, staff 09990000000 / staff1234.
