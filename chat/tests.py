@@ -838,3 +838,13 @@ class PinEverywhereTests(TestCase):
         self.client.force_login(self.a)
         r = self.client.post(reverse("chat_api_pin", args=[sup.pk]), {"message": m.pk})
         self.assertTrue(r.json()["ok"])
+
+
+class FormattingTests(TestCase):
+    def test_plain_strips_bold_italic_underline_only(self):
+        self.assertEqual(S.plain("**Pay** __on time__ ++today++, ask @maria_santos"), "Pay on time today, ask @maria_santos")
+        a = client_user("09170000001", "Ana Cruz", "ana")
+        b = client_user("09170000002", "Ben Reyes", "ben")
+        d = S.direct_conversation(a, b)
+        S.post(d, a, Message.TEXT, "**Important:** __read__ ++this++")
+        self.assertEqual(S.inbox(b)[0]["preview"], "Important: read this")

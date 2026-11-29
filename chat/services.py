@@ -289,12 +289,17 @@ def unread_total(me):
             .count())
 
 
-BOLD_RE = re.compile(r"\*\*([^\s*](?:.*?[^\s*])?)\*\*", re.S)
+MARK_RES = [re.compile(r"\*\*([^\s*](?:.*?[^\s*])?)\*\*", re.S),     # **bold**
+            re.compile(r"__([^\s_](?:.*?[^\s_])?)__", re.S),            # __italic__
+            re.compile(r"\+\+([^\s+](?:.*?[^\s+])?)\+\+", re.S)]        # ++underline++
 
 
 def plain(text):
-    """Message text without the **bold** marks (chat list, quotes, pinned bar, search)."""
-    return BOLD_RE.sub(r"\1", text or "")
+    """Message text without the formatting marks (chat list, quotes, pinned bar, search)."""
+    text = text or ""
+    for rx in MARK_RES:
+        text = rx.sub(r"\1", text)
+    return text
 
 
 def preview_of(m, me):

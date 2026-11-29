@@ -136,9 +136,9 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   a running view transition ignores clicks); the list never swaps rows while one is pressed.
   Deleted messages become kind `DELETED` (content and files wiped); edits and deletes reach open chats through `changed_at`
   and the poll's `since` (server time, URL-encoded).
-- Text formatting (owner): **bold** like Telegram: Ctrl+B / Cmd+B on a computer (also in the photo caption and the staff
-  reply box), select words → "B" button on a phone; stored as `**text**`, shown bold, stripped by `services.plain()` in the
-  chat list, quotes, pinned bar and search. Links (http(s):// and www.) open in a new tab and are blue (`#2563EB`; light
+- Text formatting (owner): bold / italic / underline like Telegram: Ctrl+B / Ctrl+I / Ctrl+U (Cmd on a Mac) on a computer
+  (also in the photo caption and the staff reply box), select words → "B I U" buttons on a phone; stored as `**bold**`,
+  `__italic__`, `++underline++`, stripped by `services.plain()` in the chat list, quotes, pinned bar and search. Links (http(s):// and www.) open in a new tab and are blue (`#2563EB`; light
   blue `#93C5FD` on navy bubbles). The page escapes everything first, so typed HTML stays plain text.
 - Icons come from `chat/icons.py` (generated from @fortawesome/fontawesome-free@6.4.0) via `{% icon "name" %}`.
 - Inputs on chat pages are scoped with `#chRoot` so base.html's dark-mode input colours do not win.

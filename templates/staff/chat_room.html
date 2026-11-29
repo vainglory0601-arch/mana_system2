@@ -101,12 +101,13 @@ a.scr-file{display:block;text-decoration:none!important;}
   var URLS={msgs:'{% url "staff_chat_api_messages" conv.pk %}',send:'{% url "staff_chat_api_send" conv.pk %}'};
   var token=document.cookie.match(/(?:^|; )csrftoken=([^;]*)/); token='{{ csrf_token }}'||(token&&decodeURIComponent(token[1]));
   var msgs=[], seen={}, last=0, first=0, readUpto=0;
-  /* **bold** and blue links, like the client chat */
+  /* **bold**, __italic__, ++underline++ and blue links, like the client chat */
   function fmt(t){
     var links=[];
     t=String(t||'').replace(/\b(?:https?:\/\/|www\.)[^\s<>"']+/gi,function(u){
       var tail=(u.match(/[.,!?;:)\]]+$/)||[''])[0]; u=u.slice(0,u.length-tail.length); links.push(u); return '\u0000'+(links.length-1)+'\u0000'+tail; });
-    var h=esc(t).replace(/\*\*([^\s*](?:[\s\S]*?[^\s*])?)\*\*/g,'<b>$1</b>');
+    var h=esc(t).replace(/\*\*([^\s*](?:[\s\S]*?[^\s*])?)\*\*/g,'<b>$1</b>')
+      .replace(/__([^\s_](?:[\s\S]*?[^\s_])?)__/g,'<i>$1</i>').replace(/\+\+([^\s+](?:[\s\S]*?[^\s+])?)\+\+/g,'<u>$1</u>');
     return h.replace(/\u0000(\d+)\u0000/g,function(_,i){ var u=links[+i]; return '<a href="'+esc(/^www\./i.test(u)?'https://'+u:u)+'" target="_blank" rel="noopener nofollow ugc">'+esc(u)+'</a>'; });
   }
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
@@ -149,10 +150,11 @@ a.scr-file{display:block;text-decoration:none!important;}
   input.addEventListener('input',function(){ btn.disabled=!input.value.trim(); input.style.height='42px'; var h=input.scrollHeight+2; input.style.height=Math.min(h,140)+'px'; input.style.overflowY=h>140?'auto':'hidden'; });
   input.addEventListener('keydown',function(e){
     if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); form.requestSubmit(); return; }
-    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='b'){   /* Ctrl+B: **bold** */
+    var mk=(e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&{b:'**',i:'__',u:'++'}[e.key.toLowerCase()];   /* Ctrl+B / I / U */
+    if(mk){
       var a=input.selectionStart, b=input.selectionEnd; if(a===b) return; e.preventDefault();
-      var v=input.value, sel=v.slice(a,b);
-      if(v.slice(a-2,a)==='**'&&v.slice(b,b+2)==='**') input.setRangeText(sel,a-2,b+2,'select'); else input.setRangeText('**'+sel+'**',a,b,'select');
+      var v=input.value, sel=v.slice(a,b), n=mk.length;
+      if(v.slice(a-n,a)===mk&&v.slice(b,b+n)===mk) input.setRangeText(sel,a-n,b+n,'select'); else input.setRangeText(mk+sel+mk,a,b,'select');
     }
   });
   form.addEventListener('submit',function(e){
