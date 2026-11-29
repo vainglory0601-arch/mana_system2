@@ -561,8 +561,8 @@ html #chRoot .rm-fwdq .ch-in{height:44px;padding-left:42px;font-size:14px;}
   /* ── what you can do with a message ── */
   function live(m){ return m&&!m.pending&&!m.failed&&RICH.indexOf(m.kind)>-1; }
   function canReply(m){ return CAN_SEND&&live(m); }
-  function canEdit(m){ return D.edit&&live(m)&&m.mine&&(m.kind==='TEXT'||m.kind==='IMAGE')&&Date.now()-new Date(m.at)<D.edit_hours*36e5; }
-  function canDel(m){ return D.kind!=='SUPPORT'&&live(m)&&(m.mine||D.del_rule==='all'||(D.del_rule==='members'&&(D.mod||[]).indexOf(m.sid)>-1)); }
+  function canEdit(m){ return D.edit&&live(m)&&m.mine&&!m.fwd&&(m.kind==='TEXT'||m.kind==='IMAGE')&&Date.now()-new Date(m.at)<D.edit_hours*36e5; }
+  function canDel(m){ return D.kind!=='SUPPORT'&&live(m)&&(m.mine||D.del_rule==='all'||(D.del_rule==='members'&&m.sid!=null&&(D.admins||[]).indexOf(m.sid)<0)); }
   function actions(m){
     var a=[];
     if(canReply(m)) a.push(['reply',IC.reply,'Reply']);
@@ -611,7 +611,8 @@ html #chRoot .rm-fwdq .ch-in{height:44px;padding-left:42px;font-size:14px;}
     if(e.key==='ArrowDown'||e.key==='ArrowUp'){ e.preventDefault(); bs[(i+(e.key==='ArrowDown'?1:-1)+bs.length)%bs.length].focus(); }
   });
   document.addEventListener('mousedown',function(e){ if(menu.classList.contains('is-open')&&!menu.contains(e.target)) closeActions(); });
-  scroller.addEventListener('scroll',function(){ if(menu.classList.contains('is-open')) closeActions(); },{passive:true});
+  /* only your own scrolling closes the menu (new messages also scroll the chat down) */
+  ['wheel','touchmove'].forEach(function(ev){ scroller.addEventListener(ev,function(){ if(menu.classList.contains('is-open')) closeActions(); },{passive:true}); });
   /* mouse: right-click = menu, double-click = reply, hover buttons; touch: tap = sheet, swipe left = reply */
   list.addEventListener('contextmenu',function(e){
     var m=msgOf(e.target); if(!m||e.target.closest('a[href]:not([data-view])')&&!mouse) return;
@@ -700,7 +701,7 @@ html #chRoot .rm-fwdq .ch-in{height:44px;padding-left:42px;font-size:14px;}
   }
   var fwdPick={};
   function openForward(m){
-    fwdMsg=m; fwdPick={}; fwdQ.value=''; fwdGo.disabled=true; fwdAt=Date.now(); fwdBox.classList.add('is-open'); drawTargets();
+    fwdMsg=m; fwdPick={}; fwdQ.value=''; fwdGo.disabled=true; fwdGo.lastChild.textContent='Forward'; fwdAt=Date.now(); fwdBox.classList.add('is-open'); drawTargets();
     CH.get(URLS.targets).then(function(j){ if(j.ok){ targets=j.rows; drawTargets(); } });
   }
   fwdQ.addEventListener('input',drawTargets);
@@ -766,6 +767,7 @@ html #chRoot .rm-fwdq .ch-in{height:44px;padding-left:42px;font-size:14px;}
     return CH.get(url).then(function(j){
       busy=false; if(!j.ok) return;
       if(j.now) since=j.now;
+      if(j.admins) D.admins=j.admins;
       var stick=nearBottom(), incoming=j.messages.filter(function(m){ return !m.mine&&!seen[m.id]; }).length;
       var changed=add(j.messages)||j.read_upto!==readUpto;
       (j.changed||[]).forEach(function(c){
@@ -875,12 +877,12 @@ html #chRoot .rm-fwdq .ch-in{height:44px;padding-left:42px;font-size:14px;}
     emoT.innerHTML=EMO.map(function(g,i){ return '<button type="button" role="tab" aria-selected="'+(i===emoTab)+'" data-t="'+i+'">'+g[0]+'</button>'; }).join('');
     emoG.innerHTML=EMO[emoTab][1].split(' ').map(function(e){ return '<button type="button" data-e="'+e+'" aria-label="'+e+'">'+e+'</button>'; }).join(''); emoG.scrollTop=0;
   }
-  function emoOpen(on){ if(on&&!emoT.firstChild) drawEmo(); emoBox.classList.toggle('is-open',on); emoB.setAttribute('aria-expanded',on?'true':'false'); if(on) emoAt=Date.now(); }
+  function emoOpen(on){ if(on&&!emoT.firstChild) drawEmo(); emoBox.classList.toggle('is-open',on); emoB.setAttribute('aria-expanded',on?'true':'false'); emoAt=Date.now(); }
   emoB.addEventListener('mousedown',function(e){ e.preventDefault(); });           /* keep the keyboard / caret */
-  emoB.addEventListener('click',function(){ emoOpen(!emoBox.classList.contains('is-open')); });
+  emoB.addEventListener('click',function(){ if(Date.now()-emoAt<400) return; emoOpen(!emoBox.classList.contains('is-open')); });   /* a double tap never opens and closes it */
   emoBox.addEventListener('mousedown',function(e){ e.preventDefault(); });
   emoBox.addEventListener('click',function(e){
-    if(Date.now()-emoAt<250) return;
+    if(Date.now()-emoAt<400) return;
     var t=e.target.closest('[data-t]'); if(t){ emoTab=+t.dataset.t; drawEmo(); return; }
     var b=e.target.closest('[data-e]'); if(!b) return;
     var s=input.selectionStart, en=input.selectionEnd, v=b.dataset.e;
@@ -893,6 +895,11 @@ html #chRoot .rm-fwdq .ch-in{height:44px;padding-left:42px;font-size:14px;}
 
   /* drag and drop a photo or document onto the chat */
   var drop=document.getElementById('rmDrop'), app=document.querySelector('.ch-app.rm'), dragN=0;
+  /* a file dropped anywhere else never opens in the tab (that would leave the chat and lose the draft) */
+  function hasFiles(e){ return e.dataTransfer&&Array.prototype.indexOf.call(e.dataTransfer.types,'Files')>-1; }
+  document.addEventListener('dragover',function(e){ if(hasFiles(e)) e.preventDefault(); });
+  document.addEventListener('drop',function(e){ if(!hasFiles(e)||e.defaultPrevented) return; e.preventDefault();
+    CH.toast(drop&&CAN_SEND?'Drop the file on the chat to send it.':'You cannot send files in this chat.'); });
   if(drop&&CAN_SEND){
     app.addEventListener('dragenter',function(e){ if(!e.dataTransfer||Array.prototype.indexOf.call(e.dataTransfer.types,'Files')<0) return; dragN++; drop.classList.add('is-on'); });
     app.addEventListener('dragleave',function(){ if(--dragN<=0){ dragN=0; drop.classList.remove('is-on'); } });

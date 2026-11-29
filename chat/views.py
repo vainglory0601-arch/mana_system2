@@ -221,8 +221,8 @@ def room(request, conv_id):
         "edit": conv.kind != Conversation.SUPPORT, "edit_hours": S.EDIT_HOURS,
     }
     rule = S.deletable_senders(conv, mem)
-    if rule == "members":
-        data["mod"] = list(conv.memberships.filter(role=Membership.MEMBER).values_list("user_id", flat=True))
+    if rule == "members":       # admins delete anyone's messages except the owner's and other admins'
+        data["admins"] = S.group_admin_ids(conv)
     data.update(del_rule=rule, pinned=S.pinned_of(conv, request.user),
                 can_pin=conv.kind == Conversation.GROUP and S.can(conv, mem, "pin"),
                 slow=conv.slow_mode if conv.kind == Conversation.GROUP and not mem.is_admin else 0)
@@ -268,19 +268,23 @@ def api_messages(request, conv_id):
         S.mark_read(conv, request.user, upto)
     if request.GET.get("typing") == "1" and S.can(conv, S.membership(conv, request.user), "send"):
         Membership.objects.filter(conversation=conv, user=request.user).update(typing_at=now)
-    changed = []
+    changed, upto_time = [], now
     since = request.GET.get("since")
     if since:
         try:
             t = datetime.fromisoformat(since)
-            changed = [S.serialize(m, request.user) for m in
-                       S.messages_of(conv, deleted=True).filter(changed_at__gt=t - timedelta(seconds=2),
-                                                                id__lte=after).order_by("id")[:200]]
         except (ValueError, TypeError):
-            pass
+            t = None
+        if t is not None:
+            rows = list(S.messages_of(conv, deleted=True).filter(changed_at__gt=t - timedelta(seconds=2), id__lte=after)
+                        .order_by("changed_at")[:200])
+            if len(rows) == 200:            # more to come: the next poll continues from the last one sent
+                upto_time = rows[-1].changed_at
+            changed = [S.serialize(m, request.user) for m in rows]
     head = S.header_of(conv, request.user)
     return JsonResponse({"ok": True, "messages": [S.serialize(m, request.user) for m in msgs], "more": None,
-                         "changed": changed, "now": now.isoformat(), "typing": S.typing_text(conv, request.user),
+                         "changed": changed, "now": upto_time.isoformat(), "typing": S.typing_text(conv, request.user),
+                         "admins": S.group_admin_ids(conv) if conv.kind == Conversation.GROUP else None,
                          "read_upto": S.others_read_upto(conv, request.user), "sub": head["sub"],
                          "online": head.get("online", False), "pinned": S.pinned_of(conv, request.user)})
 
@@ -371,10 +375,13 @@ def api_forward(request, conv_id):
     if throttled(request.user, "send", 30, 60):
         return JsonResponse({"ok": False, "error": "Slow down a little — too many messages."}, status=429)
     sent, errors = [], []
-    for tid in request.POST.getlist("to")[:10]:
-        mem = Membership.objects.filter(conversation_id=_int(tid), user=request.user).select_related("conversation").first()
+    for tid in list(dict.fromkeys(_int(t) for t in request.POST.getlist("to")))[:10]:   # each chat once
+        mem = Membership.objects.filter(conversation_id=tid, user=request.user).select_related("conversation").first()
         if not mem:
             continue
+        if sent and throttled(request.user, "send", 30, 60):    # every copy counts as a message sent
+            errors.append("Slow down a little — too many messages.")
+            break
         target = mem.conversation
         name = S.header_of(target, request.user)["name"]
         media = m.kind in (Message.IMAGE, Message.AUDIO, Message.FILE, Message.STICKER)
@@ -766,7 +773,10 @@ def api_pin(request, conv_id):
     if conv.kind != Conversation.GROUP or not S.can(conv, mine, "pin"):
         return JsonResponse({"ok": False, "error": "Only admins can pin messages here."}, status=403)
     mid = request.POST.get("message")
-    msg = conv.messages.filter(pk=mid).exclude(kind=Message.SYSTEM).first() if mid else None
+    msg = (conv.messages.filter(pk=_int(mid)).exclude(kind__in=(Message.SYSTEM, Message.CALL, Message.DELETED)).first()
+           if mid else None)
+    if mid and msg is None:
+        return JsonResponse({"ok": False, "error": "That message cannot be pinned."}, status=400)
     S.pin(conv, msg, request.user)
     return JsonResponse({"ok": True, "pinned": S.pinned_of(conv, request.user)})
 

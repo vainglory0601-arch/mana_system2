@@ -36,6 +36,8 @@ def client_users():
 
 # ── profiles ────────────────────────────────────────────────────────────────
 def profile_of(user):
+    if user is None:                       # sender account deleted (Message.sender is SET_NULL)
+        return None
     try:
         return user.chat_profile
     except ChatProfile.DoesNotExist:
@@ -355,7 +357,8 @@ def serialize(m, me, staff_view=False):
     mine = (m.from_staff if staff_view else (m.sender_id == me.pk and not m.from_staff))
     d = {"id": m.id, "kind": m.kind, "body": m.body, "image": _url(m.image), "mine": mine,
          "at": timezone.localtime(m.created_at).isoformat(), "from_staff": m.from_staff, "sender": None,
-         "sid": m.sender_id, "edited": bool(m.edited_at), "fwd": m.fwd_name,
+         "sid": None if m.from_staff else m.sender_id,   # Support replies never show which staff member wrote them
+         "edited": bool(m.edited_at), "fwd": m.fwd_name,
          "reply": quote_of(m.reply_to, me, staff_view) if m.reply_to_id and m.reply_to else None}
     if m.kind in (Message.AUDIO, Message.FILE):
         d.update(file=_url(m.file), file_name=m.file_name, file_size=m.file_size, duration=m.duration)
@@ -679,9 +682,14 @@ FORWARDABLE = (Message.TEXT, Message.IMAGE, Message.AUDIO, Message.FILE, Message
 
 def can_edit(conv, m, user):
     """Own text / photo caption, within 48 h. Not in the Support chat (the company keeps that record as it was)."""
-    return (conv.kind != Conversation.SUPPORT and m.sender_id == user.pk and not m.from_staff
+    # never a forwarded copy: its "Forwarded from <name>" label must always show that person's real words
+    return (conv.kind != Conversation.SUPPORT and m.sender_id == user.pk and not m.from_staff and not m.fwd_name
             and m.kind in (Message.TEXT, Message.IMAGE)
             and timezone.now() - m.created_at < timedelta(hours=EDIT_HOURS))
+
+
+def group_admin_ids(conv):
+    return list(conv.memberships.filter(role__in=(Membership.OWNER, Membership.ADMIN)).values_list("user_id", flat=True))
 
 
 def deletable_senders(conv, mem):

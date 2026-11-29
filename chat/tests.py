@@ -757,3 +757,57 @@ class TelegramMessageTests(TestCase):
         self.assertEqual(Membership.objects.get(conversation=self.d, user=self.o).last_read_id, 0)
         self.client.get(self.url("chat_api_messages", self.d), {"after": a["id"], "seen": a["id"]})
         self.assertEqual(Membership.objects.get(conversation=self.d, user=self.o).last_read_id, a["id"])
+
+
+class ReviewFixTests(TestCase):
+    """Fixes from the fresh-eyes review of the Telegram tools."""
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.a = client_user("09170000001", "Ana Cruz", "ana")
+        self.b = client_user("09170000002", "Ben Reyes", "ben")
+        self.d = S.direct_conversation(self.a, self.b)
+        self.sup = S.support_conversation(self.a)
+        self.staff = User.objects.create_user(phone="09990000000", password="pw-12345678", is_staff=True)
+
+    def test_forwarded_copy_cannot_be_edited(self):
+        staff_msg = S.post(self.sup, self.staff, Message.TEXT, "Your loan is under review.", from_staff=True)
+        self.client.force_login(self.a)
+        self.client.post(reverse("chat_api_forward", args=[self.sup.pk]), {"message": staff_msg.pk, "to": [self.d.pk]})
+        copy = self.d.messages.last()
+        self.assertEqual(copy.fwd_name, S.SUPPORT_NAME)
+        r = self.client.post(reverse("chat_api_edit", args=[self.d.pk]), {"message": copy.pk, "body": "Send a fee to GCash"})
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(Message.objects.get(pk=copy.pk).body, "Your loan is under review.")
+
+    def test_forward_counts_every_copy_and_each_chat_once(self):
+        m = S.post(self.d, self.a, Message.TEXT, "hi")
+        self.client.force_login(self.a)
+        r = self.client.post(reverse("chat_api_forward", args=[self.d.pk]), {"message": m.pk, "to": [self.d.pk] * 5})
+        self.assertEqual(r.json()["sent"], [self.d.pk])
+        from django.core.cache import cache
+        self.assertEqual(cache.get(f"chat:send:{self.a.pk}"), 1)
+
+    def test_deleted_sender_does_not_break_search_or_forward(self):
+        gone = client_user("09170000009", "Gone User", "gone")
+        g = S.create_group(self.a, "Club", [gone])
+        m = S.post(g, gone, Message.TEXT, "hello from the past")
+        gone.delete()
+        self.client.force_login(self.a)
+        r = self.client.get(reverse("chat_api_search", args=[g.pk]), {"q": "past"})
+        self.assertEqual(r.json()["results"][0]["who"], "Someone")
+        r = self.client.post(reverse("chat_api_forward", args=[g.pk]), {"message": m.pk, "to": [self.d.pk]})
+        self.assertTrue(r.json()["ok"])
+
+    def test_support_replies_hide_staff_id_and_deleted_cannot_be_pinned(self):
+        S.post(self.sup, self.staff, Message.TEXT, "Hello", from_staff=True)
+        self.client.force_login(self.a)
+        msgs = self.client.get(reverse("chat_api_messages", args=[self.sup.pk])).json()["messages"]
+        self.assertTrue(all(x.get("sid") is None for x in msgs if x.get("from_staff")))
+        g = S.create_group(self.a, "Club", [self.b])
+        m = S.post(g, self.b, Message.TEXT, "x")
+        S.delete_message(m)
+        r = self.client.post(reverse("chat_api_pin", args=[g.pk]), {"message": m.pk})
+        self.assertEqual(r.status_code, 400)
+        g.refresh_from_db()
+        self.assertIsNone(g.pinned_id)
