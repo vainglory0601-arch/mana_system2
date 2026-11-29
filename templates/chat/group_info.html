@@ -45,7 +45,7 @@
   <div class="ch-bar">
     <a class="ch-ib" href="{% url 'chat_room' conv.pk %}" aria-label="Back to chat">{% icon "back" %}</a>
     <span class="ch-bar-t">Group info</span>
-    <span class="ch-ib is-ghost"></span>{# one Edit button only: the "Edit" tile below #}
+    {% if can_info %}<a class="ch-ib" href="{% url 'chat_group_settings' conv.pk %}" aria-label="Edit group">{% icon "pen" %}</a>{% else %}<span class="ch-ib is-ghost"></span>{% endif %}{# the only Edit button #}
   </div>
   {% include "chat/_group_av.html" with g=head size=104 %}
   <h1>{{ conv.title }}</h1>
@@ -58,8 +58,7 @@
     <form method="post" action="{% url 'chat_group_action' conv.pk %}">{% csrf_token %}<input type="hidden" name="action" value="mute">
       <button type="submit" class="gi-act{% if mine.muted %} is-muted{% endif %}"><span>{% if mine.muted %}{% icon "bell" %}{% else %}{% icon "bell-slash" %}{% endif %}</span><span>{% if mine.muted %}Unmute{% else %}Mute{% endif %}</span></button></form>
     <button type="button" class="gi-act is-gold" id="giAddBtn" {% if not can_add %}disabled title="Only admins can add members"{% endif %}><span>{% icon "user-plus" %}</span><span>Add</span></button>
-    {% if can_info %}<a class="gi-act" href="{% url 'chat_group_settings' conv.pk %}"><span>{% icon "pen" %}</span><span>Edit</span></a>
-    {% else %}<a class="gi-act" href="#giLeave"><span>{% icon "leave" %}</span><span>Leave</span></a>{% endif %}
+    <a class="gi-act" href="#giLeave"><span>{% icon "leave" %}</span><span>Leave</span></a>
   </div>
 </div>
 

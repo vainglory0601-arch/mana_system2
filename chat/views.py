@@ -224,7 +224,7 @@ def room(request, conv_id):
     if rule == "members":       # admins delete anyone's messages except the owner's and other admins'
         data["admins"] = S.group_admin_ids(conv)
     data.update(del_rule=rule, pinned=S.pinned_of(conv, request.user),
-                can_pin=conv.kind == Conversation.GROUP and S.can(conv, mem, "pin"),
+                can_pin=S.can(conv, mem, "pin"),
                 slow=conv.slow_mode if conv.kind == Conversation.GROUP and not mem.is_admin else 0)
     return render(request, "chat/room.html", {
         "conv": conv, "head": head, "data": data, "can_send": S.can(conv, mem, "send"), "can_media": S.can(conv, mem, "media"),
@@ -770,7 +770,7 @@ def join(request, token):
 def api_pin(request, conv_id):
     conv = my_conversation(request, conv_id)
     mine = Membership.objects.get(conversation=conv, user=request.user)
-    if conv.kind != Conversation.GROUP or not S.can(conv, mine, "pin"):
+    if not S.can(conv, mine, "pin"):
         return JsonResponse({"ok": False, "error": "Only admins can pin messages here."}, status=403)
     mid = request.POST.get("message")
     msg = (conv.messages.filter(pk=_int(mid)).exclude(kind__in=(Message.SYSTEM, Message.CALL, Message.DELETED)).first()

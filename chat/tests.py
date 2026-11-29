@@ -811,3 +811,30 @@ class ReviewFixTests(TestCase):
         self.assertEqual(r.status_code, 400)
         g.refresh_from_db()
         self.assertIsNone(g.pinned_id)
+
+
+class PinEverywhereTests(TestCase):
+    """Pin a message in private chats and the Support chat too (owner's request, like Telegram)."""
+    def setUp(self):
+        self.a = client_user("09170000001", "Ana Cruz", "ana")
+        self.b = client_user("09170000002", "Ben Reyes", "ben")
+        self.d = S.direct_conversation(self.a, self.b)
+
+    def test_both_people_can_pin_and_unpin_in_a_private_chat(self):
+        m = S.post(self.d, self.a, Message.TEXT, "Meet at 3 pm")
+        self.client.force_login(self.b)
+        r = self.client.post(reverse("chat_api_pin", args=[self.d.pk]), {"message": m.pk})
+        self.assertEqual(r.json()["pinned"]["text"], "Meet at 3 pm")
+        self.client.force_login(self.a)
+        page = self.client.get(reverse("chat_room", args=[self.d.pk]))
+        self.assertTrue(page.context["data"]["can_pin"])
+        self.assertEqual(page.context["data"]["pinned"]["id"], m.pk)
+        r = self.client.post(reverse("chat_api_pin", args=[self.d.pk]), {})
+        self.assertIsNone(r.json()["pinned"])
+
+    def test_pin_in_support_chat(self):
+        sup = S.support_conversation(self.a)
+        m = S.post(sup, self.a, Message.TEXT, "My account number")
+        self.client.force_login(self.a)
+        r = self.client.post(reverse("chat_api_pin", args=[sup.pk]), {"message": m.pk})
+        self.assertTrue(r.json()["ok"])

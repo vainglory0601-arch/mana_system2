@@ -63,7 +63,7 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   removes admins, admins remove members, nobody removes the owner; owner leaving passes ownership to the oldest admin,
   else the oldest member); "What members can do" switches (send, media, add, pin, change info; owner/admins always
   can) and slow mode (10 s – 5 min, members only); invite link (copy / share / new link / off) with optional
-  "Approve new members" → join requests; pinned message bar (tap a message → Copy / Pin); per-member mute (muted chats
+  "Approve new members" → join requests; pinned message bar (tap a message → Copy / Pin; also in private and Support chats); per-member mute (muted chats
   do not count in the unread badge); owner deletes the group for everyone. Pages: group info `/chat/c/<id>/info/`,
   Edit group `/chat/c/<id>/settings/`, invite `/chat/join/<token>/`. Rules live in `services.can` / `slow_wait`.
 - Clients chat 1-to-1, in groups (max 50), and with the company in one **Support** chat per
@@ -130,8 +130,9 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   confirmed). Forwarded copies cannot be edited (a fake "Forwarded from Support Team" would be a scam tool).
 - Photos (owner): picking, pasting or dropping a photo opens a "Send photo" window (preview + caption; what was typed
   becomes the caption); photo and caption show in one bubble. Tapping a person's picture or name in a chat opens their
-  profile; the Support Team's opens the customer service card (Call us / Call me back). Group info has one Edit button
-  (the tile). On a computer, chat-to-chat switches have **no animation** (owner: a fast click must open the chat at once;
+  profile; the Support Team's opens the customer service card (Call us / Call me back). Group info has one Edit button:
+  the pencil at the top right (owner's pick), shown to whoever may change group info; the tiles are Chat / Mute / Add / Leave.
+  Pin works in every chat (owner): both people in a private chat, the client in Support, groups by the "Pin messages" rule. On a computer, chat-to-chat switches have **no animation** (owner: a fast click must open the chat at once;
   a running view transition ignores clicks); the list never swaps rows while one is pressed.
   Deleted messages become kind `DELETED` (content and files wiped); edits and deletes reach open chats through `changed_at`
   and the poll's `since` (server time, URL-encoded).

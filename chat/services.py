@@ -584,9 +584,9 @@ SLOW_MODES = [0, 10, 30, 60, 300]
 
 def can(conv, mem, what):
     """May this member do `what` (send / media / add / pin / info)? Owner and admins always may.
-    Direct and Support chats: anyone in the chat may send messages and media."""
-    if conv.kind != Conversation.GROUP:
-        return what in ("send", "media") and mem is not None
+    Direct and Support chats: anyone in the chat may send messages and media and pin messages."""
+    if conv.kind != Conversation.GROUP:     # like Telegram: both people may pin in a private chat (and Support)
+        return what in ("send", "media", "pin") and mem is not None
     if mem is None:
         return False
     return mem.is_admin or getattr(conv, PERMS[what])
