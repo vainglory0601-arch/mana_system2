@@ -299,7 +299,7 @@ def preview_of(m, me):
         p = profile_of(m.sender)
         who = f"{p.display_name}: " if p else ""
     if m.kind == Message.IMAGE:
-        return who + "📷 Photo"
+        return (who + "📷 " + (m.body or "Photo"))[:90]
     if m.kind == Message.CALL:
         return "📞 " + m.body
     if m.kind == Message.AUDIO:

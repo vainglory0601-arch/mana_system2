@@ -146,9 +146,13 @@ html #chRoot .ib-search .ch-in{height:46px;padding-left:44px;font-size:14px;}
     });
   });
   /* live refresh */
-  var desk=window.matchMedia('(min-width: 900px)');
+  var desk=window.matchMedia('(min-width: 900px)'), pressed=false;
+  list.addEventListener('pointerdown',function(){ pressed=true; });
+  addEventListener('pointerup',function(){ setTimeout(function(){ pressed=false; },0); });
+  addEventListener('pointercancel',function(){ pressed=false; });
   CH.every(5000,function(){
     if(desk.matches&&document.getElementById('chSide')) return;   /* the desktop list refreshes itself */
+    if(pressed) return;                                            /* never swap a row while it is being pressed */
     CH.get('{% url "chat_api_inbox" %}').then(function(j){ if(j.ok&&j.html!==list.__last){ list.__last=j.html; list.innerHTML=j.html; apply(); } });
   });
   /* compose sheet (ignores taps for 400 ms after opening) */

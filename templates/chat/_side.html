@@ -134,9 +134,13 @@ html #chRoot .sd-search input::placeholder{color:var(--ch-mut)!important;}
   document.getElementById('sdTabs').addEventListener('click',function(e){ var b=e.target.closest('button'); if(!b) return; tab=b.dataset.tab; apply(); save(); });
   list.addEventListener('scroll',function(){ clearTimeout(list.__t); list.__t=setTimeout(save,120); },{passive:true});
   addEventListener('pagehide',save);
-  var last='';
+  var last='', pressed=false;
+  /* never swap the rows while one is being pressed (the click would land on a replaced row and get lost) */
+  list.addEventListener('pointerdown',function(){ pressed=true; });
+  addEventListener('pointerup',function(){ setTimeout(function(){ pressed=false; },0); });
+  addEventListener('pointercancel',function(){ pressed=false; });
   function refresh(){
-    if(!wide.matches||document.visibilityState!=='visible') return;
+    if(!wide.matches||document.visibilityState!=='visible'||pressed) return;
     if(!list.querySelector('.ch-row')&&!list.dataset.loaded) list.innerHTML=CH.skel(6);
     CH.get('{% url "chat_api_inbox" %}?side=1').then(function(j){
       if(!j.ok) return; list.dataset.loaded='1';
@@ -172,7 +176,14 @@ html #chRoot .sd-search input::placeholder{color:var(--ch-mut)!important;}
   function chatPage(u){ try{ var p=new URL(u,location.href).pathname; return p.indexOf('/chat/')===0&&!/\/call\b|\/call\//.test(p)&&p!=='/chat/setup/'; }catch(e){ return false; } }
   if(wide.matches) side.style.viewTransitionName='ch-side';
   addEventListener('pageswap',function(e){ var to=e.activation&&e.activation.entry&&e.activation.entry.url; if(!to||!chatPage(to)) side.style.viewTransitionName='none'; });
-  addEventListener('pagereveal',function(e){ if(!e.viewTransition||!e.viewTransition.types||!e.viewTransition.types.has('rise')) side.style.viewTransitionName='none'; });
+  addEventListener('pagereveal',function(e){
+    if(!e.viewTransition) return;
+    if(!e.viewTransition.types||!e.viewTransition.types.has('rise')){ side.style.viewTransitionName='none'; return; }
+    /* chat to chat on a computer: switch instantly like Telegram. An animation would ignore clicks while it runs,
+       so a quick second click on the list would be lost. */
+    var from=''; try{ var a=window.navigation&&navigation.activation; from=a&&a.from&&a.from.url?new URL(a.from.url).pathname:''; }catch(x){}
+    if(wide.matches&&/^\/chat\/(c\/\d+\/)?$/.test(location.pathname)&&/^\/chat\/(c\/\d+\/)?$/.test(from)) { e.viewTransition.ready.catch(function(){}); e.viewTransition.skipTransition(); }
+  });
 })();
 </script>
 {% endif %}

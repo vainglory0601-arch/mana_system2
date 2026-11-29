@@ -126,7 +126,13 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   to up to 10 chats ("Forwarded from …", photos/files shared, not re-uploaded; a file is deleted only when no copy uses it),
   search in the chat (Ctrl+F), emoji panel, right-click menu, drag & drop or paste a photo / document, unread line, jump-down
   button with a counter, "typing…" (sent with the 3 s poll, `Membership.typing_at`, 6 s), ↑ edits your last message,
-  Alt+↑/↓ switches chats. In the **Support chat clients cannot edit or delete** (the company keeps the record): owner to confirm.
+  Alt+↑/↓ switches chats. In the **Support chat clients cannot edit or delete** (the company keeps the record; owner
+  confirmed). Forwarded copies cannot be edited (a fake "Forwarded from Support Team" would be a scam tool).
+- Photos (owner): picking, pasting or dropping a photo opens a "Send photo" window (preview + caption; what was typed
+  becomes the caption); photo and caption show in one bubble. Tapping a person's picture or name in a chat opens their
+  profile; the Support Team's opens the customer service card (Call us / Call me back). Group info has one Edit button
+  (the tile). On a computer, chat-to-chat switches have **no animation** (owner: a fast click must open the chat at once;
+  a running view transition ignores clicks); the list never swaps rows while one is pressed.
   Deleted messages become kind `DELETED` (content and files wiped); edits and deletes reach open chats through `changed_at`
   and the poll's `since` (server time, URL-encoded).
 - Icons come from `chat/icons.py` (generated from @fortawesome/fontawesome-free@6.4.0) via `{% icon "name" %}`.

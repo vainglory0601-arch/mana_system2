@@ -45,7 +45,7 @@
   <div class="ch-bar">
     <a class="ch-ib" href="{% url 'chat_room' conv.pk %}" aria-label="Back to chat">{% icon "back" %}</a>
     <span class="ch-bar-t">Group info</span>
-    {% if can_info %}<a class="ch-ib" href="{% url 'chat_group_settings' conv.pk %}" aria-label="Edit group">{% icon "pen" %}</a>{% else %}<span class="ch-ib is-ghost"></span>{% endif %}
+    <span class="ch-ib is-ghost"></span>{# one Edit button only: the "Edit" tile below #}
   </div>
   {% include "chat/_group_av.html" with g=head size=104 %}
   <h1>{{ conv.title }}</h1>
