@@ -114,6 +114,7 @@ class Membership(models.Model):
     last_read_id = models.BigIntegerField(default=0)
     joined_at = models.DateTimeField(auto_now_add=True)
     muted = models.BooleanField(default=False)          # not counted in the unread badge, no highlight
+    typing_at = models.DateTimeField(null=True, blank=True)   # last "typing…" signal (sent with the message poll)
 
     @property
     def is_admin(self):
@@ -126,8 +127,9 @@ class Membership(models.Model):
 class Message(models.Model):
     TEXT, IMAGE, SYSTEM, CALL = "TEXT", "IMAGE", "SYSTEM", "CALL"
     AUDIO, FILE, STICKER, LOCATION = "AUDIO", "FILE", "STICKER", "LOCATION"
+    DELETED = "DELETED"     # deleted for everyone: content wiped, the row stays so other open chats learn about it
     KIND_CHOICES = [(TEXT, "Text"), (IMAGE, "Image"), (SYSTEM, "System"), (CALL, "Call"), (AUDIO, "Voice message"),
-                    (FILE, "File"), (STICKER, "Sticker"), (LOCATION, "Location")]
+                    (FILE, "File"), (STICKER, "Sticker"), (LOCATION, "Location"), (DELETED, "Deleted")]
 
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="messages")
     sender = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
@@ -142,6 +144,10 @@ class Message(models.Model):
     duration = models.PositiveIntegerField(default=0)          # voice message seconds
     from_staff = models.BooleanField(default=False)     # support reply, shown as "Support Team"
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    reply_to = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    fwd_name = models.CharField(max_length=80, blank=True, default="")   # "Forwarded from <name>"
+    edited_at = models.DateTimeField(null=True, blank=True)
+    changed_at = models.DateTimeField(null=True, blank=True, db_index=True)  # edited or deleted: open chats re-fetch it
 
     class Meta:
         indexes = [models.Index(fields=["conversation", "id"])]

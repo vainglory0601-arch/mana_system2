@@ -21,6 +21,9 @@
 .scr-m.is-mine{justify-content:flex-end;}
 .scr-col{max-width:72%;display:flex;flex-direction:column;align-items:flex-start;}
 .scr-m.is-mine .scr-col{align-items:flex-end;}
+.scr-fwd{font-size:11.5px;font-weight:700;color:var(--sx-mut,#6b7280);margin:0 4px 3px;}
+.scr-q{display:block;max-width:100%;margin:0 0 3px;padding:6px 10px;border-left:3px solid #E9B52A;border-radius:8px;background:rgba(233,181,42,.1);font-size:12.5px;line-height:17px;color:#374151;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.scr-q b{display:block;font-size:11.5px;color:#9C6508;}
 .scr-b{padding:9px 13px;border-radius:16px 16px 16px 5px;font-size:14px;line-height:20px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--sx-ink);background:var(--sx-line2);border:1px solid var(--sx-line);}
 .scr-m.is-mine .scr-b{color:#fff;background:linear-gradient(135deg,#0A2470,#061A4F);border-color:transparent;border-radius:16px 16px 5px 16px;}
 .scr-img{display:block;max-width:240px;border-radius:14px;overflow:hidden;border:1px solid var(--sx-line);}
@@ -106,6 +109,8 @@ a.scr-file{display:block;text-decoration:none!important;}
       if(m.kind==='SYSTEM'){ h+='<p class="scr-sys">'+esc(m.body)+'</p>'; return; }
       if(m.kind==='CALL'){ h+='<p class="scr-call">📞 '+esc(m.body)+'</p>'; return; }
       h+='<div class="scr-m'+(m.mine?' is-mine':'')+'"><div class="scr-col">';
+      if(m.fwd) h+='<span class="scr-fwd">Forwarded from '+esc(m.fwd)+'</span>';
+      if(m.reply) h+='<span class="scr-q"><b>'+esc(m.reply.who||'Message')+'</b>'+esc(m.reply.text)+'</span>';
       if(m.image) h+='<a class="scr-img" href="'+esc(m.image)+'" target="_blank" rel="noopener"><img src="'+esc(m.image)+'" alt="Photo" loading="lazy"></a>';
       if(m.kind==='AUDIO') h+='<div class="scr-b">🎤 Voice message · '+Math.floor(m.duration/60)+':'+String(m.duration%60).padStart(2,'0')+'<audio controls preload="none" src="'+esc(m.file)+'"></audio></div>';
       else if(m.kind==='FILE') h+='<a class="scr-b scr-file" href="'+esc(m.file)+'" target="_blank" rel="noopener">📎 '+esc(m.file_name)+' <small>('+Math.max(1,Math.round(m.file_size/1024))+' KB)</small></a>';

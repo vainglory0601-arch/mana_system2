@@ -1,6 +1,7 @@
 {% extends "chat/_base.html" %}
 {% load chat_icons %}
 {% block chat_title %}Messages{% endblock %}
+{% block app_class %}ib{% endblock %}
 
 {% block chat_css %}
 <style>
@@ -30,6 +31,18 @@ html #chRoot .ib-search .ch-in{height:46px;padding-left:44px;font-size:14px;}
 .ib-list{margin:0 12px;padding:6px;}
 .ib-list .ch-row + .ch-row{margin-top:2px;}
 .ib-none{display:none;}
+/* desktop: the list is on the left, the right side invites you to pick a chat */
+.ib-desk{display:none;}
+@media (min-width:900px){
+  .ch:has(> .ch-side) .ch-app.ib{display:none;}
+  .ch:has(> .ch-side) .ib-desk{display:flex;align-items:center;justify-content:center;width:100%;min-height:calc(100dvh - 64px);}
+}
+.ib-desk-c{max-width:360px;padding:28px 30px;text-align:center;border-radius:28px;background:rgba(255,255,255,.86);border:1px solid rgba(255,255,255,.9);box-shadow:0 24px 48px -24px rgba(4,14,43,.3);}
+.ib-desk-i{width:72px;height:72px;margin:0 auto 14px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:28px;color:#FCE27A;background:linear-gradient(135deg,#0A2470,#061A4F);}
+.ib-desk-c b{display:block;font-size:18px;font-weight:800;color:var(--ch-ink);}
+.ib-desk-c p{margin:6px 0 18px;font-size:13.5px;line-height:20px;color:var(--ch-mut2);}
+.ib-desk-c div{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;}
+.ib-desk-c kbd{padding:1px 6px;border-radius:6px;border:1px solid var(--ch-line2);font:inherit;font-size:11.5px;background:#fff;}
 /* compose sheet */
 .ib-sheet{position:fixed;inset:0;z-index:9990;display:flex;align-items:flex-end;justify-content:center;background:rgba(6,21,54,.5);
   opacity:0;visibility:hidden;transition:opacity .25s,visibility 0s linear .25s;}
@@ -99,6 +112,15 @@ html #chRoot .ib-search .ch-in{height:46px;padding-left:44px;font-size:14px;}
 </div>
 {% endblock %}
 
+{% block main_extra %}
+<div class="ib-desk"><div class="ib-desk-c">
+  <span class="ib-desk-i">{% icon "comments" %}</span>
+  <b>Select a chat to start messaging</b>
+  <p>Pick a chat on the left, or start a new one. Tip: <kbd>Alt</kbd> + <kbd>↑</kbd> / <kbd>↓</kbd> moves between chats.</p>
+  <div><a class="ch-btn is-sm" href="{% url 'chat_people' %}">{% icon "user-plus" %}New chat</a><a class="ch-btn is-sm is-gold" href="{% url 'chat_group_new' %}">{% icon "users" %}New group</a></div>
+</div></div>
+{% endblock %}
+
 {% block chat_js %}
 <script>
 (function(){
@@ -124,7 +146,9 @@ html #chRoot .ib-search .ch-in{height:46px;padding-left:44px;font-size:14px;}
     });
   });
   /* live refresh */
+  var desk=window.matchMedia('(min-width: 900px)');
   CH.every(5000,function(){
+    if(desk.matches&&document.getElementById('chSide')) return;   /* the desktop list refreshes itself */
     CH.get('{% url "chat_api_inbox" %}').then(function(j){ if(j.ok&&j.html!==list.__last){ list.__last=j.html; list.innerHTML=j.html; apply(); } });
   });
   /* compose sheet (ignores taps for 400 ms after opening) */

@@ -65,7 +65,7 @@ def room(request, conv_id):
     conv = get_object_or_404(Conversation, pk=conv_id, kind=Conversation.SUPPORT)
     client = _client_of(conv)
     p = S.profile_of(client) if client else None
-    msgs = list(conv.messages.select_related("sender__chat_profile").order_by("-id")[:PAGE])[::-1]
+    msgs = list(S.messages_of(conv).order_by("-id")[:PAGE])[::-1]
     if msgs and msgs[-1].id > conv.staff_last_read_id:
         Conversation.objects.filter(pk=conv.pk).update(staff_last_read_id=msgs[-1].id)
     loan = LoanApplication.objects.filter(user=client).order_by("-id").first() if client else None
@@ -82,7 +82,7 @@ def room(request, conv_id):
 @staff
 def api_messages(request, conv_id):
     conv = get_object_or_404(Conversation, pk=conv_id, kind=Conversation.SUPPORT)
-    qs = conv.messages.select_related("sender__chat_profile")
+    qs = S.messages_of(conv)
     before = request.GET.get("before")
     if before:
         msgs = list(qs.filter(id__lt=int(before)).order_by("-id")[:PAGE])[::-1]

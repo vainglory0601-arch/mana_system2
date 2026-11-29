@@ -114,9 +114,25 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
 - Back buttons that can be reached from several pages (profile, verify, people, chat profile edit, new group) carry
   `data-back`: they go back in history when you came from another page of the site (no Profile ⇄ Verify loop), else
   to their href. The face-scan camera adds a history entry, so the phone's back button closes it.
+- Desktop (owner: "like Telegram on a computer"): from 900px wide every chat page (not the call page or first setup) has the chat
+  list on the left (`templates/chat/_side.html`, `{% chat_side %}` tag; rows only built on the server when the `ch_wide=1`
+  cookie says the browser is wide) and the page on the right over the chat wallpaper (`static/chat/wallpaper.svg`, our own
+  pattern of FA icons on a soft blue→cream gradient; the room uses it on phones too). The list keeps its scroll, search and tab
+  between pages, stays still during page changes (view-transition name `ch-side`, only when both pages have it), and Chrome /
+  Edge fetch a chat ahead when the mouse rests on it (speculation rules). A prefetched room must **not** mark messages read
+  (`Sec-Purpose: prefetch`): the page marks them read with its first poll (`seen=`).
+- Message tools (Telegram): reply (quote, tap to jump; double-click / hover arrow on a computer, swipe left on a phone), edit own
+  text or caption for 48 h ("edited"), delete for everyone (own messages; group owner anyone's; admins plain members'), forward
+  to up to 10 chats ("Forwarded from …", photos/files shared, not re-uploaded; a file is deleted only when no copy uses it),
+  search in the chat (Ctrl+F), emoji panel, right-click menu, drag & drop or paste a photo / document, unread line, jump-down
+  button with a counter, "typing…" (sent with the 3 s poll, `Membership.typing_at`, 6 s), ↑ edits your last message,
+  Alt+↑/↓ switches chats. In the **Support chat clients cannot edit or delete** (the company keeps the record): owner to confirm.
+  Deleted messages become kind `DELETED` (content and files wiped); edits and deletes reach open chats through `changed_at`
+  and the poll's `since` (server time, URL-encoded).
 - Icons come from `chat/icons.py` (generated from @fortawesome/fontawesome-free@6.4.0) via `{% icon "name" %}`.
 - Inputs on chat pages are scoped with `#chRoot` so base.html's dark-mode input colours do not win.
 - Local demo data: `python manage.py seed_chat_demo` (DEBUG only): clients 09170000001–5 / demo1234, staff 09990000000 / staff1234.
+  `python manage.py make_test_staff [--phone … --password …]` creates or resets a staff login (DEBUG only, clears the device lock).
 - Tests: `python manage.py test chat`.
 
 ## Client guides / onboarding (see templates/register.html)

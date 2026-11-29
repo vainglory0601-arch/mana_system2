@@ -646,3 +646,114 @@ class GroupTests(TestCase):
         self.assertTrue(self.g.photo)
         self.assertIn(self.g.photo.url, S.inbox(self.m)[0]["photo"] if S.inbox(self.m)[0]["kind"] == "GROUP" else
                       [r["photo"] for r in S.inbox(self.m) if r["kind"] == "GROUP"][0])
+
+
+class TelegramMessageTests(TestCase):
+    """Reply, edit, delete for everyone, forward, search, typing, prefetch does not mark read."""
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.o = client_user("09170000001", "Olive Owner", "olive")
+        self.a = client_user("09170000002", "Adam Admin", "adam")
+        self.m = client_user("09170000003", "Mia Member", "mia")
+        self.g = S.create_group(self.o, "Savings club", [self.a, self.m])
+        Membership.objects.filter(conversation=self.g, user=self.a).update(role=Membership.ADMIN)
+        self.d = S.direct_conversation(self.o, self.m)
+
+    def url(self, name, conv=None):
+        return reverse(name, args=[(conv or self.g).pk])
+
+    def say(self, u, body, conv=None, **extra):
+        self.client.force_login(u)
+        r = self.client.post(self.url("chat_api_send", conv), {"body": body, **extra})
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.json()["message"]
+
+    def test_reply_shows_quote_and_survives_delete_of_original(self):
+        first = self.say(self.m, "Who pays first?")
+        reply = self.say(self.o, "Me!", reply_to=first["id"])
+        self.assertEqual(reply["reply"], {"id": first["id"], "who": "Mia Member", "text": "Who pays first?"})
+        self.client.force_login(self.m)
+        self.client.post(self.url("chat_api_delete"), {"message": first["id"]})
+        self.client.force_login(self.o)
+        msgs = self.client.get(self.url("chat_api_messages")).json()["messages"]
+        self.assertEqual([x["body"] for x in msgs if x["kind"] == "TEXT"], ["Me!"])
+        self.assertTrue(next(x for x in msgs if x["id"] == reply["id"])["reply"]["gone"])
+
+    def test_edit_rules(self):
+        mine = self.say(self.m, "helo")
+        r = self.client.post(self.url("chat_api_edit"), {"message": mine["id"], "body": "hello"})
+        self.assertTrue(r.json()["message"]["edited"])
+        self.assertEqual(Message.objects.get(pk=mine["id"]).body, "hello")
+        self.client.force_login(self.o)                     # owner cannot edit someone else's words
+        r = self.client.post(self.url("chat_api_edit"), {"message": mine["id"], "body": "hacked"})
+        self.assertEqual(r.status_code, 403)
+        Message.objects.filter(pk=mine["id"]).update(created_at=timezone.now() - timedelta(hours=49))
+        self.client.force_login(self.m)
+        self.assertEqual(self.client.post(self.url("chat_api_edit"), {"message": mine["id"], "body": "x"}).status_code, 403)
+
+    def test_delete_rules(self):
+        from_member = self.say(self.m, "spam")
+        from_owner = self.say(self.o, "rules")
+        self.client.force_login(self.a)                     # admin: members yes, owner no
+        self.assertEqual(self.client.post(self.url("chat_api_delete"), {"message": from_owner["id"]}).status_code, 403)
+        self.assertEqual(self.client.post(self.url("chat_api_delete"), {"message": from_member["id"]}).status_code, 200)
+        self.assertEqual(Message.objects.get(pk=from_member["id"]).kind, Message.DELETED)
+        self.client.force_login(self.m)                     # member cannot delete others
+        self.assertEqual(self.client.post(self.url("chat_api_delete"), {"message": from_owner["id"]}).status_code, 403)
+        # support chat keeps its record
+        sup = S.support_conversation(self.m)
+        mine = self.say(self.m, "about my loan", conv=sup)
+        self.assertEqual(self.client.post(self.url("chat_api_delete", sup), {"message": mine["id"]}).status_code, 403)
+        self.assertEqual(self.client.post(self.url("chat_api_edit", sup), {"message": mine["id"], "body": "x"}).status_code, 403)
+
+    def test_open_chats_learn_about_edits_and_deletes(self):
+        a = self.say(self.m, "one")
+        b = self.say(self.m, "two")
+        self.client.force_login(self.o)
+        j = self.client.get(self.url("chat_api_messages"), {"after": b["id"]}).json()
+        since = j["now"]
+        self.client.force_login(self.m)
+        self.client.post(self.url("chat_api_edit"), {"message": a["id"], "body": "one!"})
+        self.client.post(self.url("chat_api_delete"), {"message": b["id"]})
+        self.client.force_login(self.o)
+        j = self.client.get(self.url("chat_api_messages"), {"after": b["id"], "since": since}).json()
+        changed = {x["id"]: x for x in j["changed"]}
+        self.assertEqual(changed[a["id"]]["body"], "one!")
+        self.assertEqual(changed[b["id"]], {"id": b["id"], "kind": "DELETED"})
+        self.assertEqual(S.inbox(self.o)[0]["preview"], "Mia Member: one!")
+
+    def test_forward(self):
+        a = self.say(self.m, "Pay day is Friday")
+        self.client.force_login(self.o)
+        r = self.client.post(self.url("chat_api_forward"), {"message": a["id"], "to": [self.d.pk]})
+        self.assertEqual(r.json()["sent"], [self.d.pk])
+        f = self.d.messages.last()
+        self.assertEqual((f.body, f.fwd_name, f.sender_id), ("Pay day is Friday", "Mia Member", self.o.pk))
+        outsider = client_user("09170000009", "Out Sider", "outsider")
+        other = S.direct_conversation(outsider, self.m)            # not a member: silently skipped
+        r = self.client.post(self.url("chat_api_forward"), {"message": a["id"], "to": [other.pk]})
+        self.assertFalse(r.json()["ok"])
+        self.assertEqual(other.messages.count(), 0)
+
+    def test_search_and_typing(self):
+        self.say(self.m, "The meeting is at noon")
+        self.say(self.m, "ok")
+        self.client.force_login(self.o)
+        res = self.client.get(self.url("chat_api_search"), {"q": "MEETING"}).json()["results"]
+        self.assertEqual([x["text"] for x in res], ["The meeting is at noon"])
+        self.client.force_login(self.m)
+        self.client.get(self.url("chat_api_messages"), {"after": 0, "typing": "1"})
+        self.client.force_login(self.o)
+        self.assertEqual(self.client.get(self.url("chat_api_messages"), {"after": 0}).json()["typing"], "Mia Member is typing…")
+        self.say(self.m, "sent")                                  # sending ends "typing…"
+        self.client.force_login(self.o)
+        self.assertEqual(self.client.get(self.url("chat_api_messages"), {"after": 0}).json()["typing"], "")
+
+    def test_prefetch_does_not_mark_read(self):
+        a = self.say(self.m, "hi", conv=self.d)
+        self.client.force_login(self.o)
+        self.client.get(self.url("chat_room", self.d), HTTP_SEC_PURPOSE="prefetch")
+        self.assertEqual(Membership.objects.get(conversation=self.d, user=self.o).last_read_id, 0)
+        self.client.get(self.url("chat_api_messages", self.d), {"after": a["id"], "seen": a["id"]})
+        self.assertEqual(Membership.objects.get(conversation=self.d, user=self.o).last_read_id, a["id"])

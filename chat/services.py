@@ -248,7 +248,7 @@ def header_of(conv, me):
 
 def inbox(me, kind=None):
     """Conversations of `me`, newest first, with last message and unread count."""
-    last = Message.objects.filter(conversation=OuterRef("pk")).order_by("-id")
+    last = Message.objects.filter(conversation=OuterRef("pk")).exclude(kind=Message.DELETED).order_by("-id")
     my_read = Membership.objects.filter(conversation=OuterRef("pk"), user=me).values("last_read_id")[:1]
     my_mute = Membership.objects.filter(conversation=OuterRef("pk"), user=me).values("muted")[:1]
     qs = (Conversation.objects.filter(memberships__user=me)
@@ -260,7 +260,7 @@ def inbox(me, kind=None):
     ids = [c.pk for c in convs]
     lasts = {m.conversation_id: m for m in Message.objects.filter(id__in=[c.last_id for c in convs if c.last_id])}
     unread = dict(Message.objects.filter(conversation_id__in=ids)
-                  .exclude(sender=me)
+                  .exclude(sender=me).exclude(kind=Message.DELETED)
                   .filter(id__gt=Subquery(Membership.objects.filter(conversation=OuterRef("conversation"), user=me)
                                           .values("last_read_id")[:1]))
                   .values_list("conversation").annotate(n=Count("id")))
@@ -281,7 +281,7 @@ def inbox(me, kind=None):
 def unread_total(me):
     """Unread messages for the badge; muted chats do not count (one join: user AND not muted)."""
     return (Message.objects.filter(conversation__memberships__user=me, conversation__memberships__muted=False)
-            .exclude(sender=me)
+            .exclude(sender=me).exclude(kind=Message.DELETED)
             .filter(id__gt=Subquery(Membership.objects.filter(conversation=OuterRef("conversation"), user=me)
                                     .values("last_read_id")[:1]))
             .count())
@@ -318,16 +318,45 @@ def post(conv, sender, kind, body="", image=None, from_staff=False, **extra):
                                image=image, from_staff=from_staff, **extra)
     Conversation.objects.filter(pk=conv.pk).update(last_message_at=m.created_at)
     if sender is not None and not from_staff:
-        Membership.objects.filter(conversation=conv, user=sender).update(last_read_id=m.pk)
+        Membership.objects.filter(conversation=conv, user=sender).update(last_read_id=m.pk, typing_at=None)
     if from_staff:
         Conversation.objects.filter(pk=conv.pk).update(staff_last_read_id=m.pk)
     return m
 
 
+def messages_of(conv, deleted=False):
+    """Messages of a chat with what serialize() needs already joined (one query per page)."""
+    qs = conv.messages.select_related("sender__chat_profile", "reply_to__sender__chat_profile")
+    return qs if deleted else qs.exclude(kind=Message.DELETED)
+
+
+def quote_of(r, me, staff_view=False):
+    """The small quote above a reply: who wrote the original and its first words."""
+    if r.kind == Message.DELETED:
+        return {"id": r.id, "who": "", "text": "Deleted message", "gone": True}
+    if r.from_staff:
+        who = "You" if staff_view else SUPPORT_NAME
+    elif r.sender_id and r.sender_id == me.pk and not staff_view:
+        who = "You"
+    else:
+        who = name_of(r.sender) if r.sender_id else ""
+    if r.kind == Message.TEXT or (r.kind == Message.IMAGE and r.body):
+        text = ("📷 " if r.kind == Message.IMAGE else "") + r.body[:120]
+    elif r.sender_id:
+        text = preview_of(r, r.sender).replace("You: ", "", 1)
+    else:
+        text = r.body[:120]
+    return {"id": r.id, "who": who, "text": text}
+
+
 def serialize(m, me, staff_view=False):
+    if m.kind == Message.DELETED:
+        return {"id": m.id, "kind": m.kind}
     mine = (m.from_staff if staff_view else (m.sender_id == me.pk and not m.from_staff))
     d = {"id": m.id, "kind": m.kind, "body": m.body, "image": _url(m.image), "mine": mine,
-         "at": timezone.localtime(m.created_at).isoformat(), "from_staff": m.from_staff, "sender": None}
+         "at": timezone.localtime(m.created_at).isoformat(), "from_staff": m.from_staff, "sender": None,
+         "sid": m.sender_id, "edited": bool(m.edited_at), "fwd": m.fwd_name,
+         "reply": quote_of(m.reply_to, me, staff_view) if m.reply_to_id and m.reply_to else None}
     if m.kind in (Message.AUDIO, Message.FILE):
         d.update(file=_url(m.file), file_name=m.file_name, file_size=m.file_size, duration=m.duration)
     if m.kind != Message.SYSTEM and not mine:
@@ -640,3 +669,121 @@ def pinned_of(conv, me):
     # the sender is shown separately ("who"), so the text never repeats the name
     text = m.body[:120] if m.kind == Message.TEXT else preview_of(m, m.sender).replace("You: ", "")
     return {"id": m.id, "text": text, "who": name_of(m.sender) if m.sender_id else ""}
+
+
+# ── Telegram-style message tools: reply, edit, delete, forward, search, typing ──────────────
+EDIT_HOURS = 48          # like Telegram: your own messages can be edited for 2 days
+TYPING_SECONDS = 6
+FORWARDABLE = (Message.TEXT, Message.IMAGE, Message.AUDIO, Message.FILE, Message.STICKER, Message.LOCATION)
+
+
+def can_edit(conv, m, user):
+    """Own text / photo caption, within 48 h. Not in the Support chat (the company keeps that record as it was)."""
+    return (conv.kind != Conversation.SUPPORT and m.sender_id == user.pk and not m.from_staff
+            and m.kind in (Message.TEXT, Message.IMAGE)
+            and timezone.now() - m.created_at < timedelta(hours=EDIT_HOURS))
+
+
+def deletable_senders(conv, mem):
+    """Whose messages this member may delete for everyone: always their own; the group owner anyone's;
+    admins the messages of plain members (and of people who left)."""
+    if conv.kind != Conversation.GROUP or not mem.is_admin:
+        return "own"
+    if mem.role == Membership.OWNER:
+        return "all"
+    return "members"
+
+
+def can_delete(conv, m, user, mem=None):
+    if m.kind in (Message.SYSTEM, Message.CALL, Message.DELETED) or conv.kind == Conversation.SUPPORT:
+        return False
+    if m.sender_id == user.pk and not m.from_staff:
+        return True
+    mem = mem or membership(conv, user)
+    rule = deletable_senders(conv, mem) if mem else "own"
+    if rule == "all":
+        return True
+    if rule == "members":
+        role = conv.memberships.filter(user_id=m.sender_id).values_list("role", flat=True).first()
+        return role in (None, Membership.MEMBER)
+    return False
+
+
+def edit_message(m, body):
+    body = (body or "").replace("\r\n", "\n").strip()
+    if m.kind == Message.TEXT and not body:
+        raise ValueError("A message cannot be empty. Delete it instead.")
+    if len(body) > MAX_BODY:
+        raise ValueError(f"Messages can be up to {MAX_BODY} characters.")
+    if body == m.body:
+        return m
+    now = timezone.now()
+    m.body, m.edited_at, m.changed_at = body, now, now
+    m.save(update_fields=["body", "edited_at", "changed_at"])
+    return m
+
+
+def _drop_file(field):
+    """Delete a stored photo / file unless a forwarded copy still uses it."""
+    name = field.name if field else ""
+    if not name:
+        return
+    if Message.objects.filter(Q(image=name) | Q(file=name)).exists():
+        return
+    try:
+        field.storage.delete(name)
+    except Exception:
+        pass
+
+
+def delete_message(m):
+    conv = m.conversation
+    image, file = m.image, m.file
+    m.kind, m.body, m.image, m.file = Message.DELETED, "", None, None
+    m.file_name, m.file_size, m.duration, m.fwd_name, m.reply_to = "", 0, 0, "", None
+    m.changed_at = timezone.now()
+    m.save()
+    _drop_file(image)
+    _drop_file(file)
+    if conv.pinned_id == m.pk:
+        Conversation.objects.filter(pk=conv.pk).update(pinned=None)
+
+
+def forward(m, user, target):
+    """Copy a message into another chat with "Forwarded from <name>" (photos and files are shared, not re-uploaded)."""
+    if m.kind not in FORWARDABLE:
+        raise ValueError("This message cannot be forwarded.")
+    if m.kind == Message.LOCATION and target.kind != Conversation.SUPPORT:
+        raise ValueError("A location can only be sent to our Support team.")
+    who = m.fwd_name or (SUPPORT_NAME if m.from_staff else name_of(m.sender))
+    return post(target, user, m.kind, m.body, image=m.image.name or None, fwd_name=who[:80],
+                file=m.file.name or None, file_name=m.file_name, file_size=m.file_size, duration=m.duration)
+
+
+def search_messages(conv, q, me):
+    q = (q or "").strip()[:60]
+    if len(q) < 2:
+        return []
+    qs = (messages_of(conv).filter(Q(kind__in=(Message.TEXT, Message.IMAGE), body__icontains=q)
+                                   | Q(kind=Message.FILE, file_name__icontains=q)).order_by("-id")[:40])
+    out = []
+    for m in qs:
+        who = "You" if m.sender_id == me.pk and not m.from_staff else (SUPPORT_NAME if m.from_staff else name_of(m.sender))
+        out.append({"id": m.id, "who": who, "text": (m.body or m.file_name)[:140],
+                    "at": timezone.localtime(m.created_at).isoformat()})
+    return out
+
+
+def typing_text(conv, me):
+    since = timezone.now() - timedelta(seconds=TYPING_SECONDS)
+    names = [name_of(x.user) for x in conv.memberships.filter(typing_at__gte=since).exclude(user=me)
+             .select_related("user__chat_profile")[:3]]
+    if not names:
+        return ""
+    if conv.kind != Conversation.GROUP:
+        return "typing…"
+    if len(names) == 1:
+        return f"{names[0]} is typing…"
+    if len(names) == 2:
+        return f"{names[0]} and {names[1]} are typing…"
+    return "Several people are typing…"

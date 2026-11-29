@@ -29,3 +29,18 @@ def chat_when(dt):
     if days < 7:
         return local.strftime("%a")
     return f"{local:%b} {local.day}"      # "%-d" does not work on Windows
+
+
+@register.inclusion_tag("chat/_side.html", takes_context=True)
+def chat_side(context):
+    """Desktop chat list on the left of every chat page (Telegram-style two columns).
+    The rows are only built on the server when this browser is wide (cookie ch_wide=1, set by the page);
+    phones never pay for it, and a wide browser without the cookie fills the list right after loading."""
+    from chat import services as S
+    request = context.get("request")
+    user = getattr(request, "user", None)
+    if not user or not user.is_authenticated or not S.is_client(user) or S.profile_of(user) is None:
+        return {"show": False}
+    wide = request.COOKIES.get("ch_wide") == "1"
+    return {"show": True, "request": request, "rows": S.inbox(user) if wide else None,
+            "me": S.person(user, user), "active": context.get("active_conv"), "csrf_token": context.get("csrf_token")}

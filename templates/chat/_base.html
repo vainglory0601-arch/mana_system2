@@ -36,6 +36,7 @@ html body,html[data-theme] body{padding-bottom:0!important;overflow-x:hidden!imp
 .ch input[type=search]::-webkit-search-cancel-button,.ch input[type=search]::-webkit-search-decoration{-webkit-appearance:none;display:none;}
 [hidden]{display:none!important;}
 .ch{min-height:100vh;min-height:100dvh;display:flex;justify-content:center;}
+.ch-main{width:100%;display:flex;justify-content:center;}
 .ch-app{position:relative;width:100%;max-width:420px;min-height:100vh;min-height:100dvh;background:var(--ch-bg);padding-bottom:calc(32px + env(safe-area-inset-bottom,0px));}
 @media (min-width:480px){ .ch{padding:24px 0;} .ch-app{min-height:calc(100dvh - 48px);border-radius:32px;overflow:hidden;box-shadow:0 30px 60px -20px rgba(4,14,43,.35);} }
 
@@ -144,6 +145,14 @@ html #chRoot .ch-in::placeholder{color:var(--ch-mut)!important;}
 .ch-skel-row div .ch-skel{height:11px;border-radius:6px;}
 .ch-skel-row div .ch-skel:last-child{width:60%;}
 @media (prefers-reduced-motion:reduce){ .ch *{transition:none!important;animation:none!important;} .ch-rise{opacity:1;transform:none;} }
+/* desktop with the chat list: pages sit as a card on the wallpaper; bottom sheets open as centred dialogs */
+@media (min-width:900px){
+  .ch:has(> .ch-side) .ch-app:not(.rm){min-height:0;}
+  .rm-sheet,.ib-sheet{align-items:center!important;}
+  .rm-sheet .rm-panel,.ib-sheet .ib-panel{max-width:440px;border-radius:26px;padding-bottom:20px;opacity:0;transform:translateY(18px) scale(.98);transition:transform .25s var(--ch-ease),opacity .2s;}
+  .rm-sheet.is-open .rm-panel,.ib-sheet.is-open .ib-panel{opacity:1;transform:none;}
+  .rm-handle,.ib-handle{display:none;}
+}
 </style>
 {% block chat_css %}{% endblock %}
 <script>
@@ -224,7 +233,7 @@ window.CH = (function(){
 })();
 </script>
 
-<div class="ch" id="chRoot"><div class="ch-app {% block app_class %}{% endblock %}">{% block chat_body %}{% endblock %}</div></div>
+<div class="ch" id="chRoot">{% block side %}{% chat_side %}{% endblock %}<div class="ch-main"><div class="ch-app {% block app_class %}{% endblock %}">{% block chat_body %}{% endblock %}</div>{% block main_extra %}{% endblock %}</div></div>
 <div class="ch-toast" id="chToast" role="status" aria-live="polite"></div>
 
 {% block chat_js %}{% endblock %}

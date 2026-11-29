@@ -1,5 +1,6 @@
 """Client chat pages and their JSON API (polling; the site has no websocket server)."""
 import json
+from datetime import datetime, timedelta
 import uuid
 from functools import wraps
 
@@ -174,7 +175,7 @@ def inbox(request):
 @api
 def api_inbox(request):
     rows = S.inbox(request.user)
-    html = render_to_string("chat/_rows.html", {"rows": rows}, request=request)
+    html = render_to_string("chat/_rows.html", {"rows": rows, "side": request.GET.get("side") == "1"}, request=request)
     return JsonResponse({"ok": True, "html": html, "unread": sum(r["unread"] for r in rows)})
 
 
@@ -197,45 +198,89 @@ def api_pulse(request):
 
 
 # ── a conversation ─────────────────────────────────────────────────────────
+def _prefetch(request):
+    """Desktop browsers fetch a chat ahead when the mouse rests on it: that must not mark it read."""
+    return "prefetch" in (request.headers.get("Sec-Purpose", "") + request.headers.get("Purpose", "")).lower()
+
+
 @client_page
 def room(request, conv_id):
     conv = my_conversation(request, conv_id)
     head = S.header_of(conv, request.user)
-    msgs = list(conv.messages.select_related("sender__chat_profile").order_by("-id")[:PAGE])[::-1]
-    if msgs:
+    mem = Membership.objects.get(conversation=conv, user=request.user)
+    msgs = list(S.messages_of(conv).order_by("-id")[:PAGE])[::-1]
+    unread_from = next((m.id for m in msgs if m.id > mem.last_read_id and m.sender_id != request.user.pk
+                        and m.kind not in (Message.SYSTEM,)), 0)
+    if msgs and not _prefetch(request):
         S.mark_read(conv, request.user, msgs[-1].id)
     data = {
         "conv": conv.pk, "kind": conv.kind, "me": request.user.pk,
         "messages": [S.serialize(m, request.user) for m in msgs],
         "more": len(msgs) == PAGE, "read_upto": S.others_read_upto(conv, request.user),
+        "unread_from": unread_from, "now": timezone.now().isoformat(),
+        "edit": conv.kind != Conversation.SUPPORT, "edit_hours": S.EDIT_HOURS,
     }
-    mem = Membership.objects.get(conversation=conv, user=request.user)
-    data.update(pinned=S.pinned_of(conv, request.user), can_pin=conv.kind == Conversation.GROUP and S.can(conv, mem, "pin"),
+    rule = S.deletable_senders(conv, mem)
+    if rule == "members":
+        data["mod"] = list(conv.memberships.filter(role=Membership.MEMBER).values_list("user_id", flat=True))
+    data.update(del_rule=rule, pinned=S.pinned_of(conv, request.user),
+                can_pin=conv.kind == Conversation.GROUP and S.can(conv, mem, "pin"),
                 slow=conv.slow_mode if conv.kind == Conversation.GROUP and not mem.is_admin else 0)
     return render(request, "chat/room.html", {
         "conv": conv, "head": head, "data": data, "can_send": S.can(conv, mem, "send"), "can_media": S.can(conv, mem, "media"),
         "can_call": conv.kind == Conversation.SUPPORT or (conv.kind == Conversation.DIRECT and head.get("other") is not None),
-        "stickers": S.STICKERS, "max_voice": S.MAX_VOICE_SECONDS,
+        "stickers": S.STICKERS, "max_voice": S.MAX_VOICE_SECONDS, "active_conv": conv.pk,
     })
+
+
+def _int(v, default=0):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return default
 
 
 @require_GET
 @api
 def api_messages(request, conv_id):
+    """?after=N new messages · ?before=N older page · ?before=N&from=M everything from M up to N (jump to a quote)
+    · ?since=<time> edits and deletes since the last poll · ?seen=N mark read · ?typing=1 "typing…" signal."""
     conv = my_conversation(request, conv_id)
-    qs = conv.messages.select_related("sender__chat_profile")
-    before = request.GET.get("before")
+    qs = S.messages_of(conv)
+    before, start = _int(request.GET.get("before")), _int(request.GET.get("from"))
+    now = timezone.now()
+    if before and start:
+        msgs = list(qs.filter(id__gte=start, id__lt=before).order_by("-id")[:501])[::-1]
+        if len(msgs) > 500:
+            return JsonResponse({"ok": False, "error": "far"})
+        older = qs.filter(id__lt=start).exists()
+        return JsonResponse({"ok": True, "messages": [S.serialize(m, request.user) for m in msgs], "more": older})
     if before:
-        msgs = list(qs.filter(id__lt=int(before)).order_by("-id")[:PAGE])[::-1]
-        more = len(msgs) == PAGE
-    else:
-        after = int(request.GET.get("after") or 0)
-        msgs = list(qs.filter(id__gt=after).order_by("id")[:200])
-        more = None
-        if msgs:
-            S.mark_read(conv, request.user, msgs[-1].id)
+        msgs = list(qs.filter(id__lt=before).order_by("-id")[:PAGE])[::-1]
+        return JsonResponse({"ok": True, "messages": [S.serialize(m, request.user) for m in msgs], "more": len(msgs) == PAGE})
+    after = _int(request.GET.get("after"))
+    msgs = list(qs.filter(id__gt=after).order_by("id")[:200])
+    seen = _int(request.GET.get("seen"))
+    upto = msgs[-1].id if msgs else 0
+    if seen:
+        upto = max(upto, min(seen, after))
+    if upto:
+        S.mark_read(conv, request.user, upto)
+    if request.GET.get("typing") == "1" and S.can(conv, S.membership(conv, request.user), "send"):
+        Membership.objects.filter(conversation=conv, user=request.user).update(typing_at=now)
+    changed = []
+    since = request.GET.get("since")
+    if since:
+        try:
+            t = datetime.fromisoformat(since)
+            changed = [S.serialize(m, request.user) for m in
+                       S.messages_of(conv, deleted=True).filter(changed_at__gt=t - timedelta(seconds=2),
+                                                                id__lte=after).order_by("id")[:200]]
+        except (ValueError, TypeError):
+            pass
     head = S.header_of(conv, request.user)
-    return JsonResponse({"ok": True, "messages": [S.serialize(m, request.user) for m in msgs], "more": more,
+    return JsonResponse({"ok": True, "messages": [S.serialize(m, request.user) for m in msgs], "more": None,
+                         "changed": changed, "now": now.isoformat(), "typing": S.typing_text(conv, request.user),
                          "read_upto": S.others_read_upto(conv, request.user), "sub": head["sub"],
                          "online": head.get("online", False), "pinned": S.pinned_of(conv, request.user)})
 
@@ -257,12 +302,15 @@ def api_send(request, conv_id):
     wait = S.slow_wait(conv, mem)
     if wait:
         return JsonResponse({"ok": False, "error": f"Slow mode is on. You can send again in {wait} s.", "wait": wait}, status=429)
+    reply = _int(request.POST.get("reply_to"))
+    if reply:
+        reply = conv.messages.filter(pk=reply).exclude(kind__in=(Message.DELETED, Message.SYSTEM)).first()
     if kind in (Message.AUDIO, Message.FILE, Message.STICKER, Message.LOCATION):
         try:
             m = _send_rich(conv, request.user, kind, request)
         except ValueError as e:
             return JsonResponse({"ok": False, "error": str(e)}, status=400)
-        return JsonResponse({"ok": True, "message": S.serialize(m, request.user)})
+        return JsonResponse({"ok": True, "message": S.serialize(_with_reply(m, reply), request.user)})
     if img:
         try:
             m = S.post(conv, request.user, Message.IMAGE, body[:S.MAX_BODY], image=_clean_image(img))
@@ -274,7 +322,91 @@ def api_send(request, conv_id):
         if len(body) > S.MAX_BODY:
             return JsonResponse({"ok": False, "error": f"Messages can be up to {S.MAX_BODY} characters."}, status=400)
         m = S.post(conv, request.user, Message.TEXT, body)
+    return JsonResponse({"ok": True, "message": S.serialize(_with_reply(m, reply), request.user)})
+
+
+def _with_reply(m, reply):
+    if reply:
+        m.reply_to = reply
+        m.save(update_fields=["reply_to"])
+    return m
+
+
+def _my_message(request, conv, mid):
+    return get_object_or_404(conv.messages.select_related("sender"), pk=_int(mid))
+
+
+@require_POST
+@api
+def api_edit(request, conv_id):
+    conv = my_conversation(request, conv_id)
+    m = _my_message(request, conv, request.POST.get("message"))
+    if not S.can_edit(conv, m, request.user):
+        return JsonResponse({"ok": False, "error": f"You can edit your own messages for {S.EDIT_HOURS} hours."}, status=403)
+    try:
+        S.edit_message(m, request.POST.get("body"))
+    except ValueError as e:
+        return JsonResponse({"ok": False, "error": str(e)}, status=400)
     return JsonResponse({"ok": True, "message": S.serialize(m, request.user)})
+
+
+@require_POST
+@api
+def api_delete(request, conv_id):
+    conv = my_conversation(request, conv_id)
+    m = _my_message(request, conv, request.POST.get("message"))
+    if m.kind == Message.DELETED:
+        return JsonResponse({"ok": True})
+    if not S.can_delete(conv, m, request.user):
+        return JsonResponse({"ok": False, "error": "You cannot delete this message."}, status=403)
+    S.delete_message(m)
+    return JsonResponse({"ok": True})
+
+
+@require_POST
+@api
+def api_forward(request, conv_id):
+    conv = my_conversation(request, conv_id)
+    m = _my_message(request, conv, request.POST.get("message"))
+    if throttled(request.user, "send", 30, 60):
+        return JsonResponse({"ok": False, "error": "Slow down a little — too many messages."}, status=429)
+    sent, errors = [], []
+    for tid in request.POST.getlist("to")[:10]:
+        mem = Membership.objects.filter(conversation_id=_int(tid), user=request.user).select_related("conversation").first()
+        if not mem:
+            continue
+        target = mem.conversation
+        name = S.header_of(target, request.user)["name"]
+        media = m.kind in (Message.IMAGE, Message.AUDIO, Message.FILE, Message.STICKER)
+        if not S.can(target, mem, "send") or (media and not S.can(target, mem, "media")):
+            errors.append(f"{name}: not allowed to send here.")
+            continue
+        if S.slow_wait(target, mem):
+            errors.append(f"{name}: slow mode is on.")
+            continue
+        try:
+            S.forward(m, request.user, target)
+            sent.append(target.pk)
+        except ValueError as e:
+            errors.append(f"{name}: {e}")
+    return JsonResponse({"ok": bool(sent), "sent": sent, "errors": errors,
+                         "error": errors[0] if errors and not sent else ""})
+
+
+@require_GET
+@api
+def api_search(request, conv_id):
+    conv = my_conversation(request, conv_id)
+    return JsonResponse({"ok": True, "results": S.search_messages(conv, request.GET.get("q"), request.user)})
+
+
+@require_GET
+@api
+def api_targets(request):
+    """Chats to forward to (the chat list, as data)."""
+    rows = S.inbox(request.user)
+    return JsonResponse({"ok": True, "rows": [{k: r[k] for k in ("id", "kind", "name", "photo", "initials", "tone", "official",
+                                                                  "group", "verified")} for r in rows]})
 
 
 def _send_rich(conv, user, kind, request):
@@ -470,7 +602,7 @@ def group_info(request, conv_id):
     mine = Membership.objects.get(conversation=conv, user=request.user)
     members = _member_cards(conv, request.user)
     can_add = S.can(conv, mine, "add")
-    return render(request, "chat/group_info.html", {
+    return render(request, "chat/group_info.html", {"active_conv": conv.pk,
         "conv": conv, "mine": mine, "members": members, "head": S.header_of(conv, request.user), "max": S.MAX_GROUP,
         "can_add": can_add, "can_info": S.can(conv, mine, "info"), "is_admin": mine.is_admin,
         "is_owner": mine.role == Membership.OWNER, "pinned": S.pinned_of(conv, request.user),
@@ -596,7 +728,7 @@ def group_settings(request, conv_id):
             return redirect(f"{reverse('chat_group_settings', args=[conv.pk])}#{request.POST.get('anchor', '')}")
     reqs = [{"id": jr.pk, **(S.person(jr.user, request.user) or {}), "at": jr.created_at}
             for jr in conv.join_requests.select_related("user__chat_profile").order_by("created_at")] if mine.is_admin else []
-    return render(request, "chat/group_settings.html", {
+    return render(request, "chat/group_settings.html", {"active_conv": conv.pk,
         "conv": conv, "mine": mine, "head": S.header_of(conv, request.user), "error": error, "is_admin": mine.is_admin,
         "is_owner": mine.role == Membership.OWNER, "requests": reqs, "slow_modes": [(s, S.slow_label(s)) for s in S.SLOW_MODES],
         "perm_rows": [("send", "Send messages", conv.perm_send), ("media", "Send photos, files, voice and stickers", conv.perm_media),
