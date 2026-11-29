@@ -44,7 +44,9 @@
 .rm-msg.is-staff .rm-b{background:#FFFBEB;border-color:#fde68a;}
 .rm-msg.is-cont .rm-b{border-top-left-radius:8px;}
 .rm-msg.is-mine.is-cont .rm-b{border-top-right-radius:8px;border-top-left-radius:20px;}
-.rm-b a{color:inherit;text-decoration:underline!important;}
+.rm-b a,.rm-cap a{color:#2563EB!important;text-decoration:underline!important;text-underline-offset:2px;overflow-wrap:anywhere;}
+.rm-msg.is-mine .rm-b a,.rm-msg.is-mine .rm-cap a{color:#93C5FD!important;}
+.rm-b b,.rm-cap b{font-weight:800;}
 .rm-img{display:block;max-width:240px;border-radius:18px;overflow:hidden;border:1px solid var(--ch-line2);background:#eef0f4;}
 .rm-img img{display:block;width:100%;max-height:320px;object-fit:cover;}
 .rm-img + .rm-b{margin-top:4px;}
@@ -263,7 +265,6 @@ html #chRoot .rm-fwdq .ch-in{height:44px;padding-left:42px;font-size:14px;}
 .rm-pc .rm-q,.rm-pc .rm-fwd{width:auto;margin:4px 6px 6px;}
 .rm-cap{padding:7px 10px 5px;font-size:14.5px;line-height:20px;color:var(--ch-ink);white-space:pre-wrap;overflow-wrap:anywhere;}
 .rm-msg.is-mine .rm-cap{color:#fff;}
-.rm-cap a{color:inherit;text-decoration:underline!important;}
 @media (min-width:900px){ .rm-pc{max-width:340px;} }
 /* send-photo window */
 .rm-ph-img{display:flex;justify-content:center;margin:0 0 12px;border-radius:18px;overflow:hidden;background:#eef0f4;}
@@ -284,6 +285,14 @@ a.rm-name:hover,button.rm-name:hover{text-decoration:underline!important;}
 .rm-supc li{display:flex;gap:10px;font-size:13px;line-height:18px;color:var(--ch-ink2);}
 .rm-supc li svg{margin-top:2px;font-size:13px;color:var(--ch-ok);}
 .rm-supc .rm-row2 .ch-btn{font-size:14px;padding:0 12px;}
+/* bold button: shows while words are selected in the message box */
+.rm-fmt{position:absolute;left:14px;bottom:8px;z-index:5;display:flex;gap:4px;padding:4px;border-radius:14px;background:#fff;border:1px solid var(--ch-line2);
+  box-shadow:0 12px 24px -12px rgba(4,14,43,.4);opacity:0;visibility:hidden;transform:translateY(6px);transition:opacity .14s,transform .14s var(--ch-ease),visibility 0s linear .14s;}
+.rm-fmt.is-on{opacity:1;visibility:visible;transform:none;transition:opacity .14s,transform .14s var(--ch-ease);}
+.rm-fmt button{min-width:40px;height:36px;padding:0 10px;border:0;border-radius:10px;background:var(--ch-bg);font-size:15px;font-weight:900;color:var(--ch-primary);}
+.rm-fmt button:hover{background:var(--ch-tint);}
+.rm-fmt small{align-self:center;padding:0 6px 0 2px;font-size:11.5px;color:var(--ch-mut2);}
+@media (min-width:900px){ .ch:has(> .ch-side) .rm-fmt{left:max(16px,calc((100% - 880px)/2));} }
 /* drop files */
 .rm-drop{position:absolute;inset:10px;z-index:6;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;border-radius:24px;
   border:2.5px dashed var(--ch-gold);background:rgba(255,255,255,.9);font-size:16px;font-weight:800;color:var(--ch-primary);pointer-events:none;
@@ -343,6 +352,7 @@ a.rm-name:hover,button.rm-name:hover{text-decoration:underline!important;}
     <div id="rmList"></div>
   </div>
   <button type="button" class="rm-down" id="rmDown" aria-label="Go to the latest messages">{% icon "arrow-down" %}<b id="rmDownN" hidden></b></button>
+  <div class="rm-fmt" id="rmFmt" role="toolbar" aria-label="Format"><button type="button" id="rmBold" aria-label="Bold" title="Bold (Ctrl+B)">B</button><small>Bold</small></div>
   <div class="rm-emoji" id="rmEmoji" role="dialog" aria-label="Emoji">
     <div class="rm-emoji-t" role="tablist" id="rmEmoT"></div>
     <div class="rm-emoji-g" id="rmEmoG"></div>
@@ -485,8 +495,8 @@ a.rm-name:hover,button.rm-name:hover{text-decoration:underline!important;}
   }
   /* short text for quotes, the reply bar and search */
   function label(m){
-    if(m.kind==='TEXT') return m.body;
-    if(m.kind==='IMAGE') return '📷 '+(m.body||'Photo');
+    if(m.kind==='TEXT') return plain(m.body);
+    if(m.kind==='IMAGE') return '📷 '+(plain(m.body)||'Photo');
     if(m.kind==='AUDIO') return '🎤 Voice message';
     if(m.kind==='FILE') return '📎 '+(m.file_name||'File');
     if(m.kind==='STICKER') return ((STK[m.body]||['🙂'])[0])+' Sticker';
@@ -501,7 +511,19 @@ a.rm-name:hover,button.rm-name:hover{text-decoration:underline!important;}
   var down=document.getElementById('rmDown'), downN=document.getElementById('rmDownN');
   function byId(id){ return msgs.find(function(x){ return !x.pending&&!x.failed&&String(x.id)===String(id); }); }
 
-  function linkify(t){ return CH.esc(t).replace(/\bhttps?:\/\/[^\s<]+/g,function(u){ return '<a href="'+u+'" target="_blank" rel="noopener nofollow">'+u+'</a>'; }); }
+  /* message text: links (blue, open in a new tab) and **bold** like Telegram; everything else stays plain text */
+  var URL_RE=/\b(?:https?:\/\/|www\.)[^\s<>"']+/gi;
+  function linkify(t){
+    var links=[];
+    t=String(t||'').replace(URL_RE,function(u){
+      var tail=(u.match(/[.,!?;:)\]]+$/)||[''])[0]; u=u.slice(0,u.length-tail.length);
+      links.push(u); return '\u0000'+(links.length-1)+'\u0000'+tail;
+    });
+    var h=CH.esc(t).replace(/\*\*([^\s*](?:[\s\S]*?[^\s*])?)\*\*/g,'<b>$1</b>');
+    return h.replace(/\u0000(\d+)\u0000/g,function(_,i){ var u=links[+i], href=/^www\./i.test(u)?'https://'+u:u;
+      return '<a href="'+CH.esc(href)+'" target="_blank" rel="noopener nofollow ugc">'+CH.esc(u)+'</a>'; });
+  }
+  function plain(t){ return String(t||'').replace(/\*\*([^\s*](?:[\s\S]*?[^\s*])?)\*\*/g,'$1'); }
   var PROFILE='{% url "chat_profile" "x" %}'.slice(0,-2);
   /* tap a person: their profile; the Support Team: the customer service card */
   function personLink(m,inner,cls){
@@ -807,7 +829,7 @@ a.rm-name:hover,button.rm-name:hover{text-decoration:underline!important;}
       CH.get(URLS.find+'?q='+encodeURIComponent(q)).then(function(j){
         if(n!==fseq) return;
         findR.innerHTML=j.ok&&j.results.length?j.results.map(function(r){ var d=new Date(r.at);
-          return '<button type="button" role="option" data-go="'+r.id+'"><b>'+CH.esc(r.who)+'<time>'+CH.day(d)+' '+CH.hm(d)+'</time></b><span>'+mark(r.text,q)+'</span></button>'; }).join('')
+          return '<button type="button" role="option" data-go="'+r.id+'"><b>'+CH.esc(r.who)+'<time>'+CH.day(d)+' '+CH.hm(d)+'</time></b><span>'+mark(plain(r.text),q)+'</span></button>'; }).join('')
           :'<p>No messages found.</p>';
       });
     },280);
@@ -862,6 +884,30 @@ a.rm-name:hover,button.rm-name:hover{text-decoration:underline!important;}
   input.addEventListener('input',function(){
     grow(); ready(); typedAt=Date.now();
     if(input.value.trim()&&Date.now()-pingAt>4500) poll();       /* tell the others "typing…" straight away */
+  });
+  /* bold: Ctrl+B (Cmd+B) on a computer, or select words and tap B */
+  var fmt=document.getElementById('rmFmt'), fmtTimer=0;
+  function toggleBold(box){
+    var s0=box.selectionStart, s1=box.selectionEnd, v=box.value; if(s0==null||s0===s1) return false;
+    var sel=v.slice(s0,s1), lead=sel.match(/^\s*/)[0], trail=sel.match(/\s*$/)[0], core=sel.slice(lead.length,sel.length-trail.length);
+    if(!core) return false;
+    var a=s0+lead.length, b=s1-trail.length;
+    if(v.slice(a-2,a)==='**'&&v.slice(b,b+2)==='**'){ box.setRangeText(core,a-2,b+2,'select'); }       /* already bold: undo */
+    else if(/^\*\*[\s\S]+\*\*$/.test(core)){ box.setRangeText(core.slice(2,-2),a,b,'select'); }
+    else { if(box.value.length+4>2000) return true; box.setRangeText('**'+core+'**',a,b,'select'); }
+    box.dispatchEvent(new Event('input',{bubbles:true})); return true;
+  }
+  function fmtCheck(){
+    clearTimeout(fmtTimer);
+    fmtTimer=setTimeout(function(){ var on=document.activeElement===input&&input.selectionStart!==input.selectionEnd&&input.value.slice(input.selectionStart,input.selectionEnd).trim();
+      fmt.classList.toggle('is-on',!!on); },60);
+  }
+  ['select','keyup','mouseup','touchend','blur'].forEach(function(ev){ input.addEventListener(ev,fmtCheck); });
+  document.addEventListener('selectionchange',function(){ if(document.activeElement===input) fmtCheck(); });
+  fmt.addEventListener('mousedown',function(e){ e.preventDefault(); });         /* keep the selection and the keyboard */
+  document.getElementById('rmBold').addEventListener('click',function(){ toggleBold(input); input.focus({preventScroll:true}); fmtCheck(); });
+  [input,document.getElementById('rmPhotoCap')].forEach(function(box){
+    box.addEventListener('keydown',function(e){ if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='b'){ e.preventDefault(); toggleBold(box); } });
   });
   input.addEventListener('keydown',function(e){
     if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!('ontouchstart' in window)){ e.preventDefault(); form.requestSubmit(); return; }

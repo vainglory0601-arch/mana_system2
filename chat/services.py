@@ -289,6 +289,14 @@ def unread_total(me):
             .count())
 
 
+BOLD_RE = re.compile(r"\*\*([^\s*](?:.*?[^\s*])?)\*\*", re.S)
+
+
+def plain(text):
+    """Message text without the **bold** marks (chat list, quotes, pinned bar, search)."""
+    return BOLD_RE.sub(r"\1", text or "")
+
+
 def preview_of(m, me):
     who = ""
     if m.sender_id == me.pk:
@@ -299,7 +307,7 @@ def preview_of(m, me):
         p = profile_of(m.sender)
         who = f"{p.display_name}: " if p else ""
     if m.kind == Message.IMAGE:
-        return (who + "📷 " + (m.body or "Photo"))[:90]
+        return (who + "📷 " + (plain(m.body) or "Photo"))[:90]
     if m.kind == Message.CALL:
         return "📞 " + m.body
     if m.kind == Message.AUDIO:
@@ -310,7 +318,7 @@ def preview_of(m, me):
         return who + (STICKERS.get(m.body, ("🙂", ""))[0]) + " Sticker"
     if m.kind == Message.LOCATION:
         return who + "📍 Location"
-    return (who + m.body)[:90]
+    return (who + plain(m.body))[:90]
 
 
 # ── messages ────────────────────────────────────────────────────────────────
@@ -343,7 +351,7 @@ def quote_of(r, me, staff_view=False):
     else:
         who = name_of(r.sender) if r.sender_id else ""
     if r.kind == Message.TEXT or (r.kind == Message.IMAGE and r.body):
-        text = ("📷 " if r.kind == Message.IMAGE else "") + r.body[:120]
+        text = ("📷 " if r.kind == Message.IMAGE else "") + plain(r.body)[:120]
     elif r.sender_id:
         text = preview_of(r, r.sender).replace("You: ", "", 1)
     else:
@@ -670,7 +678,7 @@ def pinned_of(conv, me):
     if m is None or m.conversation_id != conv.pk:
         return None
     # the sender is shown separately ("who"), so the text never repeats the name
-    text = m.body[:120] if m.kind == Message.TEXT else preview_of(m, m.sender).replace("You: ", "")
+    text = plain(m.body)[:120] if m.kind == Message.TEXT else preview_of(m, m.sender).replace("You: ", "")
     return {"id": m.id, "text": text, "who": name_of(m.sender) if m.sender_id else ""}
 
 

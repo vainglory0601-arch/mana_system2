@@ -24,6 +24,9 @@
 .scr-fwd{font-size:11.5px;font-weight:700;color:var(--sx-mut,#6b7280);margin:0 4px 3px;}
 .scr-q{display:block;max-width:100%;margin:0 0 3px;padding:6px 10px;border-left:3px solid #E9B52A;border-radius:8px;background:rgba(233,181,42,.1);font-size:12.5px;line-height:17px;color:#374151;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .scr-q b{display:block;font-size:11.5px;color:#9C6508;}
+.scr-b a{color:#2563EB;text-decoration:underline;}
+.scr-m.is-mine .scr-b a{color:#93C5FD;}
+.scr-b b{font-weight:800;}
 .scr-b{padding:9px 13px;border-radius:16px 16px 16px 5px;font-size:14px;line-height:20px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--sx-ink);background:var(--sx-line2);border:1px solid var(--sx-line);}
 .scr-m.is-mine .scr-b{color:#fff;background:linear-gradient(135deg,#0A2470,#061A4F);border-color:transparent;border-radius:16px 16px 5px 16px;}
 .scr-img{display:block;max-width:240px;border-radius:14px;overflow:hidden;border:1px solid var(--sx-line);}
@@ -98,6 +101,14 @@ a.scr-file{display:block;text-decoration:none!important;}
   var URLS={msgs:'{% url "staff_chat_api_messages" conv.pk %}',send:'{% url "staff_chat_api_send" conv.pk %}'};
   var token=document.cookie.match(/(?:^|; )csrftoken=([^;]*)/); token='{{ csrf_token }}'||(token&&decodeURIComponent(token[1]));
   var msgs=[], seen={}, last=0, first=0, readUpto=0;
+  /* **bold** and blue links, like the client chat */
+  function fmt(t){
+    var links=[];
+    t=String(t||'').replace(/\b(?:https?:\/\/|www\.)[^\s<>"']+/gi,function(u){
+      var tail=(u.match(/[.,!?;:)\]]+$/)||[''])[0]; u=u.slice(0,u.length-tail.length); links.push(u); return '\u0000'+(links.length-1)+'\u0000'+tail; });
+    var h=esc(t).replace(/\*\*([^\s*](?:[\s\S]*?[^\s*])?)\*\*/g,'<b>$1</b>');
+    return h.replace(/\u0000(\d+)\u0000/g,function(_,i){ var u=links[+i]; return '<a href="'+esc(/^www\./i.test(u)?'https://'+u:u)+'" target="_blank" rel="noopener nofollow ugc">'+esc(u)+'</a>'; });
+  }
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
   function hm(d){ return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); }
   function dayOf(d){ return d.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}); }
@@ -116,7 +127,7 @@ a.scr-file{display:block;text-decoration:none!important;}
       else if(m.kind==='FILE') h+='<a class="scr-b scr-file" href="'+esc(m.file)+'" target="_blank" rel="noopener">📎 '+esc(m.file_name)+' <small>('+Math.max(1,Math.round(m.file_size/1024))+' KB)</small></a>';
       else if(m.kind==='STICKER'){ var st=STK[m.body]||['🙂',m.body]; h+='<div class="scr-stk"><span>'+st[0]+'</span>'+esc(st[1])+'</div>'; }
       else if(m.kind==='LOCATION'){ var p=String(m.body).split(','); h+='<a class="scr-b scr-file" href="https://www.google.com/maps?q='+encodeURIComponent(p[0]+','+p[1])+'" target="_blank" rel="noopener">📍 Location shared (±'+(+p[2]||0)+' m) · open map</a>'; }
-      else if(m.body) h+='<div class="scr-b">'+esc(m.body)+'</div>';
+      else if(m.body) h+='<div class="scr-b">'+fmt(m.body)+'</div>';
       h+='<span class="scr-meta">'+(m.mine?'Support Team · ':'')+hm(d)+(m.mine&&m.id<=readUpto?' · Seen':'')+'</span></div></div>';
     });
     list.innerHTML=h;
@@ -136,7 +147,14 @@ a.scr-file{display:block;text-decoration:none!important;}
   }
   setInterval(poll,3000); poll();
   input.addEventListener('input',function(){ btn.disabled=!input.value.trim(); input.style.height='42px'; var h=input.scrollHeight+2; input.style.height=Math.min(h,140)+'px'; input.style.overflowY=h>140?'auto':'hidden'; });
-  input.addEventListener('keydown',function(e){ if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); form.requestSubmit(); } });
+  input.addEventListener('keydown',function(e){
+    if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); form.requestSubmit(); return; }
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='b'){   /* Ctrl+B: **bold** */
+      var a=input.selectionStart, b=input.selectionEnd; if(a===b) return; e.preventDefault();
+      var v=input.value, sel=v.slice(a,b);
+      if(v.slice(a-2,a)==='**'&&v.slice(b,b+2)==='**') input.setRangeText(sel,a-2,b+2,'select'); else input.setRangeText('**'+sel+'**',a,b,'select');
+    }
+  });
   form.addEventListener('submit',function(e){
     e.preventDefault(); var body=input.value.trim(); if(!body||btn.disabled) return; btn.disabled=true;
     var fd=new FormData(); fd.append('body',body);
