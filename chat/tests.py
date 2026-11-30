@@ -1097,3 +1097,65 @@ class SupportDeskStaffTests(TestCase):
         self.as_(self.s1)
         j = self.client.get(reverse("staff_chat_api_pulse")).json()
         self.assertEqual((j["queue"], j["newest"]["topic"]), (1, "Withdrawal"))
+
+
+class EditableAssistantTests(TestCase):
+    """The Boss edits the assistant's topics and messages on the Support desk; staff can only read them."""
+    def setUp(self):
+        self.c = client_user("09170000001", "Maria Santos", "maria")
+        self.boss = User.objects.create_user(phone="09990000009", password="pw", is_staff=True, is_superuser=True)
+        self.staff = User.objects.create_user(phone="09990000001", password="pw", is_staff=True)
+        self.conv = S.support_conversation(self.c)
+
+    def as_(self, u):
+        self.client.force_login(u)
+        self.client.cookies["staff_sessionid"] = self.client.cookies["sessionid"].value
+
+    def press(self, key):
+        from chat import support as SUP
+        SUP.press(self.conv, self.c, key)
+        return self.conv.messages.order_by("-id").first()
+
+    def test_boss_edits_answers_and_messages(self):
+        self.as_(self.boss)
+        url = reverse("staff_assistant_topic", args=["fees"])
+        self.assertContains(self.client.get(url), "Added when the client")
+        self.client.post(url, {"label": "💯 Interest", "keywords": "interest, rate", "order": 50, "in_menu": "on", "active": "on",
+                               "v_base": "Interest is {rate}% a month, {first_name}.", "v_own": ""})
+        self.assertEqual(self.press("fees").body, "Interest is 0.3% a month, Maria.")
+        self.client.post(reverse("staff_assistant_texts"), {"welcome": "Hello {first_name}!", "menu_prompt": ""})
+        self.assertEqual(self.press("menu").body, "What can I help you with?")             # empty = default
+        from chat import assistant as A
+        self.assertEqual(A.text("welcome", {"first_name": "Maria"}), "Hello Maria!")
+        self.client.post(url, {"action": "restore"})
+        self.assertIn("No upfront fees", self.press("fees").body)
+
+    def test_new_topic_in_menu_and_found_by_words(self):
+        self.as_(self.boss)
+        r = self.client.post(reverse("staff_assistant_new"), {
+            "label": "🏦 Bank details", "keywords": "bank account, account number", "order": 70, "in_menu": "on", "active": "on",
+            "answer": "We send money only to the account in your **payment method**.",
+            "link1_label": "🏦 Payment method", "link1_page": "payment_method", "link2_label": "Evil", "link2_page": "custom",
+            "link2_url": "javascript:alert(1)"})
+        self.assertContains(r, "Button 2")                                               # unsafe link refused
+        self.client.post(reverse("staff_assistant_new"), {
+            "label": "🏦 Bank details", "keywords": "bank account, account number", "order": 70, "in_menu": "on", "active": "on",
+            "answer": "We send money only to the account in your **payment method**.",
+            "link1_label": "🏦 Payment method", "link1_page": "payment_method"})
+        from chat.models import FaqTopic
+        t = FaqTopic.objects.get(label="🏦 Bank details")
+        self.assertIn([t.key, "🏦 Bank details"], self.press("menu").buttons)
+        self.client.force_login(self.c)
+        self.client.post(reverse("chat_api_send", args=[self.conv.pk]), {"body": "what is your account number?"})
+        m = self.conv.messages.order_by("-id").first()
+        self.assertIn("payment method", m.body)
+        self.assertIn([reverse("payment_method"), "🏦 Payment method"], m.buttons)
+
+    def test_staff_can_read_but_not_change(self):
+        self.as_(self.staff)
+        self.assertContains(self.client.get(reverse("staff_chat") + "?tab=assistant"), "Only the Boss account can make changes")
+        self.client.post(reverse("staff_assistant_topic", args=["apply"]), {"label": "hacked", "answer": "Send a fee to GCash"})
+        self.client.post(reverse("staff_assistant_texts"), {"welcome": "hacked"})
+        from chat.models import AssistantText, FaqTopic
+        self.assertNotEqual(FaqTopic.objects.get(key="apply").label, "hacked")
+        self.assertFalse(AssistantText.objects.exists())

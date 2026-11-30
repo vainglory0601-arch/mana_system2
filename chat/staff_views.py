@@ -11,8 +11,10 @@ from django.views.decorators.http import require_GET, require_POST
 from accounts.models import LoanApplication
 
 from . import services as S
+from . import assistant as A
 from . import support as SUP
-from .models import AgentProfile, CallbackRequest, Conversation, Message, SavedReply, SupportTicket, TicketNote
+from .models import (AgentProfile, AssistantText, CallbackRequest, Conversation, FaqTopic, Message, SavedReply,
+                     SupportTicket, TicketNote)
 
 staff = staff_member_required(login_url="/staff/login/")
 PAGE = 60
@@ -83,6 +85,11 @@ def inbox(request):
                         .select_related("user__chat_profile", "taken_by").order_by("created_at")[:200]]
     elif tab == "replies":
         ctx["replies"] = SavedReply.objects.order_by("shortcut")
+    elif tab == "assistant":
+        A.ensure_defaults()
+        ctx.update(topics=FaqTopic.objects.select_related("updated_by").all(), can_edit=request.user.is_superuser,
+                   texts=[{"key": k, "label": l, "text": A.text(k), "changed": AssistantText.objects.filter(key=k).exists()}
+                          for k, l, _d in A.TEXTS])
     else:
         ctx["tab"] = "all"
         q = (request.GET.get("q") or "").strip()[:40]
@@ -496,3 +503,132 @@ def callback_take(request, req_id):
     if error:
         messages.error(request, error)
     return _back(request, reverse("staff_chat") + "?tab=calls")
+
+
+# ── the assistant's topics and messages (Support desk → Assistant tab; only the Boss can change them) ──────
+def _boss_only(request):
+    if not request.user.is_superuser:
+        messages.error(request, "Only the Boss account can change the assistant.")
+        return redirect(reverse("staff_chat") + "?tab=assistant")
+    return None
+
+
+def _clean_link(request, n):
+    label = " ".join((request.POST.get(f"link{n}_label") or "").split())[:40]
+    page = request.POST.get(f"link{n}_page") or ""
+    url = (request.POST.get(f"link{n}_url") or "").strip()[:200] if page == "custom" else page
+    if label and not A.link_url(url):
+        return label, url, f"Button {n}: choose a page, or type an address that starts with / or https://."
+    return (label, url, "") if label else ("", "", "")
+
+
+@staff
+def assistant_topic(request, key=None):
+    """Edit (or add) one topic: its button, the words that find it, its answer(s) and up to two link buttons."""
+    from django.utils.text import slugify
+    A.ensure_defaults()
+    topic = get_object_or_404(FaqTopic, key=key) if key else FaqTopic(kind=FaqTopic.CUSTOM, order=80)
+    errors = []
+    if request.method == "POST":
+        stop = _boss_only(request)
+        if stop:
+            return stop
+        action = request.POST.get("action", "save")
+        if action == "delete" and topic.pk and topic.kind == FaqTopic.CUSTOM and topic.key not in A.DEFAULT_TOPIC:
+            topic.delete()
+            messages.success(request, "Topic deleted.")
+            return redirect(reverse("staff_chat") + "?tab=assistant")
+        if action == "restore" and topic.key in A.DEFAULT_TOPIC:
+            d = A.DEFAULT_TOPIC[topic.key]
+            for f in ("label", "keywords", "answer", "variants", "link1_label", "link1_url", "link2_label", "link2_url"):
+                setattr(topic, f, d.get(f, {} if f == "variants" else ""))
+            topic.updated_by = request.user
+            topic.save()
+            messages.success(request, "The default text is back.")
+            return redirect("staff_assistant_topic", topic.key)
+        topic.label = " ".join((request.POST.get("label") or "").split())[:40]
+        topic.keywords = ", ".join(w.strip() for w in (request.POST.get("keywords") or "").split(",") if w.strip())[:600]
+        try:
+            topic.order = max(0, min(999, int(request.POST.get("order") or topic.order)))
+        except ValueError:
+            pass
+        topic.in_menu = request.POST.get("in_menu") == "on"
+        topic.active = request.POST.get("active") == "on"
+        if not topic.label:
+            errors.append("The button needs a name.")
+        if topic.kind == FaqTopic.CUSTOM:
+            topic.answer = (request.POST.get("answer") or "").replace("\r\n", "\n").strip()[:2000]
+            if not topic.answer:
+                errors.append("Write the answer.")
+        elif topic.kind == FaqTopic.SMART:
+            topic.variants = {sit: (request.POST.get(f"v_{sit}") or "").replace("\r\n", "\n").strip()[:2000]
+                              for sit, _l in A.SITUATIONS.get(topic.key, [])}
+        if topic.kind != FaqTopic.ACTION and topic.key not in A.AUTO_LINKS:
+            for n in (1, 2):
+                label, url, err = _clean_link(request, n)
+                setattr(topic, f"link{n}_label", label)
+                setattr(topic, f"link{n}_url", url)
+                if err:
+                    errors.append(err)
+        if not errors:
+            if not topic.pk:
+                base = slugify(topic.label)[:24] or "topic"
+                topic.key, i = base, 2
+                while FaqTopic.objects.filter(key=topic.key).exists():
+                    topic.key, i = f"{base}-{i}", i + 1
+            topic.updated_by = request.user
+            topic.save()
+            messages.success(request, "Saved. Clients see it from their next message.")
+            return redirect("staff_assistant_topic", topic.key)
+    sits = [{"key": k, "label": l, "text": (topic.variants or {}).get(k, "")} for k, l in A.SITUATIONS.get(topic.key, [])]
+    pages = dict(A.PAGES)
+    links = []
+    for n in (1, 2):
+        url = getattr(topic, f"link{n}_url")
+        links.append({"n": n, "label": getattr(topic, f"link{n}_label"), "page": url if url in pages else ("custom" if url else ""),
+                      "url": "" if url in pages else url})
+    return render(request, "staff/chat_assistant_edit.html", {
+        "topic": topic, "sits": sits, "links": links, "pages": A.PAGES, "errors": errors, "can_edit": request.user.is_superuser,
+        "auto_links": topic.key in A.AUTO_LINKS, "builtin": topic.key in A.DEFAULT_TOPIC,
+        "placeholders": A.PLACEHOLDERS, "sample": A.SAMPLE, "after": A.after(),
+    })
+
+
+@require_POST
+@staff
+def assistant_texts(request):
+    """Save the assistant's other messages; an empty box (or "restore") goes back to the default text."""
+    stop = _boss_only(request)
+    if stop:
+        return stop
+    for k, _l, default in A.TEXTS:
+        if k not in request.POST:
+            continue
+        value = (request.POST.get(k) or "").replace("\r\n", "\n").strip()[:1000]
+        if not value or value == default or request.POST.get("restore") == k:
+            AssistantText.objects.filter(key=k).delete()
+        else:
+            AssistantText.objects.update_or_create(key=k, defaults={"text": value, "updated_by": request.user})
+    messages.success(request, "Assistant messages saved.")
+    return redirect(reverse("staff_chat") + "?tab=assistant#texts")
+
+
+@require_POST
+@staff
+def assistant_move(request, key):
+    """Move a topic up or down in the menu, or switch it on / off."""
+    stop = _boss_only(request)
+    if stop:
+        return stop
+    rows = list(FaqTopic.objects.all())
+    i = next((n for n, t in enumerate(rows) if t.key == key), None)
+    action = request.POST.get("action")
+    if i is not None and action in ("up", "down"):
+        j = i - 1 if action == "up" else i + 1
+        if 0 <= j < len(rows):
+            rows[i], rows[j] = rows[j], rows[i]
+        for n, t in enumerate(rows):
+            FaqTopic.objects.filter(pk=t.pk).update(order=(n + 1) * 10)
+    elif i is not None and action == "toggle":
+        FaqTopic.objects.filter(pk=rows[i].pk).update(active=not rows[i].active)
+    return redirect(reverse("staff_chat") + "?tab=assistant")

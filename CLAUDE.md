@@ -109,6 +109,16 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   private team notes (`TicketNote`), Transfer / Back to queue / Close (client rates 1–5), saved replies with "/".
   Writing to a client who is with the Assistant opens a chat with you; another agent's chat needs Take over.
   The staff menu badge = clients waiting; a "New client waiting" card pops on staff pages while you are Online.
+- Assistant content is editable (owner): Support desk → **Assistant** tab (`chat/assistant.py`, `FaqTopic`, `AssistantText`).
+  Topics = menu buttons in order (↑ ↓, on / off, in menu or not), each with words that match typed questions (a 2-word
+  phrase counts twice) and an answer: CUSTOM (one text) or SMART (one text per situation from the client's data:
+  status none / unfinished / review / approved / rejected; withdraw base + processing / paid / problem; repay; fees base
+  + own), up to 2 link buttons (site page from a list, a /path or https:// only), ACTION = Talk to a person / Request a
+  call. {placeholders} (first_name, balance, min, max, rate, loan_amount, monthly, last_status, position …) are filled
+  from the client's own data; the editor shows a live preview. The other messages (welcome, not understood, queue,
+  rating, button names) are editable too; an empty box = default. **Only the Boss (superuser) can change it**; staff read.
+  Defaults live in `assistant.DEFAULT_TOPICS` / `TEXTS` (fill an empty table, "Restore default text").
+  Local Boss login: `make_test_staff --phone 09990000009 --password boss1234 --boss`.
 - Calls with Support (owner): **clients cannot ring Support** — they Request a call (topic + As soon as possible /
   Morning / Afternoon / Evening + note; one open at a time, `CallbackRequest`). Staff Take it, call in the app
   (staff → client WebRTC, as before) or on the phone (tel: link), then Done (reached by phone / app) or No answer

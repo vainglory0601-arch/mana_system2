@@ -261,3 +261,36 @@ class JoinRequest(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["conversation", "user"], name="chat_join_request_once")]
+
+
+class FaqTopic(models.Model):
+    """One button / topic of the Support assistant, edited by the owner on the Support desk (Assistant tab).
+    CUSTOM: one answer. SMART: one text per situation, picked from the client's own data (loan status, withdrawals…).
+    ACTION: "Talk to a person" / "Request a call" (only the label, words and place in the menu change)."""
+    CUSTOM, SMART, ACTION = "CUSTOM", "SMART", "ACTION"
+    key = models.SlugField(max_length=30, unique=True)
+    kind = models.CharField(max_length=10, default=CUSTOM)
+    label = models.CharField(max_length=40)                       # the button: "💸 Withdraw money"
+    keywords = models.TextField(blank=True, default="")           # typed questions: words separated by commas
+    answer = models.TextField(blank=True, default="")             # CUSTOM answer ({placeholders} allowed)
+    variants = models.JSONField(default=dict, blank=True)         # SMART: {situation: text}
+    link1_label = models.CharField(max_length=40, blank=True, default="")
+    link1_url = models.CharField(max_length=200, blank=True, default="")
+    link2_label = models.CharField(max_length=40, blank=True, default="")
+    link2_url = models.CharField(max_length=200, blank=True, default="")
+    order = models.PositiveSmallIntegerField(default=100)
+    in_menu = models.BooleanField(default=True)                   # shown as a button in the main menu
+    active = models.BooleanField(default=True)                    # off = the assistant never uses it
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        ordering = ["order", "id"]
+
+
+class AssistantText(models.Model):
+    """The assistant's other messages (welcome, "not sure I understood", queue messages, rating…), edited by the owner."""
+    key = models.SlugField(max_length=30, unique=True)
+    text = models.TextField()
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")

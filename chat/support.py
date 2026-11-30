@@ -17,6 +17,7 @@ from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
 
+from . import assistant as A
 from . import services as S
 from .models import AgentProfile, CallbackRequest, Conversation, Message, SupportTicket
 
@@ -25,25 +26,7 @@ ONLINE_WINDOW = timedelta(minutes=3)        # a staff page polls every 5 s; sile
 TOPIC_LABELS = dict(SupportTicket.TOPICS)
 WHEN_LABELS = dict(CallbackRequest.WHENS)
 
-MENU = [["status", "📄 My loan status"], ["apply", "📝 Apply for a loan"], ["withdraw", "💸 Withdraw money"],
-        ["repay", "📅 Repayments"], ["fees", "💯 Interest & fees"], ["account", "🔐 Account & security"],
-        ["human", "🙋 Talk to a person"], ["call", "📞 Request a call"]]
-AFTER = [["thanks", "👍 That helped"], ["human", "🙋 Talk to a person"], ["menu", "↩️ Main menu"]]
-LABELS = dict(MENU + AFTER + [["cancel", "Cancel my request"], ["end", "End chat"]]
-              + [[f"t:{k}", v] for k, v in SupportTicket.TOPICS] + [[f"rate:{n}", "⭐" * n] for n in range(1, 6)])
-
-# typed questions → topic (English + common Taglish words clients use)
-KEYWORDS = {
-    "status": ["status", "approved", "approve", "application", "pending", "review", "rejected", "decline", "result"],
-    "withdraw": ["withdraw", "withdrawal", "cash out", "cashout", "wallet", "balance", "payout", "gcash", "bank",
-                 "transfer", "receive", "padala", "pera"],
-    "repay": ["repay", "repayment", "due", "monthly", "installment", "schedule", "pay back", "bayad", "hulog"],
-    "fees": ["interest", "rate", "fee", "fees", "charge", "cost", "upfront", "deposit", "tubo"],
-    "apply": ["apply", "borrow", "how much", "minimum", "maximum", "loan amount", "requirements", "utang", "loan"],
-    "account": ["password", "login", "log in", "verify", "verified", "badge", "account", "security", "hack", "otp"],
-    "human": ["agent", "human", "person", "staff", "customer service", "representative", "operator", "tao"],
-    "call": ["call me", "phone me", "tawag", "call back", "callback"],
-}
+# the menu, the answers and every message below come from chat/assistant.py (edited on the Support desk)
 
 
 def peso(v):
@@ -115,94 +98,15 @@ def _bot(conv, text, buttons=None):
 
 def welcome(conv, user):
     first = S.name_of(user).split(" ")[0] if S.profile_of(user) else "there"
-    return _bot(conv, f"Hi {first}! 👋 I'm the Loan Portal assistant. I can answer most questions right away.\n"
-                      "Choose a topic below, or type your question. You can talk to a person any time.", MENU)
-
-
-# ── the assistant's answers (from the client's own data where it helps) ───────────────────────
-def _limits_text():
-    from accounts.models import LOAN_TERMS, loan_limits, loan_rate
-    lo, hi = loan_limits()
-    terms = ", ".join(str(t) for t in LOAN_TERMS[:-1]) + f" or {LOAN_TERMS[-1]}"
-    rate = format((loan_rate() * 100).normalize(), "f")
-    return lo, hi, terms, rate
+    return _bot(conv, A.text("welcome", {"first_name": first}), A.menu())
 
 
 def answer(key, user):
-    """(text, buttons) for a menu topic."""
-    from accounts.models import LoanApplication, WithdrawalRequest, loan_rate_for
-    lo, hi, terms, rate = _limits_text()
-    loan = LoanApplication.objects.filter(user=user).order_by("-id").first()
-    if key == "status":
-        if loan is None:
-            return (f"You haven't applied for a loan yet. You can borrow {peso(lo)} – {peso(hi)} for {terms} months.",
-                    [[reverse("quick_loan"), "📝 Start an application"]] + AFTER)
-        when = timezone.localtime(loan.created_at).strftime("%b %d, %Y")
-        amount = f"{peso(loan.amount)} for {loan.term_months} months" if loan.amount and loan.term_months else "your loan"
-        if loan.status == "DRAFT" or loan.progress_step != "SUBMITTED":
-            nxt = reverse("payment_method") if loan.progress_step == "PAYMENT_METHOD" else reverse("loan_apply")
-            step = "add your payment method" if loan.progress_step == "PAYMENT_METHOD" else "finish the loan form"
-            return (f"Your application ({amount}) is not finished yet: please {step}.",
-                    [[nxt, "➡️ Continue my application"]] + AFTER)
-        if loan.status in ("PENDING", "REVIEW"):
-            return (f"Your application for {amount} was sent on {when} and is {loan.get_status_display().lower()}. "
-                    "Our team checks every application; you will get a notification when there is news.",
-                    [[reverse("quick_loan"), "🔎 Track my application"]] + AFTER)
-        if loan.status == "APPROVED":
-            day = timezone.localtime(loan.approved_at).strftime("%b %d, %Y") if loan.approved_at else when
-            monthly = f" Your monthly repayment is {peso(loan.monthly_repayment)}." if loan.monthly_repayment else ""
-            return (f"Good news: your loan of {amount} was approved on {day}.{monthly}",
-                    [[reverse("payment_schedule"), "📅 Payment schedule"], [reverse("wallet"), "💼 My wallet"]] + AFTER)
-        return (f"Your last application ({amount}, sent {when}) was not approved. "
-                "A person from our team can tell you more about it.", [AFTER[1], AFTER[2]])
-    if key == "apply":
-        return (f"You can borrow {peso(lo)} – {peso(hi)} for {terms} months at {rate}% interest per month.\n"
-                "1. Choose the amount and the months\n2. Fill in your details and take photos of your ID\n"
-                "3. Add where we should send the money\nOur team reviews it and you get a notification.",
-                [[reverse("quick_loan"), "📝 Start now"]] + AFTER)
-    if key == "withdraw":
-        text = f"Your wallet balance is {peso(user.balance)}. To withdraw: open your Wallet, enter the amount and tap Withdraw."
-        w = WithdrawalRequest.objects.filter(user=user).order_by("-created_at").first()
-        if w:
-            day = timezone.localtime(w.created_at).strftime("%b %d")
-            text += f"\n\nYour last request: {peso(w.amount)} on {day}: {w.get_status_display()}."
-            if w.status in (w.STATUS_PROCESSING, w.STATUS_WAITING, w.STATUS_REVIEWED):
-                text += " It is being processed. If you have a question about it, talk to a person."
-            elif w.status in (w.STATUS_REJECTED, w.STATUS_WITHDRAWAL_FAIL):
-                text += " Please talk to a person so our team can check it with you."
-        return text, [[reverse("wallet"), "💼 Open my wallet"]] + AFTER
-    if key == "repay":
-        if loan and loan.status == "APPROVED" and loan.monthly_repayment:
-            return (f"You repay {peso(loan.monthly_repayment)} a month for {loan.term_months} months. "
-                    "Every due date is in your payment schedule.",
-                    [[reverse("payment_schedule"), "📅 Payment schedule"]] + AFTER)
-        return ("Repayments start after your loan is approved: each month you repay the amount in your contract. "
-                "Your payment schedule shows every due date.", AFTER)
-    if key == "fees":
-        own = ""
-        if loan and loan.status == "APPROVED":
-            mine = format((loan_rate_for(loan) * 100).normalize(), "f")
-            own = f" Your own loan keeps the rate in your contract ({mine}% a month)."
-        return (f"Interest on new loans is {rate}% per month.{own}\n\n"
-                "No upfront fees: your loan is released without any deposit or upfront fee. You only repay the monthly "
-                "amount in your contract. If anyone ever asks you for a payment, talk to our team here first.", AFTER)
-    if key == "account":
-        return ("• Change your password: Profile → Change password.\n"
-                "• Get the ✓ verified badge in chat: Messages → Get verified.\n"
-                "• Your payment method is where we send your money.\n"
-                "Never share your password or codes with anyone, also not in this chat.",
-                [[reverse("change_password"), "🔑 Change password"], [reverse("payment_method"), "🏦 Payment method"]] + AFTER)
-    return None
+    return A.answer(key, user)
 
 
 def match(text):
-    t = " " + " ".join((text or "").lower().split()) + " "
-    best, score = None, 0
-    for key, words in KEYWORDS.items():
-        n = sum(1 for w in words if f" {w}" in t or f"{w} " in t)
-        if n > score:
-            best, score = key, n
-    return best
+    return A.match(text)
 
 
 def _path_since_last_ticket(conv, client):
@@ -221,56 +125,50 @@ def client_text(conv, user, msg):
         if t.status == SupportTicket.WAITING and not t.question:
             t.question = (msg.body or "")[:1000] or "(photo or file)"
             t.save(update_fields=["question"])
-            _bot(conv, f"Thanks, our team will see this when they join. You are number {queue_position(t)} in line.")
+            _bot(conv, A.text("got_question", {"position": queue_position(t)}))
         return
     key = match(msg.body)
     if key == "human":
         return press(conv, user, "human", echo=False)
     if key == "call":
-        return _bot(conv, "You can ask us to call you: tap Request a call and choose a time that suits you.", [["call", "📞 Request a call"]] + AFTER[1:])
-    if key:
-        text, buttons = answer(key, user)
-        return _bot(conv, "Here is what I found:\n\n" + text, buttons)
-    _bot(conv, "Sorry, I'm not sure I understood. Choose a topic below, or talk to a person from our team.", MENU)
+        labels = A.labels()
+        return _bot(conv, A.text("call_hint"), [["call", labels.get("call", "📞 Request a call")]] + A.after()[1:])
+    got = answer(key, user) if key else None
+    if got:
+        text, buttons = got
+        return _bot(conv, A.text("found_prefix") + "\n\n" + text, buttons)
+    _bot(conv, A.text("not_understood"), A.menu())
 
 
 def press(conv, user, key, echo=True):
     """The client tapped an assistant button. `echo`: show what they tapped as their own message."""
-    label = LABELS.get(key)
+    label = A.labels().get(key)
     if label is None:
         return "Unknown option."
     if echo:
         S.post(conv, user, Message.TEXT, label)
     t = open_ticket(conv)
     if key == "menu":
-        _bot(conv, "What can I help you with?", MENU)
+        _bot(conv, A.text("menu_prompt"), A.menu())
     elif key == "thanks":
-        _bot(conv, "Glad I could help! 😊 Anything else?", MENU)
-    elif key in ("status", "apply", "withdraw", "repay", "fees", "account"):
-        text, buttons = answer(key, user)
-        _bot(conv, text, buttons)
+        _bot(conv, A.text("thanks_reply"), A.menu())
     elif key == "human":
         if t is not None:
-            _bot(conv, "You are already talking to our team." if t.status == SupportTicket.ACTIVE
-                 else f"You are already in line: number {queue_position(t)}. Someone will join soon.")
+            _bot(conv, A.text("already_chatting") if t.status == SupportTicket.ACTIVE
+                 else A.text("already_waiting", {"position": queue_position(t)}))
         else:
-            _bot(conv, "Sure! What is it about?", [[f"t:{k}", v] for k, v in SupportTicket.TOPICS])
+            _bot(conv, A.text("ask_topic"), [[f"t:{k}", v] for k, v in SupportTicket.TOPICS])
     elif key.startswith("t:"):
         if t is None:
             topic = key[2:] if key[2:] in TOPIC_LABELS else "other"
-            path = [p for p in _path_since_last_ticket(conv, user) if p not in (label, LABELS["human"])]
+            path = [p for p in _path_since_last_ticket(conv, user) if p not in (label, A.labels().get("human"))]
             t = SupportTicket.objects.create(conversation=conv, client=user, topic=topic, path=path)
             S.bump(conv.pk)
-            if online_agents():
-                _bot(conv, f"Thanks! You are number {queue_position(t)} in line. Please type your question in one "
-                           "message so our team can prepare. Someone will join soon.")
-            else:
-                _bot(conv, "Thanks! Our team is not online right now. Please type your question in one message: "
-                           "we will reply here as soon as someone is back.")
+            _bot(conv, A.text("queued_online" if online_agents() else "queued_offline", {"position": queue_position(t)}))
     elif key == "cancel":
         if t is not None and t.status == SupportTicket.WAITING:
             close(t, by="client")
-            _bot(conv, "Your request was cancelled. Anything else?", MENU)
+            _bot(conv, A.text("cancelled"), A.menu())
     elif key == "end":
         if t is not None:
             close(t, by="client")
@@ -279,10 +177,13 @@ def press(conv, user, key, echo=True):
         if last:
             last.rating = int(key[5:])
             last.save(update_fields=["rating"])
-            _bot(conv, "Thank you for your feedback! 🙏" if last.rating >= 4 else
-                 "Thank you for telling us. We will use it to do better.", MENU)
+            _bot(conv, A.text("rate_good" if last.rating >= 4 else "rate_bad"), A.menu())
     elif key == "call":
         pass                                   # the page opens the "Request a call" form
+    else:
+        got = answer(key, user)                # any topic the owner set up (built-in or new)
+        if got:
+            _bot(conv, *got)
     return ""
 
 
@@ -324,7 +225,7 @@ def close(ticket, by, staff=None):
     if ticket.status == SupportTicket.ACTIVE or ticket.agent_id:
         who = (agent_name(staff) if staff else "") or "Our team"
         S.post(conv, None, Message.SYSTEM, f"{who} ended the chat" if by == "staff" else "Chat ended")
-        _bot(conv, "How did we do? Please rate this chat.", [[f"rate:{n}", "⭐" * n] for n in range(1, 6)])
+        _bot(conv, A.text("rate_prompt"), [[f"rate:{n}", "⭐" * n] for n in range(1, 6)])
     else:
         S.bump(conv.pk)
 

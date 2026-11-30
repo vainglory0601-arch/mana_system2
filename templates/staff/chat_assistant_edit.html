@@ -1,0 +1,155 @@
+{% extends "staff_base.html" %}
+{% load chat_icons %}
+{% block title %}Assistant · {{ topic.label|default:"New topic" }}{% endblock %}
+{% block legacy_css %}{% endblock %}
+{% block page_title %}Assistant topic{% endblock %}
+{% block page_sub %}{% if topic.pk %}{{ topic.label }}{% else %}New topic{% endif %} · what the Support assistant answers{% endblock %}
+{% block extra_css %}
+{% include "staff/_chat_css.html" %}
+<style>
+.ae{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;align-items:start;}
+@media (max-width:1100px){ .ae{grid-template-columns:1fr;} }
+.ae-form{padding:20px;display:grid;gap:16px;}
+.ae-f{display:grid;gap:6px;}
+.ae-f > span{font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--sx-mut);}
+.ae-f small{font-size:12.5px;color:var(--sx-mut);}
+.ae-f textarea.sc-in{height:auto;min-height:110px;padding:10px 14px;resize:vertical;line-height:1.45;}
+.ae-sit{padding:12px 14px;border-radius:14px;background:var(--sx-line2);}
+.ae-sit > span{color:var(--sx-ink)!important;text-transform:none!important;letter-spacing:0!important;font-size:13.5px!important;}
+.ae-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;}
+.ae-row .sc-in{flex:1;min-width:160px;}
+.ae-row select.sc-in{flex:1.2;}
+.ae-check{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--sx-ink);}
+.ae-err{margin:0;padding:10px 14px;border-radius:12px;font-size:13.5px;color:#b91c1c;background:#fef2f2;}
+.ae-warn{margin:0;padding:10px 14px;border-radius:12px;font-size:13px;color:var(--sx-warn);background:var(--sx-warn-bg);}
+.ae-acts{display:flex;flex-wrap:wrap;gap:10px;}
+.ae-side{position:sticky;top:16px;display:grid;gap:16px;}
+.ae-prev{padding:16px;background:linear-gradient(160deg,#dfe7f5,#eef1f7 45%,#f6efdc);border-radius:18px;}
+.ae-prev h3,.ae-ph h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--sx-mut);}
+.ae-bub{max-width:300px;padding:10px 14px;border-radius:20px 20px 20px 6px;font-size:14px;line-height:20px;color:#111827;background:#FFFBEB;border:1px solid #fde68a;white-space:pre-wrap;overflow-wrap:anywhere;}
+.ae-bub small{display:block;margin-bottom:4px;font-size:11.5px;font-weight:800;color:#9C6508;}
+.ae-bub b{font-weight:800;}
+.ae-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;max-width:320px;}
+.ae-chips span{padding:6px 12px;border-radius:999px;border:1.5px solid #c7d2e8;font-size:12.5px;font-weight:700;color:#0A2470;background:#fff;}
+.ae-chips span.is-link{border-color:#E9B52A;color:#9C6508;background:#FFFBEB;}
+.ae-prev select{margin-bottom:10px;}
+.ae-ph{padding:16px;}
+.ae-ph button{display:flex;justify-content:space-between;gap:8px;width:100%;padding:6px 8px;border:0;border-radius:8px;background:none;font:inherit;font-size:12.5px;text-align:left;cursor:pointer;color:var(--sx-ink);}
+.ae-ph button:hover{background:var(--sx-hover);}
+.ae-ph code{font-weight:700;color:#0A2470;}
+.ae-ph em{font-style:normal;color:var(--sx-mut);}
+</style>
+{% endblock %}
+{% block page %}
+<div class="sc ae">
+  <form class="sc-card ae-form" method="post" id="aeForm">{% csrf_token %}
+    <a href="{% url 'staff_chat' %}?tab=assistant" style="font-size:13px;font-weight:700">← All topics</a>
+    {% for e in errors %}<p class="ae-err">{{ e }}</p>{% endfor %}
+    {% if not can_edit %}<p class="ae-warn">Only the Boss account can change the assistant. You can read it here.</p>{% endif %}
+
+    <label class="ae-f"><span>Button</span><input class="sc-in" name="label" id="aeLabel" value="{{ topic.label }}" maxlength="40" required placeholder="e.g. 🏦 Bank details">
+      <small>What clients tap. An emoji at the start helps them find it.</small></label>
+
+    {% if topic.kind == 'CUSTOM' %}
+    <label class="ae-f"><span>Answer</span><textarea class="sc-in" name="answer" data-prev maxlength="2000" required>{{ topic.answer }}</textarea>
+      <small>Use **bold**, __italic__, ++underline++, and the {placeholders} on the right for the client's own numbers.</small></label>
+    {% elif topic.kind == 'SMART' %}
+    <div class="ae-f"><span>Answers</span><small>This topic picks a text from the client's own data. Edit each one:</small></div>
+    {% for v in sits %}
+    <label class="ae-f ae-sit"><span>{{ v.label }}</span><textarea class="sc-in" name="v_{{ v.key }}" data-prev data-sit="{{ v.key }}" maxlength="2000">{{ v.text }}</textarea></label>
+    {% endfor %}
+    {% else %}
+    <p class="ae-warn" style="background:var(--sx-info-bg);color:var(--sx-info)">This button does something instead of answering
+      ({% if topic.key == 'human' %}it puts the client in line for a person{% else %}it opens the “Request a call” form{% endif %}). You can change its name, words and place.</p>
+    {% endif %}
+
+    {% if topic.kind != 'ACTION' %}
+    {% if auto_links %}
+    <p class="ae-warn" style="background:var(--sx-line2);color:var(--sx-mut)">Link buttons are added by the situation (Start an application, Continue, Track, Payment schedule).</p>
+    {% else %}
+    <div class="ae-f"><span>Link buttons (optional)</span><small>Up to two buttons that open a page.</small></div>
+    {% for l in links %}
+    <div class="ae-row">
+      <input class="sc-in" name="link{{ l.n }}_label" value="{{ l.label }}" maxlength="40" placeholder="Button text, e.g. 💼 Open my wallet" data-prev>
+      <select class="sc-in" name="link{{ l.n }}_page" data-linkpage>
+        <option value="">– no button –</option>
+        {% for k, v in pages %}<option value="{{ k }}"{% if l.page == k %} selected{% endif %}>{{ v }}</option>{% endfor %}
+        <option value="custom"{% if l.page == 'custom' %} selected{% endif %}>Other address…</option>
+      </select>
+      <input class="sc-in" name="link{{ l.n }}_url" value="{{ l.url }}" maxlength="200" placeholder="/page/ or https://…" data-custom {% if l.page != 'custom' %}hidden{% endif %}>
+    </div>
+    {% endfor %}
+    {% endif %}
+    {% endif %}
+
+    <label class="ae-f"><span>Words that find it</span><textarea class="sc-in" name="keywords" style="min-height:64px" maxlength="600" placeholder="e.g. bank, account number, gcash">{{ topic.keywords }}</textarea>
+      <small>When a client types a question, the topic with the most of these words answers. Separate with commas. English and Taglish both work.</small></label>
+
+    <div class="ae-row">
+      <label class="ae-check"><input type="checkbox" name="in_menu" {% if topic.in_menu %}checked{% endif %}> Show as a button in the main menu</label>
+      <label class="ae-check"><input type="checkbox" name="active" {% if topic.active %}checked{% endif %}> On</label>
+      <label class="ae-check">Place <input class="sc-in" type="number" name="order" value="{{ topic.order }}" min="0" max="999" style="width:90px"></label>
+    </div>
+    <p class="ae-warn">Never ask clients for passwords, codes or payments, and don't promise approval or times in these answers.</p>
+
+    {% if can_edit %}
+    <div class="ae-acts">
+      <button class="sc-btn is-gold" type="submit" name="action" value="save">{% icon "check" %}Save</button>
+      {% if builtin and topic.pk %}<button class="sc-btn" type="submit" name="action" value="restore" formnovalidate onclick="return confirm('Put back the default text for this topic?')">Restore default text</button>{% endif %}
+      {% if topic.pk and topic.kind == 'CUSTOM' and not builtin %}<button class="sc-btn" type="submit" name="action" value="delete" formnovalidate onclick="return confirm('Delete this topic?')" style="background:#b91c1c">{% icon "trash" %}Delete</button>{% endif %}
+    </div>
+    {% endif %}
+  </form>
+
+  <div class="ae-side">
+    <div class="sc-card ae-prev">
+      <h3>Preview (example client)</h3>
+      {% if topic.kind == 'SMART' %}<select class="sc-in" id="aeSit" aria-label="Situation">{% for v in sits %}<option value="{{ v.key }}">{{ v.label }}</option>{% endfor %}</select>{% endif %}
+      <div class="ae-bub"><small>Assistant</small><span id="aeBody"></span></div>
+      <div class="ae-chips" id="aeChips"></div>
+    </div>
+    <div class="sc-card ae-ph">
+      <h3>Placeholders · click to add</h3>
+      {% for k, l, ex in placeholders %}<button type="button" data-ph="{{ k }}"><code>{{ "{" }}{{ k }}{{ "}" }}</code><em>{{ l }}</em></button>{% endfor %}
+    </div>
+  </div>
+</div>
+{{ sample|json_script:"aeSample" }}{{ after|json_script:"aeAfter" }}
+{% endblock %}
+{% block extra_js %}
+<script>
+(function(){
+  'use strict';
+  var SAMPLE=JSON.parse(document.getElementById('aeSample').textContent), AFTER=JSON.parse(document.getElementById('aeAfter').textContent);
+  var form=document.getElementById('aeForm'), body=document.getElementById('aeBody'), chips=document.getElementById('aeChips'), sit=document.getElementById('aeSit');
+  var CAN={{ can_edit|yesno:"true,false" }}, KIND='{{ topic.kind }}', KEY='{{ topic.key }}', last=null;
+  if(!CAN) form.querySelectorAll('input,textarea,select').forEach(function(e){ if(e.name!=='csrfmiddlewaretoken') e.disabled=true; });
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function fill(t){ return String(t||'').replace(/\{(\w+)\}/g,function(m,k){ return k in SAMPLE?SAMPLE[k]:m; }); }
+  function fmt(t){ return esc(t).replace(/\*\*([^\s*](?:[\s\S]*?[^\s*])?)\*\*/g,'<b>$1</b>').replace(/__([^\s_](?:[\s\S]*?[^\s_])?)__/g,'<i>$1</i>')
+      .replace(/\+\+([^\s+](?:[\s\S]*?[^\s+])?)\+\+/g,'<u>$1</u>'); }
+  function draw(){
+    var t='';
+    if(KIND==='CUSTOM') t=form.answer.value;
+    else if(KIND==='SMART'){
+      var s=sit?sit.value:''; var box=form.querySelector('[data-sit="'+s+'"]'); t=box?box.value:'';
+      if(KEY==='withdraw'&&s!=='base'){ t=form.querySelector('[data-sit="base"]').value+'\n\n'+t; }
+      if(KEY==='fees'&&s==='own'){ t=form.querySelector('[data-sit="base"]').value+'\n\n'+t; }
+    } else t='(This button does not answer: it '+(KEY==='human'?'asks what the question is about and puts the client in line.)':'opens the Request a call form.)');
+    body.innerHTML=fmt(fill(t));
+    var c='';
+    [1,2].forEach(function(n){ var l=form['link'+n+'_label'], p=form['link'+n+'_page']; if(l&&l.value&&p&&p.value) c+='<span class="is-link">'+esc(l.value)+'</span>'; });
+    if(KIND!=='ACTION') AFTER.forEach(function(b){ c+='<span>'+esc(b[1])+'</span>'; });
+    chips.innerHTML=c;
+  }
+  form.addEventListener('input',draw); form.addEventListener('change',draw); if(sit) sit.addEventListener('change',draw);
+  form.querySelectorAll('textarea[data-sit]').forEach(function(ta){ ta.addEventListener('focus',function(){ if(sit){ sit.value=ta.dataset.sit; draw(); } }); });
+  form.querySelectorAll('textarea,input').forEach(function(e){ e.addEventListener('focus',function(){ if(e.tagName==='TEXTAREA'&&e.name!=='keywords') last=e; }); });
+  form.querySelectorAll('[data-linkpage]').forEach(function(sel){ sel.addEventListener('change',function(){ var u=sel.parentNode.querySelector('[data-custom]'); u.hidden=sel.value!=='custom'; }); });
+  document.querySelectorAll('[data-ph]').forEach(function(b){ b.addEventListener('click',function(){
+    var ta=last||form.querySelector('textarea[data-prev]'); if(!ta||ta.disabled) return;
+    var v='{'+b.dataset.ph+'}', s=ta.selectionStart||ta.value.length; ta.setRangeText(v,s,ta.selectionEnd||s,'end'); ta.focus(); draw(); }); });
+  draw();
+})();
+</script>
+{% endblock %}

@@ -19,7 +19,7 @@
 .sd-dot{width:9px;height:9px;border-radius:50%;background:#9ca3af;}
 .sd-dot.ONLINE{background:#16a34a;}.sd-dot.BUSY{background:#f59e0b;}.sd-dot.OFFLINE{background:#9ca3af;}
 .sd-warn{flex-basis:100%;margin:0;padding:8px 12px;border-radius:10px;font-size:13px;color:var(--sx-warn);background:var(--sx-warn-bg);}
-.sd-stats{display:flex;gap:10px;flex-wrap:wrap;}
+.sd-stats{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start;align-content:flex-start;}
 .sd-stat{min-width:110px;padding:12px 16px;}
 .sd-stat b{display:block;font-size:20px;color:var(--sx-ink);}
 .sd-stat span{font-size:12px;color:var(--sx-mut);}
@@ -54,6 +54,18 @@ a.sd-row:hover{background:var(--sx-hover);}
 .sd-rep textarea.sc-in{height:120px;padding:10px 14px;resize:vertical;}
 .sd-rep pre{margin:6px 0 0;font:inherit;font-size:13px;white-space:pre-wrap;color:var(--sx-mut);}
 .sc svg{display:inline-block;}
+.sd-note{margin:0 0 12px;font-size:13.5px;color:var(--sx-mut);}
+.sd-head{background:var(--sx-line2);}
+.sd-row.is-off .sd-m b{color:var(--sx-mut);}
+.sd-row form{display:flex;gap:6px;}
+.sd-texts{margin-top:16px;padding:18px;display:grid;gap:12px;}
+.sd-texts-h{font-size:15px;color:var(--sx-ink);}
+.sd-texts-p{margin:-6px 0 4px;font-size:13px;color:var(--sx-mut);}
+.sd-text{display:grid;grid-template-columns:240px minmax(0,1fr);gap:12px;align-items:start;}
+@media (max-width:800px){ .sd-text{grid-template-columns:1fr;gap:4px;} }
+.sd-text > span{padding-top:9px;font-size:13px;font-weight:700;color:var(--sx-ink);}
+.sd-text i{font-style:normal;margin-left:4px;padding:1px 7px;border-radius:999px;font-size:11px;color:#9C6508;background:#FEF6DD;}
+.sd-text textarea.sc-in{height:auto;min-height:44px;padding:10px 14px;resize:vertical;line-height:1.4;}
 </style>
 {% endblock %}
 {% block page %}
@@ -88,6 +100,7 @@ a.sd-row:hover{background:var(--sx-hover);}
     <a href="?tab=calls" class="{% if tab == 'calls' %}is-on{% endif %}">{% icon "phone-back" %}Call requests{% if counts.calls %}<i>{{ counts.calls }}</i>{% endif %}</a>
     <a href="?tab=all" class="{% if tab == 'all' %}is-on{% endif %}">{% icon "search" %}All chats</a>
     <a href="?tab=replies" class="{% if tab == 'replies' %}is-on{% endif %}">{% icon "clip" %}Saved replies</a>
+    <a href="?tab=assistant" class="{% if tab == 'assistant' %}is-on{% endif %}">{% icon "robot" %}Assistant</a>
   </nav>
 
   <div id="sdBody">
@@ -166,6 +179,40 @@ a.sd-row:hover{background:var(--sx-hover);}
     </form>
   </div>
 
+  {% elif tab == 'assistant' %}
+  <p class="sd-note">The assistant answers clients first. Change its buttons, answers and messages here: clients see the change from
+    their next message. {% if not can_edit %}<b>Only the Boss account can make changes.</b>{% endif %}</p>
+  <div class="sc-card sd-list">
+    <div class="sd-row sd-head"><span class="sd-m"><b>Topics</b><p>Buttons in the main menu, in this order. Typed questions are matched with each topic's words.</p></span>
+      {% if can_edit %}<a class="sc-btn is-gold" href="{% url 'staff_assistant_new' %}" style="height:38px">{% icon "plus" %}Add topic</a>{% endif %}</div>
+    {% for t in topics %}
+    <div class="sd-row{% if not t.active %} is-off{% endif %}">
+      <span class="sd-m"><b>{{ t.label }}{% if not t.active %}<small>off</small>{% elif not t.in_menu %}<small>not in the menu</small>{% endif %}</b>
+        <p>{% if t.kind == 'SMART' %}Smart answer: changes with the client's own data{% elif t.kind == 'ACTION' %}Action button{% else %}{{ t.answer|truncatechars:110 }}{% endif %}
+        {% if t.updated_by %} · edited {{ t.updated_at|date:"M d" }}{% endif %}</p></span>
+      <span class="sd-r">
+        {% if can_edit %}
+        <form method="post" action="{% url 'staff_assistant_move' t.key %}">{% csrf_token %}
+          <button class="sc-btn" name="action" value="up" style="height:34px;padding:0 10px" aria-label="Move {{ t.label }} up">↑</button>
+          <button class="sc-btn" name="action" value="down" style="height:34px;padding:0 10px" aria-label="Move {{ t.label }} down">↓</button>
+          <button class="sc-btn" name="action" value="toggle" style="height:34px;padding:0 12px">{% if t.active %}Turn off{% else %}Turn on{% endif %}</button></form>
+        {% endif %}
+        <a class="sc-btn is-gold" href="{% url 'staff_assistant_topic' t.key %}" style="height:34px;padding:0 14px">{% if can_edit %}Edit{% else %}View{% endif %}</a>
+      </span>
+    </div>
+    {% endfor %}
+  </div>
+  <form class="sc-card sd-texts" id="texts" method="post" action="{% url 'staff_assistant_texts' %}">{% csrf_token %}
+    <b class="sd-texts-h">Assistant messages</b>
+    <p class="sd-texts-p">Other things the assistant says. You can use {first_name} in the welcome and {position} in the waiting messages.
+      Leave a box empty to go back to the default text.</p>
+    {% for t in texts %}
+    <label class="sd-text"><span>{{ t.label }}{% if t.changed %} <i>changed</i>{% endif %}</span>
+      <textarea class="sc-in" name="{{ t.key }}" rows="2" maxlength="1000" {% if not can_edit %}readonly{% endif %}>{{ t.text }}</textarea></label>
+    {% endfor %}
+    {% if can_edit %}<button class="sc-btn is-gold" type="submit">Save messages</button>{% endif %}
+  </form>
+
   {% else %}
   <form class="sd-q" method="get"><input type="hidden" name="tab" value="all">
     <input class="sc-in" name="q" value="{{ q }}" placeholder="Search phone, name or @username"><button class="sc-btn" type="submit">{% icon "search" %}</button></form>
@@ -187,7 +234,7 @@ a.sd-row:hover{background:var(--sx-hover);}
 {% block extra_js %}
 <script>
 /* keep the lists fresh every 10 s while visible (not the saved-replies form) */
-{% if tab != 'replies' %}
+{% if tab != 'replies' and tab != 'assistant' %}
 setInterval(function(){ if(document.visibilityState!=='visible') return;
   fetch(location.href,{credentials:'same-origin'}).then(function(r){ return r.text(); }).then(function(h){
     var d=new DOMParser().parseFromString(h,'text/html'), n=d.getElementById('sdBody'); if(n) document.getElementById('sdBody').innerHTML=n.innerHTML; });
