@@ -1,4 +1,5 @@
-"""Staff inbox for the clients' Support chats. Staff reply as "Support Team"."""
+"""Staff side of the chat: the Support desk and the Verifications page (each needs its own permission)."""
+from functools import wraps
 from django.contrib.admin.views.decorators import staff_member_required
 from django.db.models import Count, F, OuterRef, Q, Subquery
 from django.http import JsonResponse
@@ -17,6 +18,26 @@ from .models import (AgentProfile, AssistantText, CallbackRequest, Conversation,
                      SupportTicket, TicketNote)
 
 staff = staff_member_required(login_url="/staff/login/")
+DESK_PERM, VERIFY_PERM = "chat.use_support_desk", "chat.review_verifications"
+
+
+def _needs(perm, area):
+    """Staff pages the Boss allows per staff account (/admin → Staff accounts). Others get a clear "no permission"
+    page (or a JSON error for the page's background requests)."""
+    def deco(view):
+        @wraps(view)
+        def inner(request, *a, **kw):
+            if request.user.has_perm(perm):
+                return view(request, *a, **kw)
+            if "/api/" in request.path or request.headers.get("x-requested-with") == "XMLHttpRequest":
+                return JsonResponse({"ok": False, "error": f"You don't have permission to use the {area}."}, status=403)
+            return render(request, "staff/no_permission.html", {"area": area}, status=403)
+        return staff(inner)
+    return deco
+
+
+desk = _needs(DESK_PERM, "Support desk")
+verifier = _needs(VERIFY_PERM, "Verifications page")
 PAGE = 60
 
 
@@ -42,7 +63,7 @@ def _ago(dt):
     return "just now" if mins < 1 else (f"{mins} min" if mins < 60 else f"{mins // 60} h {mins % 60} min")
 
 
-@staff
+@desk
 def inbox(request):
     """The Support desk: Waiting queue (staff pick who to help), My chats, All chats, Call requests, Saved replies."""
     me = _me(request)
@@ -122,7 +143,7 @@ def inbox(request):
 
 
 @require_POST
-@staff
+@desk
 def desk_me(request):
     """My name on the desk (clients see it) and my status: Online (I take chats) / Busy / Offline."""
     me = _me(request)
@@ -139,7 +160,7 @@ def desk_me(request):
     return _back(request, reverse("staff_chat"))
 
 
-@staff
+@desk
 def room(request, conv_id):
     conv = get_object_or_404(Conversation, pk=conv_id, kind=Conversation.SUPPORT)
     client = _client_of(conv)
@@ -169,7 +190,7 @@ def room(request, conv_id):
 
 
 @require_POST
-@staff
+@desk
 def ticket_action(request, conv_id):
     """take / take_over / transfer (to=user id) / release / close on the client's open "talk to a person" request."""
     conv = get_object_or_404(Conversation, pk=conv_id, kind=Conversation.SUPPORT)
@@ -204,7 +225,7 @@ def ticket_action(request, conv_id):
 
 
 @require_POST
-@staff
+@desk
 def note_add(request, conv_id):
     conv = get_object_or_404(Conversation, pk=conv_id, kind=Conversation.SUPPORT)
     body = (request.POST.get("body") or "").strip()[:1000]
@@ -214,7 +235,7 @@ def note_add(request, conv_id):
 
 
 @require_POST
-@staff
+@desk
 def reply_save(request):
     """Add or change a saved reply (shortcut + title + text); action=delete removes it."""
     from django.utils.text import slugify
@@ -233,7 +254,7 @@ def reply_save(request):
 
 
 @require_GET
-@staff
+@desk
 def api_messages(request, conv_id):
     conv = get_object_or_404(Conversation, pk=conv_id, kind=Conversation.SUPPORT)
     qs = S.messages_of(conv)
@@ -254,7 +275,7 @@ def api_messages(request, conv_id):
 
 
 @require_POST
-@staff
+@desk
 def api_send(request, conv_id):
     conv = get_object_or_404(Conversation, pk=conv_id, kind=Conversation.SUPPORT)
     body = (request.POST.get("body") or "").replace("\r\n", "\n").strip()
@@ -281,7 +302,7 @@ from django.utils import timezone  # noqa: E402
 from .models import ChatProfile, FaceScan  # noqa: E402
 
 
-@staff
+@verifier
 def verify_list(request):
     S.purge_old_scans()
     tab = request.GET.get("tab", "pending")
@@ -301,7 +322,7 @@ def verify_list(request):
                                                            "pending": FaceScan.objects.count()})
 
 
-@staff
+@verifier
 def verify_detail(request, scan_id):
     sc = FaceScan.objects.filter(pk=scan_id).select_related("user", "user__chat_profile").defer("front", "turn", "smile").first()
     if sc is None:
@@ -324,7 +345,7 @@ def verify_detail(request, scan_id):
     })
 
 
-@staff
+@verifier
 def verify_image(request, scan_id, shot):
     if shot not in ("front", "turn", "smile"):
         raise Http404
@@ -337,7 +358,7 @@ def verify_image(request, scan_id, shot):
 
 
 @require_POST
-@staff
+@verifier
 def verify_remove(request, user_id):
     from django.contrib.auth import get_user_model
     u = get_object_or_404(get_user_model(), pk=user_id)
@@ -375,7 +396,7 @@ def _call_head(conv):
 
 
 @require_GET
-@staff
+@desk
 def api_pulse(request):
     calls = []
     for c in S.ringing_support_calls():
@@ -396,7 +417,7 @@ def api_pulse(request):
                          "callbacks": CallbackRequest.objects.filter(status=CallbackRequest.OPEN).count()})
 
 
-@staff
+@desk
 def call_page(request, call_id):
     call = _support_call(request, call_id)
     S.tidy_call(call)
@@ -406,7 +427,7 @@ def call_page(request, call_id):
                                                      "cfg": _staff_cfg(role, call, call.conversation, head["name"])})
 
 
-@staff
+@desk
 def call_start_page(request, conv_id):
     conv = get_object_or_404(Conversation, pk=conv_id, kind=Conversation.SUPPORT)
     client, head = _call_head(conv)
@@ -415,7 +436,7 @@ def call_start_page(request, conv_id):
 
 
 @require_POST
-@staff
+@desk
 def api_call_start(request, conv_id):
     conv = get_object_or_404(Conversation, pk=conv_id, kind=Conversation.SUPPORT)
     client = _client_of(conv)
@@ -431,7 +452,7 @@ def api_call_start(request, conv_id):
 
 
 @require_GET
-@staff
+@desk
 def api_call_state(request, call_id):
     call = _support_call(request, call_id)
     me, now = request.user.pk, timezone.now()
@@ -452,7 +473,7 @@ def api_call_state(request, call_id):
 
 
 @require_POST
-@staff
+@desk
 def api_call_answer(request, call_id):
     call = _support_call(request, call_id)
     answer = request.POST.get("answer") or ""
@@ -469,7 +490,7 @@ def api_call_answer(request, call_id):
 
 
 @require_POST
-@staff
+@desk
 def api_call_end(request, call_id):
     call = _support_call(request, call_id)
     S.tidy_call(call)
@@ -487,7 +508,7 @@ def _back(request, default):
 
 
 @require_POST
-@staff
+@desk
 def callback_done(request, req_id):
     """Finish a call request: outcome APP / PHONE (reached) or NO_ANSWER (back to the list)."""
     req = get_object_or_404(CallbackRequest, pk=req_id, status__in=(CallbackRequest.OPEN, CallbackRequest.TAKEN))
@@ -496,7 +517,7 @@ def callback_done(request, req_id):
 
 
 @require_POST
-@staff
+@desk
 def callback_take(request, req_id):
     req = get_object_or_404(CallbackRequest, pk=req_id)
     error = SUP.take_call(req, request.user)
@@ -522,7 +543,7 @@ def _clean_link(request, n):
     return (label, url, "") if label else ("", "", "")
 
 
-@staff
+@desk
 def assistant_topic(request, key=None):
     """Edit (or add) one topic: its button, the words that find it, its answer(s) and up to two link buttons."""
     from django.utils.text import slugify
@@ -595,7 +616,7 @@ def assistant_topic(request, key=None):
 
 
 @require_POST
-@staff
+@desk
 def assistant_texts(request):
     """Save the assistant's other messages; an empty box (or "restore") goes back to the default text."""
     stop = _boss_only(request)
@@ -614,7 +635,7 @@ def assistant_texts(request):
 
 
 @require_POST
-@staff
+@desk
 def assistant_move(request, key):
     """Move a topic up or down in the menu, or switch it on / off."""
     stop = _boss_only(request)

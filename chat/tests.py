@@ -12,6 +12,14 @@ from chat.models import Call, ChatProfile, Conversation, Follow, Membership, Mes
 User = get_user_model()
 
 
+def desk_staff(user):
+    """Staff the Boss allowed on the Support desk and the Verifications page."""
+    from django.contrib.auth.models import Permission
+    user.user_permissions.add(*Permission.objects.filter(content_type__app_label="chat",
+                                                          codename__in=("use_support_desk", "review_verifications")))
+    return user
+
+
 def client_user(phone, name, handle):
     u = User.objects.create_user(phone=phone, password="pw-12345678")
     ChatProfile.objects.create(user=u, display_name=name, handle=handle)
@@ -23,7 +31,7 @@ class ChatTests(TestCase):
         self.a = client_user("09170000001", "Ana Cruz", "ana")
         self.b = client_user("09170000002", "Ben Reyes", "ben")
         self.c = client_user("09170000003", "Cara Lim", "cara")
-        self.staff = User.objects.create_user(phone="09990000000", password="pw-12345678", is_staff=True)
+        self.staff = desk_staff(User.objects.create_user(phone="09990000000", password="pw-12345678", is_staff=True))
 
     def login(self, u):
         self.client.force_login(u)
@@ -201,7 +209,7 @@ class PageSmokeTests(TestCase):
     def setUp(self):
         self.a = client_user("09170000001", "Ana Cruz", "ana")
         self.b = client_user("09170000002", "Ben Reyes", "ben")
-        self.staff = User.objects.create_user(phone="09990000000", password="pw-12345678", is_staff=True)
+        self.staff = desk_staff(User.objects.create_user(phone="09990000000", password="pw-12345678", is_staff=True))
 
     def test_every_page_renders(self):
         self.client.force_login(self.a)
@@ -247,7 +255,7 @@ class VerifyAndPhotoTests(TestCase):
         cache.clear()                     # throttle counters live in the cache
         self.a = client_user("09170000001", "Ana Cruz", "ana")
         self.b = client_user("09170000002", "Ben Reyes", "ben")
-        self.staff = User.objects.create_user(phone="09990000000", password="pw", is_staff=True)
+        self.staff = desk_staff(User.objects.create_user(phone="09990000000", password="pw", is_staff=True))
         ChatProfile.objects.filter(user=self.a).update(photo="chat_photos/ana.webp")
 
     def login(self, u):
@@ -410,8 +418,8 @@ class SupportCallTests(TestCase):
         from django.core.cache import cache
         cache.clear()
         self.a = client_user("09170000001", "Ana Cruz", "ana")
-        self.s1 = User.objects.create_user(phone="09990000001", password="pw", is_staff=True)
-        self.s2 = User.objects.create_user(phone="09990000002", password="pw", is_staff=True)
+        self.s1 = desk_staff(User.objects.create_user(phone="09990000001", password="pw", is_staff=True))
+        self.s2 = desk_staff(User.objects.create_user(phone="09990000002", password="pw", is_staff=True))
         self.sup = S.support_conversation(self.a)
 
     def as_(self, u):
@@ -755,7 +763,7 @@ class ReviewFixTests(TestCase):
         self.b = client_user("09170000002", "Ben Reyes", "ben")
         self.d = S.direct_conversation(self.a, self.b)
         self.sup = S.support_conversation(self.a)
-        self.staff = User.objects.create_user(phone="09990000000", password="pw-12345678", is_staff=True)
+        self.staff = desk_staff(User.objects.create_user(phone="09990000000", password="pw-12345678", is_staff=True))
 
     def test_forwarded_copy_cannot_be_edited(self):
         staff_msg = S.post(self.sup, self.staff, Message.TEXT, "Your loan is under review.", from_staff=True)
@@ -952,8 +960,8 @@ class SupportDeskTests(TestCase):
         cache.clear()
         from chat.models import AgentProfile
         self.c = client_user("09170000001", "Maria Santos", "maria")
-        self.staff = User.objects.create_user(phone="09990000000", password="pw-12345678", is_staff=True)
-        self.staff2 = User.objects.create_user(phone="09990000001", password="pw-12345678", is_staff=True)
+        self.staff = desk_staff(User.objects.create_user(phone="09990000000", password="pw-12345678", is_staff=True))
+        self.staff2 = desk_staff(User.objects.create_user(phone="09990000001", password="pw-12345678", is_staff=True))
         AgentProfile.objects.create(user=self.staff, name="Emily", status="ONLINE", last_seen=timezone.now())
         AgentProfile.objects.create(user=self.staff2, name="Danny", status="ONLINE", last_seen=timezone.now())
         self.client.force_login(self.c)
@@ -1030,8 +1038,8 @@ class SupportDeskStaffTests(TestCase):
         from chat import support as SUP
         self.SUP = SUP
         self.c = client_user("09170000001", "Maria Santos", "maria")
-        self.s1 = User.objects.create_user(phone="09990000001", password="pw", is_staff=True)
-        self.s2 = User.objects.create_user(phone="09990000002", password="pw", is_staff=True)
+        self.s1 = desk_staff(User.objects.create_user(phone="09990000001", password="pw", is_staff=True))
+        self.s2 = desk_staff(User.objects.create_user(phone="09990000002", password="pw", is_staff=True))
         self.conv = S.support_conversation(self.c)
         SUP.press(self.conv, self.c, "t:withdraw")
 
@@ -1104,7 +1112,7 @@ class EditableAssistantTests(TestCase):
     def setUp(self):
         self.c = client_user("09170000001", "Maria Santos", "maria")
         self.boss = User.objects.create_user(phone="09990000009", password="pw", is_staff=True, is_superuser=True)
-        self.staff = User.objects.create_user(phone="09990000001", password="pw", is_staff=True)
+        self.staff = desk_staff(User.objects.create_user(phone="09990000001", password="pw", is_staff=True))
         self.conv = S.support_conversation(self.c)
 
     def as_(self, u):
@@ -1159,3 +1167,57 @@ class EditableAssistantTests(TestCase):
         from chat.models import AssistantText, FaqTopic
         self.assertNotEqual(FaqTopic.objects.get(key="apply").label, "hacked")
         self.assertFalse(AssistantText.objects.exists())
+
+
+class StaffPermissionTests(TestCase):
+    """Support desk and Verifications only for staff accounts the Boss allowed in /admin → Staff accounts."""
+    def setUp(self):
+        self.c = client_user("09170000001", "Maria Santos", "maria")
+        self.conv = S.support_conversation(self.c)
+        self.plain = User.objects.create_user(phone="09990000005", password="pw", is_staff=True)
+        self.boss = User.objects.create_user(phone="09990000009", password="pw", is_staff=True, is_superuser=True)
+
+    def as_(self, u):
+        self.client.force_login(u)
+        self.client.cookies["staff_sessionid"] = self.client.cookies["sessionid"].value
+
+    def test_staff_without_permission_are_told(self):
+        self.as_(self.plain)
+        for url in (reverse("staff_chat"), reverse("staff_chat_room", args=[self.conv.pk]), reverse("staff_verify")):
+            r = self.client.get(url)
+            self.assertEqual(r.status_code, 403, url)
+            self.assertContains(r, "have permission", status_code=403)
+        r = self.client.post(reverse("staff_chat_api_send", args=[self.conv.pk]), {"body": "hi"})
+        self.assertEqual(r.status_code, 403)
+        self.assertFalse(r.json()["ok"])
+        self.assertEqual(self.client.get(reverse("staff_chat_api_pulse")).status_code, 403)
+        r = self.client.get(reverse("staff_dashboard"))
+        self.assertContains(r, "Support desk 🔒")
+        self.assertNotContains(r, "staffCallBanner")
+
+    def test_boss_always_allowed(self):
+        self.as_(self.boss)
+        self.assertEqual(self.client.get(reverse("staff_chat")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("staff_verify")).status_code, 200)
+
+    def test_admin_staff_account_form_grants_pages_and_name(self):
+        from accounts.admin import StaffAccountForm
+        from accounts.models import StaffAccount
+        acct = StaffAccount.objects.get(pk=self.plain.pk)
+        form = StaffAccountForm({"phone": acct.phone, "is_staff": "on", "is_active": "on", "support_desk": "on",
+                                 "agent_name": "Danny"}, instance=acct)
+        self.assertTrue(form.is_valid(), form.errors)
+        user = form.save()
+        form.apply_chat_access(user)
+        user = User.objects.get(pk=user.pk)
+        self.assertTrue(user.has_perm("chat.use_support_desk"))
+        self.assertFalse(user.has_perm("chat.review_verifications"))
+        self.assertEqual(user.agent_profile.name, "Danny")
+        self.as_(user)
+        self.assertEqual(self.client.get(reverse("staff_chat")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("staff_verify")).status_code, 403)
+        # the Boss sees it in the staff list and can take it away again
+        form = StaffAccountForm({"phone": acct.phone, "is_staff": "on", "is_active": "on"}, instance=user)
+        self.assertTrue(form.is_valid())
+        form.apply_chat_access(form.save())
+        self.assertFalse(User.objects.get(pk=user.pk).has_perm("chat.use_support_desk"))

@@ -140,6 +140,9 @@ class Command(BaseCommand):
         from chat.models import AgentProfile, SupportTicket
         AgentProfile.objects.get_or_create(user=staff, defaults={"name": "Emily", "status": AgentProfile.ONLINE,
                                                                  "last_seen": timezone.now()})
+        from django.contrib.auth.models import Permission
+        staff.user_permissions.add(*Permission.objects.filter(
+            content_type__app_label="chat", codename__in=("use_support_desk", "review_verifications")))
         sj = S.support_conversation(j)
         if not sj.tickets.exists():
             SUP.press(sj, j, "status")

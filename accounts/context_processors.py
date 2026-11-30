@@ -66,6 +66,7 @@ def staff_counts(request):
             lambda: LoanApplication.objects.filter(status__in=["PENDING", "REVIEW"]).count()),
         "nav_pending_withdrawals": SimpleLazyObject(
             lambda: WithdrawalRequest.objects.filter(status="processing").count()),
-        "nav_support_chats": SimpleLazyObject(_support_unread),
-        "nav_pending_scans": SimpleLazyObject(_pending_scans),
+        # counts only for staff the Boss allowed on those pages (/admin → Staff accounts)
+        "nav_support_chats": SimpleLazyObject(lambda: _support_unread() if request.user.has_perm("chat.use_support_desk") else 0),
+        "nav_pending_scans": SimpleLazyObject(lambda: _pending_scans() if request.user.has_perm("chat.review_verifications") else 0),
     }

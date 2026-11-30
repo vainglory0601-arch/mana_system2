@@ -63,6 +63,9 @@ class FaceScan(models.Model):
     smile = models.BinaryField()
     created_at = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        permissions = [("review_verifications", "Can review chat verifications (✓ badge)")]
+
 
 class Follow(models.Model):
     follower = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="chat_following")
@@ -234,6 +237,8 @@ class SupportTicket(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["status", "created_at"])]
+        # the Boss ticks this per staff account in /admin → Staff accounts
+        permissions = [("use_support_desk", "Can use the Support desk (customer service)")]
 
 
 class TicketNote(models.Model):

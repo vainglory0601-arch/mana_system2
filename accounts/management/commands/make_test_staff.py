@@ -18,8 +18,10 @@ class Command(BaseCommand):
         parser.add_argument("--phone", default="09990000000")
         parser.add_argument("--password", default="staff1234")
         parser.add_argument("--boss", action="store_true", help="make it a Boss (superuser) account, e.g. to edit the assistant")
+        parser.add_argument("--basic", action="store_true",
+                            help="no Support desk / Verifications permission (to see the 'no permission' page)")
 
-    def handle(self, *args, phone, password, boss=False, **opts):
+    def handle(self, *args, phone, password, boss=False, basic=False, **opts):
         if not settings.DEBUG:
             raise CommandError("make_test_staff only runs with DEBUG=True (local testing).")
         phone = phone.strip()
@@ -38,8 +40,15 @@ class Command(BaseCommand):
         user.allowed_device = ""
         user.pending_device = ""
         user.save()
+        from django.contrib.auth.models import Permission
+        perms = Permission.objects.filter(content_type__app_label="chat", codename__in=("use_support_desk", "review_verifications"))
+        if basic:
+            user.user_permissions.remove(*perms)
+        else:
+            user.user_permissions.add(*perms)
         self.stdout.write(self.style.SUCCESS(
             f"{'Created' if made else 'Reset'} {'Boss' if boss else 'staff'} account\n"
             f"  Login page: http://127.0.0.1:8000/staff/login/\n"
             f"  Phone:      {phone}\n"
-            f"  Password:   {password}"))
+            f"  Password:   {password}\n"
+            f"  Support desk + Verifications: {'no' if basic and not boss else 'yes'}"))

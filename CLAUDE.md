@@ -109,6 +109,12 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   private team notes (`TicketNote`), Transfer / Back to queue / Close (client rates 1–5), saved replies with "/".
   Writing to a client who is with the Assistant opens a chat with you; another agent's chat needs Take over.
   The staff menu badge = clients waiting; a "New client waiting" card pops on staff pages while you are Online.
+- Staff access (owner): the **Support desk** and **Verifications** pages need a permission the Boss ticks per staff
+  account in /admin → Staff accounts ("Support desk (customer service)" = `chat.use_support_desk`, "Verifications (✓ badge)"
+  = `chat.review_verifications`, plus "Name shown to clients" = `AgentProfile.name`). `staff_views.desk` / `verifier`
+  guard every page, action and API (others get `staff/no_permission.html` or a 403 JSON); the menu shows 🔒, no counts,
+  and no call / waiting pop-ups for them. The Boss (superuser) always has both. Staff with desk access can change their
+  own client-facing name on the desk. `make_test_staff` grants both unless `--basic`.
 - Assistant content is editable (owner): Support desk → **Assistant** tab (`chat/assistant.py`, `FaqTopic`, `AssistantText`).
   Topics = menu buttons in order (↑ ↓, on / off, in menu or not), each with words that match typed questions (a 2-word
   phrase counts twice) and an answer: CUSTOM (one text) or SMART (one text per situation from the client's data:
