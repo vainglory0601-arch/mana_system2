@@ -2,13 +2,17 @@
 from django.contrib.admin.views.decorators import staff_member_required
 from django.db.models import Count, F, OuterRef, Q, Subquery
 from django.http import JsonResponse
-from django.shortcuts import get_object_or_404, render
+from django.contrib import messages
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from accounts.models import LoanApplication
 
 from . import services as S
-from .models import Conversation, Message
+from . import support as SUP
+from .models import AgentProfile, CallbackRequest, Conversation, Message, SavedReply, SupportTicket, TicketNote
 
 staff = staff_member_required(login_url="/staff/login/")
 PAGE = 60
@@ -19,45 +23,113 @@ def _client_of(conv):
     return m.user if m else None
 
 
+def _who(user):
+    p = S.profile_of(user)
+    name = p.display_name if p else user.phone
+    return {"name": name, "phone": user.phone, "handle": p.handle if p else "", **S.avatar_of(name, f"u{user.pk}")}
+
+
+def _me(request):
+    """This staff member's desk profile (created on first visit)."""
+    me, _ = AgentProfile.objects.get_or_create(user=request.user, defaults={"name": "", "status": AgentProfile.OFFLINE})
+    return me
+
+
+def _ago(dt):
+    mins = int((timezone.now() - dt).total_seconds() // 60)
+    return "just now" if mins < 1 else (f"{mins} min" if mins < 60 else f"{mins // 60} h {mins % 60} min")
+
+
 @staff
 def inbox(request):
-    q = (request.GET.get("q") or "").strip()[:40]
-    last = Message.objects.filter(conversation=OuterRef("pk")).order_by("-id")
-    qs = (Conversation.objects.filter(kind=Conversation.SUPPORT)
-          .annotate(last_id=Subquery(last.values("id")[:1]),
-                    unread=Count("messages", filter=Q(messages__id__gt=F("staff_last_read_id"),
-                                                      messages__from_staff=False,
-                                                      messages__sender__isnull=False)))
-          .filter(last_id__isnull=False))
-    if q:
-        qs = qs.filter(Q(memberships__user__phone__icontains=q)
-                       | Q(memberships__user__chat_profile__display_name__icontains=q)
-                       | Q(memberships__user__chat_profile__handle__icontains=q.lstrip("@").lower()))
-    show = request.GET.get("show", "all")
-    if show == "unread":
-        qs = qs.filter(unread__gt=0)
-    convs = list(qs.order_by("-last_message_at")[:200])
-    lasts = {m.conversation_id: m for m in Message.objects.filter(id__in=[c.last_id for c in convs])}
-    rows = []
-    for c in convs:
-        u = _client_of(c)
-        if u is None:
-            continue
-        p = S.profile_of(u)
-        m = lasts.get(c.pk)
-        if m and m.kind == Message.SYSTEM and not c.unread and c.messages.count() == 1:
-            continue                       # only the welcome note: client never wrote
-        name = p.display_name if p else u.phone
-        rows.append({"id": c.pk, "name": name, "phone": u.phone, "handle": p.handle if p else "",
-                     **S.avatar_of(name, f"u{u.pk}"),
-                     "preview": ("You: " if m.from_staff else "") + (("📷 Photo" if m.kind == Message.IMAGE else m.body)[:90]),
-                     "at": m.created_at, "unread": c.unread})
-    callbacks = []
-    for req in S.open_callbacks():
-        p = S.profile_of(req.user)
-        conv = Conversation.objects.filter(key=f"s:{req.user_id}").values_list("pk", flat=True).first()
-        callbacks.append({"req": req, "user": req.user, "name": p.display_name if p else req.user.phone, "conv": conv})
-    return render(request, "staff/chat_inbox.html", {"rows": rows, "q": q, "show": show, "callbacks": callbacks})
+    """The Support desk: Waiting queue (staff pick who to help), My chats, All chats, Call requests, Saved replies."""
+    me = _me(request)
+    tab = request.GET.get("tab", "queue")
+    ctx = {"tab": tab, "me": me, "q": "", "show": "all"}
+    open_t = SupportTicket.objects.filter(status__in=(SupportTicket.WAITING, SupportTicket.ACTIVE))
+    ctx["counts"] = {"queue": open_t.filter(status=SupportTicket.WAITING).count(),
+                     "mine": open_t.filter(status=SupportTicket.ACTIVE, agent=request.user).count(),
+                     "calls": CallbackRequest.objects.filter(status__in=(CallbackRequest.OPEN, CallbackRequest.TAKEN)).count()}
+    # who is on the desk now, and today's numbers
+    since = timezone.now() - SUP.ONLINE_WINDOW
+    today = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+    active = dict(open_t.filter(status=SupportTicket.ACTIVE).values_list("agent").annotate(n=Count("id")))
+    ctx["team"] = [{"name": a.name or a.user.phone, "status": a.status if a.last_seen and a.last_seen >= since else "OFFLINE",
+                    "chats": active.get(a.user_id, 0), "me": a.user_id == request.user.pk}
+                   for a in AgentProfile.objects.select_related("user").order_by("name")]
+    done = SupportTicket.objects.filter(taken_at__gte=today)
+    waits = [(t.taken_at - t.created_at).total_seconds() for t in done.only("taken_at", "created_at")[:500]]
+    rates = [r for r in SupportTicket.objects.filter(closed_at__gte=today, rating__isnull=False).values_list("rating", flat=True)]
+    ctx["stats"] = {"helped": done.count(), "wait": f"{round(sum(waits) / len(waits) / 60, 1)} min" if waits else "–",
+                    "rating": f"{sum(rates) / len(rates):.1f} ★" if rates else "–"}
+    if tab in ("queue", "mine"):
+        qs = (open_t.filter(status=SupportTicket.WAITING).order_by("created_at") if tab == "queue"
+              else open_t.filter(status=SupportTicket.ACTIVE, agent=request.user).order_by("taken_at"))
+        rows = []
+        for t in qs.select_related("client__chat_profile", "conversation")[:200]:
+            last = t.conversation.messages.exclude(kind=Message.DELETED).order_by("-id").first()
+            rows.append({"t": t, **_who(t.client), "topic": SUP.TOPIC_LABELS.get(t.topic, "Other"), "waited": _ago(t.created_at),
+                         "long": (timezone.now() - t.created_at).total_seconds() > 600,
+                         "last": S.preview_of(last, t.client) if last else "",
+                         "unread": t.conversation.messages.filter(from_staff=False, sender__isnull=False,
+                                                                  id__gt=t.conversation.staff_last_read_id).count()})
+        ctx["tickets"] = rows
+    elif tab == "calls":
+        ctx["calls"] = [{"req": r, **_who(r.user), "topic": SUP.TOPIC_LABELS.get(r.topic, "Other"),
+                         "when": SUP.WHEN_LABELS.get(r.when, ""), "asked": _ago(r.created_at),
+                         "by": SUP.agent_name(r.taken_by) if r.taken_by else "",
+                         "conv": Conversation.objects.filter(key=f"s:{r.user_id}").values_list("pk", flat=True).first()}
+                        for r in CallbackRequest.objects.filter(status__in=(CallbackRequest.OPEN, CallbackRequest.TAKEN))
+                        .select_related("user__chat_profile", "taken_by").order_by("created_at")[:200]]
+    elif tab == "replies":
+        ctx["replies"] = SavedReply.objects.order_by("shortcut")
+    else:
+        ctx["tab"] = "all"
+        q = (request.GET.get("q") or "").strip()[:40]
+        last = Message.objects.filter(conversation=OuterRef("pk")).exclude(kind=Message.DELETED).order_by("-id")
+        qs = (Conversation.objects.filter(kind=Conversation.SUPPORT)
+              .annotate(last_id=Subquery(last.values("id")[:1]),
+                        unread=Count("messages", filter=Q(messages__id__gt=F("staff_last_read_id"),
+                                                          messages__from_staff=False, messages__sender__isnull=False)))
+              .filter(last_id__isnull=False))
+        if q:
+            qs = qs.filter(Q(memberships__user__phone__icontains=q)
+                           | Q(memberships__user__chat_profile__display_name__icontains=q)
+                           | Q(memberships__user__chat_profile__handle__icontains=q.lstrip("@").lower()))
+        convs = list(qs.order_by("-last_message_at")[:200])
+        lasts = {m.conversation_id: m for m in Message.objects.filter(id__in=[c.last_id for c in convs])}
+        states = {t.conversation_id: t for t in open_t.filter(conversation__in=convs).select_related("agent__agent_profile")}
+        rows = []
+        for c in convs:
+            u = _client_of(c)
+            if u is None:
+                continue
+            m = lasts.get(c.pk)
+            t = states.get(c.pk)
+            state = ("Waiting" if t.status == SupportTicket.WAITING else f"With {SUP.agent_name(t.agent) or 'staff'}") if t else "Assistant"
+            rows.append({"id": c.pk, **_who(u), "state": state, "at": m.created_at,
+                         "preview": ("Assistant: " if m.is_bot else ("You: " if m.from_staff else "")) + S.preview_of(m, u).replace("You: ", ""),
+                         "unread": c.unread})
+        ctx.update(rows=rows, q=q)
+    return render(request, "staff/chat_inbox.html", ctx)
+
+
+@require_POST
+@staff
+def desk_me(request):
+    """My name on the desk (clients see it) and my status: Online (I take chats) / Busy / Offline."""
+    me = _me(request)
+    name = " ".join((request.POST.get("name") or me.name).split())[:20]
+    status = request.POST.get("status", me.status)
+    me.name = name
+    me.status = status if status in (AgentProfile.ONLINE, AgentProfile.BUSY, AgentProfile.OFFLINE) else me.status
+    try:
+        me.max_chats = max(1, min(20, int(request.POST.get("max_chats") or me.max_chats)))
+    except ValueError:
+        pass
+    me.last_seen = timezone.now()
+    me.save()
+    return _back(request, reverse("staff_chat"))
 
 
 @staff
@@ -70,12 +142,87 @@ def room(request, conv_id):
         Conversation.objects.filter(pk=conv.pk).update(staff_last_read_id=msgs[-1].id, stamp=F("stamp") + 1)
     loan = LoanApplication.objects.filter(user=client).order_by("-id").first() if client else None
     name = p.display_name if p else (client.phone if client else "Client")
+    me = _me(request)
+    t = SUP.open_ticket(conv)
+    from accounts.models import WithdrawalRequest
+    agents = [a for a in SUP.online_agents() if a.user_id != request.user.pk]
     return render(request, "staff/chat_room.html", {
         "conv": conv, "client": client, "prof": p, "loan": loan, "name": name, **S.avatar_of(name, f"u{client.pk if client else 0}"),
         "data": {"conv": conv.pk, "messages": [S.serialize(m, request.user, staff_view=True) for m in msgs],
-                 "more": len(msgs) == PAGE},
+                 "more": len(msgs) == PAGE, "me": me.name, "mine": bool(t and t.agent_id == request.user.pk), "replies": list(SavedReply.objects.order_by("shortcut")
+                                                                         .values("shortcut", "title", "body"))},
         "stickers": S.STICKERS, "callbacks": S.open_callbacks(client) if client else [],
+        "me": me, "ticket": t, "mine": bool(t and t.agent_id == request.user.pk),
+        "ticket_agent": SUP.agent_name(t.agent) if t and t.agent else "", "topic": SUP.TOPIC_LABELS.get(t.topic, "") if t else "",
+        "waited": _ago(t.created_at) if t else "", "agents": agents,
+        "notes": conv.staff_notes.select_related("author__agent_profile").order_by("-id")[:30],
+        "withdrawal": WithdrawalRequest.objects.filter(user=client).order_by("-created_at").first() if client else None,
+        "past": conv.tickets.filter(status=SupportTicket.CLOSED).select_related("agent__agent_profile").order_by("-closed_at")[:5],
     })
+
+
+@require_POST
+@staff
+def ticket_action(request, conv_id):
+    """take / take_over / transfer (to=user id) / release / close on the client's open "talk to a person" request."""
+    conv = get_object_or_404(Conversation, pk=conv_id, kind=Conversation.SUPPORT)
+    t = SUP.open_ticket(conv)
+    action = request.POST.get("action")
+    back = redirect("staff_chat_room", conv.pk)
+    if t is None:
+        messages.info(request, "This client is with the assistant now: just write to open a chat with them.")
+        return back
+    if action == "take":
+        error = SUP.take(t, request.user)
+        if error:
+            messages.error(request, error)
+    elif action == "take_over":
+        SUP.take_over(t, request.user)
+    elif action == "transfer":
+        to = AgentProfile.objects.filter(user_id=request.POST.get("to")).select_related("user").first()
+        if to is None:
+            messages.error(request, "Choose a team member.")
+        else:
+            SUP.transfer(t, to.user)
+            messages.success(request, f"Transferred to {to.name or to.user.phone}.")
+            return redirect("staff_chat")
+    elif action == "release":
+        SUP.release(t)
+        return redirect("staff_chat")
+    elif action == "close":
+        SUP.close(t, by="staff", staff=request.user)
+        messages.success(request, "Chat closed. The client was asked to rate it.")
+        return redirect(reverse("staff_chat") + "?tab=mine")
+    return back
+
+
+@require_POST
+@staff
+def note_add(request, conv_id):
+    conv = get_object_or_404(Conversation, pk=conv_id, kind=Conversation.SUPPORT)
+    body = (request.POST.get("body") or "").strip()[:1000]
+    if body:
+        TicketNote.objects.create(conversation=conv, author=request.user, body=body)
+    return redirect("staff_chat_room", conv.pk)
+
+
+@require_POST
+@staff
+def reply_save(request):
+    """Add or change a saved reply (shortcut + title + text); action=delete removes it."""
+    from django.utils.text import slugify
+    if request.POST.get("action") == "delete":
+        SavedReply.objects.filter(pk=request.POST.get("id")).delete()
+        return redirect(reverse("staff_chat") + "?tab=replies")
+    shortcut = slugify(request.POST.get("shortcut") or "")[:30]
+    title = (request.POST.get("title") or "").strip()[:80]
+    body = (request.POST.get("body") or "").replace("\r\n", "\n").strip()[:2000]
+    if not shortcut or not title or not body:
+        messages.error(request, "Fill in the shortcut, the title and the text.")
+    else:
+        SavedReply.objects.update_or_create(shortcut=shortcut, defaults={"title": title, "body": body, "created_by": request.user})
+        messages.success(request, f"Saved reply /{shortcut} is ready.")
+    return redirect(reverse("staff_chat") + "?tab=replies")
 
 
 @require_GET
@@ -106,7 +253,9 @@ def api_send(request, conv_id):
     body = (request.POST.get("body") or "").replace("\r\n", "\n").strip()
     if not body or len(body) > S.MAX_BODY:
         return JsonResponse({"ok": False, "error": "Message is empty or too long."}, status=400)
-    m = S.post(conv, request.user, Message.TEXT, body, from_staff=True)
+    m, error = SUP.staff_message(conv, request.user, body)
+    if error:
+        return JsonResponse({"ok": False, "error": error}, status=409)
     return JsonResponse({"ok": True, "message": S.serialize(m, request.user, staff_view=True)})
 
 
@@ -225,7 +374,19 @@ def api_pulse(request):
     for c in S.ringing_support_calls():
         _client, h = _call_head(c.conversation)
         calls.append({"id": c.pk, "name": h["name"], "phone": h["phone"], "url": reverse("staff_chat_call", args=[c.pk])})
-    return JsonResponse({"ok": True, "calls": calls, "callbacks": CallbackRequest.objects.filter(status=CallbackRequest.OPEN).count()})
+    SUP.seen(request.user)
+    waiting = list(SupportTicket.objects.filter(status=SupportTicket.WAITING).select_related("client__chat_profile")
+                   .order_by("-created_at")[:1])
+    newest = None
+    if waiting:
+        t = waiting[0]
+        p = S.profile_of(t.client)
+        newest = {"id": t.pk, "name": p.display_name if p else t.client.phone, "topic": SUP.TOPIC_LABELS.get(t.topic, ""),
+                  "url": reverse("staff_chat_room", args=[t.conversation_id])}
+    me = SUP.agent_of(request.user)
+    return JsonResponse({"ok": True, "calls": calls, "queue": SupportTicket.objects.filter(status=SupportTicket.WAITING).count(),
+                         "newest": newest, "online": bool(me and me.status == me.ONLINE),
+                         "callbacks": CallbackRequest.objects.filter(status=CallbackRequest.OPEN).count()})
 
 
 @staff
@@ -313,10 +474,25 @@ def api_call_end(request, call_id):
     return JsonResponse({"ok": True, "status": call.status})
 
 
+def _back(request, default):
+    nxt = request.POST.get("next") or ""
+    return redirect(nxt if nxt.startswith("/staff/") else default)
+
+
 @require_POST
 @staff
 def callback_done(request, req_id):
-    CallbackRequest.objects.filter(pk=req_id, status=CallbackRequest.OPEN).update(
-        status=CallbackRequest.DONE, done_at=timezone.now(), done_by=request.user)
-    nxt = request.POST.get("next") or ""
-    return redirect(nxt if nxt.startswith("/staff/") else reverse("staff_chat"))
+    """Finish a call request: outcome APP / PHONE (reached) or NO_ANSWER (back to the list)."""
+    req = get_object_or_404(CallbackRequest, pk=req_id, status__in=(CallbackRequest.OPEN, CallbackRequest.TAKEN))
+    SUP.finish_call(req, request.user, request.POST.get("outcome", "PHONE"))
+    return _back(request, reverse("staff_chat") + "?tab=calls")
+
+
+@require_POST
+@staff
+def callback_take(request, req_id):
+    req = get_object_or_404(CallbackRequest, pk=req_id)
+    error = SUP.take_call(req, request.user)
+    if error:
+        messages.error(request, error)
+    return _back(request, reverse("staff_chat") + "?tab=calls")

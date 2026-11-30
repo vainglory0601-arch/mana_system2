@@ -27,7 +27,7 @@
     calls=calls.filter(function(c){ return !hidden[c.id]; });
     box.innerHTML=calls.map(function(c){
       return '<div class="scb-i" role="alertdialog" aria-label="Incoming call from '+esc(c.name)+'"><span class="scb-ic">'+IC_PHONE+'</span>'+
-        '<span class="scb-m"><small>Client calling Support</small><b>'+esc(c.name)+'</b><span>'+esc(c.phone)+'</span></span>'+
+        '<span class="scb-m"><small>Incoming call</small><b>'+esc(c.name)+'</b><span>'+esc(c.phone)+'</span></span>'+
         '<button type="button" class="scb-b scb-no" data-hide="'+c.id+'" aria-label="Dismiss">'+IC_X+'</button>'+
         '<a class="scb-b scb-yes" href="'+esc(c.url)+'?answer=1" aria-label="Answer">'+IC_PHONE+'</a></div>';
     }).join('');
@@ -35,10 +35,23 @@
     if(calls.length){ var on=false; flash=setInterval(function(){ on=!on; document.title=on?'📞 Incoming call':title; },1000); }
   }
   box.addEventListener('click',function(e){ var b=e.target.closest('[data-hide]'); if(b){ hidden[b.dataset.hide]=1; b.closest('.scb-i').remove(); } });
+  /* Support desk: the badge shows how many clients wait for a person; a new one pops up when you are Online */
+  var lastNew=null, waitBox=document.createElement('div'); box.after(waitBox); waitBox.className='scb'; waitBox.style.bottom='auto'; waitBox.style.top='20px';
+  function waiting(j){
+    document.querySelectorAll('[data-desk-count]').forEach(function(b){ b.textContent=j.queue; b.hidden=!j.queue; });
+    var n=j.newest;
+    if(n&&lastNew!==null&&n.id>lastNew&&j.online&&location.pathname.indexOf(n.url)!==0){
+      waitBox.innerHTML='<div class="scb-i" role="status"><span class="scb-ic">{% icon "headset" %}</span><span class="scb-m"><small>New client waiting</small><b>'+esc(n.name)+'</b><span>'+esc(n.topic)+'</span></span>'+
+        '<button type="button" class="scb-b scb-no" data-close aria-label="Dismiss">'+IC_X+'</button><a class="scb-b scb-yes" href="'+esc(n.url)+'" aria-label="Open">{% icon "right" %}</a></div>';
+      setTimeout(function(){ waitBox.innerHTML=''; },15000);
+    }
+    if(n) lastNew=Math.max(lastNew||0,n.id); else if(lastNew===null) lastNew=0;
+  }
+  waitBox.addEventListener('click',function(e){ if(e.target.closest('[data-close]')) waitBox.innerHTML=''; });
   function pulse(){
     if(document.visibilityState!=='visible') return;
     fetch('{% url "staff_chat_api_pulse" %}',{credentials:'same-origin',headers:{'X-Requested-With':'XMLHttpRequest'}})
-      .then(function(r){ return r.ok?r.json():null; }).then(function(j){ if(j&&j.ok) draw(j.calls); }).catch(function(){});
+      .then(function(r){ return r.ok?r.json():null; }).then(function(j){ if(j&&j.ok){ draw(j.calls); waiting(j); } }).catch(function(){});
   }
   pulse(); setInterval(pulse,4000);
 })();

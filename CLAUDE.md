@@ -96,11 +96,23 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   random name, original name shown), **sticker** (`services.STICKERS`, drawn in navy / gold), **location** (Support
   chat only, Google Maps link, no map service needed). Voice and files use `chat/storage.attachment_storage` (Cloudinary
   "raw" storage on the live site: the default Cloudinary storage takes images only).
-- Calling Support: the client's call rings in the staff panel (`staff/_call_banner.html` on every staff page, pulse
-  `/staff/chat/api/pulse/`); the first staff member to answer takes it (`callee` is empty until then), others see
-  "Answered by another team member". Staff can also call a client from the Support chat ("Call in app"). Unanswered →
-  "Ask us to call you back" (`CallbackRequest`, one open per client, listed on top of the staff Support inbox with
-  Mark done). Both call pages share `chat/_call_engine.html`.
+- Support desk (owner, like OKX / Binance; `chat/support.py`): the client's Support chat starts with the **Assistant**
+  (owner chose **no AI**: button answers + keyword matching of typed questions, free). It answers loan status / apply /
+  withdraw / repayments / interest & fees / account from the client's own data and the one-source limits and rate, shows
+  quick-reply buttons under its latest message only (`Message.is_bot`, `buttons`), and never asks for passwords, codes
+  or payments or promises approval or timing (fees text = the site's "No upfront fees" wording). "Talk to a person" →
+  topic → `SupportTicket` WAITING; **staff choose whom to take** (owner: no auto-assign) on the desk `/staff/chat/`
+  (tabs Waiting / My chats / Call requests / All chats / Saved replies; status Online / Busy / Offline and the
+  first name clients see, `AgentProfile`; "online" = Online + a staff page polled in the last 3 min). Taking is
+  first-wins; replies are signed with the **agent's first name** ("Emily · Support", `Message.agent_name`; owner's pick),
+  never the staff id. Room: "Prepared for you" (topic, the client's question, what they tapped before), client card,
+  private team notes (`TicketNote`), Transfer / Back to queue / Close (client rates 1–5), saved replies with "/".
+  Writing to a client who is with the Assistant opens a chat with you; another agent's chat needs Take over.
+  The staff menu badge = clients waiting; a "New client waiting" card pops on staff pages while you are Online.
+- Calls with Support (owner): **clients cannot ring Support** — they Request a call (topic + As soon as possible /
+  Morning / Afternoon / Evening + note; one open at a time, `CallbackRequest`). Staff Take it, call in the app
+  (staff → client WebRTC, as before) or on the phone (tel: link), then Done (reached by phone / app) or No answer
+  (back on the list). The client sees "Call requested" → "Emily will call you" and can cancel.
 - Usernames (owner's rule, like Telegram + look-alikes): unique ignoring case, dots and underscores
   (`ChatProfile.handle_key`, unique in the database), so @maria.santos blocks @mariasantos / @maria_santos; names
   containing support / loanportal / official / admin / staff / moderator are reserved. The setup page checks live

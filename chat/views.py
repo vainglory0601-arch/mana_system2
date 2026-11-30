@@ -16,6 +16,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from . import services as S
+from . import support as SUP
 from .models import Call, ChatProfile, Conversation, Follow, Membership, Message
 
 PAGE = 40
@@ -210,7 +211,7 @@ def room(request, conv_id):
     mem = Membership.objects.get(conversation=conv, user=request.user)
     msgs = list(S.messages_of(conv, mem=mem).order_by("-id")[:PAGE])[::-1]
     unread_from = next((m.id for m in msgs if m.id > mem.last_read_id and m.sender_id != request.user.pk
-                        and m.kind not in (Message.SYSTEM,)), 0)
+                        and m.kind not in (Message.SYSTEM,) and not m.is_bot), 0)
     if not _prefetch(request):
         if msgs:
             S.mark_read(conv, request.user, msgs[-1].id)
@@ -228,12 +229,19 @@ def room(request, conv_id):
         data["admins"] = S.group_admin_ids(conv)
     if conv.kind == Conversation.GROUP:     # the message menu also offers member actions (promote, restrict, remove)
         data.update(members=S.group_roles(conv), my_role=mem.role)
+    if conv.kind == Conversation.SUPPORT:
+        if not _prefetch(request) and not conv.messages.filter(is_bot=True).exists():
+            SUP.welcome(conv, request.user)                  # chats from before the assistant existed
+            msgs = list(S.messages_of(conv, mem=mem).order_by("-id")[:PAGE])[::-1]
+            data.update(messages=[S.serialize(m, request.user) for m in msgs], more=len(msgs) == PAGE)
+        data.update(support=SUP.state_of(conv), call=SUP.call_state(request.user),
+                    topics=SUP.SupportTicket.TOPICS, whens=SUP.CallbackRequest.WHENS)
     data.update(del_rule=rule, pinned=S.pinned_of(conv, request.user),
                 can_pin=S.can(conv, mem, "pin"),
                 slow=conv.slow_mode if conv.kind == Conversation.GROUP and not mem.is_admin else 0)
     return render(request, "chat/room.html", {
         "conv": conv, "head": head, "data": data, "can_send": S.can(conv, mem, "send"), "can_media": S.can(conv, mem, "media"),
-        "can_call": conv.kind == Conversation.SUPPORT or (conv.kind == Conversation.DIRECT and head.get("other") is not None),
+        "can_call": conv.kind == Conversation.DIRECT and head.get("other") is not None,
         "stickers": S.STICKERS, "max_voice": S.MAX_VOICE_SECONDS, "active_conv": conv.pk, "restricted": mem.restricted and not mem.is_admin,
     })
 
@@ -302,6 +310,8 @@ def api_messages(request, conv_id):
                          "changed": changed, "now": upto_time.isoformat(), "typing": S.typing_text(conv, request.user),
                          "admins": S.group_admin_ids(conv) if conv.kind == Conversation.GROUP else None,
                          "members": S.group_roles(conv) if conv.kind == Conversation.GROUP else None,
+                         "support": SUP.state_of(conv) if conv.kind == Conversation.SUPPORT else None,
+                         "call": SUP.call_state(request.user) if conv.kind == Conversation.SUPPORT else None,
                          "read_upto": S.others_read_upto(conv, request.user), "sub": head["sub"],
                          "online": head.get("online", False), "pinned": S.pinned_of(conv, request.user)})
 
@@ -333,6 +343,8 @@ def api_send(request, conv_id):
             m = _send_rich(conv, request.user, kind, request)
         except ValueError as e:
             return JsonResponse({"ok": False, "error": str(e)}, status=400)
+        if conv.kind == Conversation.SUPPORT:
+            SUP.client_text(conv, request.user, m)
         return JsonResponse({"ok": True, "message": S.serialize(_with_reply(m, reply), request.user)})
     if img:
         try:
@@ -345,6 +357,8 @@ def api_send(request, conv_id):
         if len(body) > S.MAX_BODY:
             return JsonResponse({"ok": False, "error": f"Messages can be up to {S.MAX_BODY} characters."}, status=400)
         m = S.post(conv, request.user, Message.TEXT, body)
+    if conv.kind == Conversation.SUPPORT:
+        SUP.client_text(conv, request.user, m)        # the assistant answers while no person is on the chat
     return JsonResponse({"ok": True, "message": S.serialize(_with_reply(m, reply), request.user)})
 
 
@@ -475,8 +489,27 @@ def _send_rich(conv, user, kind, request):
 @require_POST
 @api
 def api_callback(request):
-    _req, made = S.request_callback(request.user)
-    return JsonResponse({"ok": True, "new": made})
+    """Request a call (topic + time + note), or cancel the open request."""
+    if request.POST.get("action") == "cancel":
+        return JsonResponse({"ok": SUP.cancel_call(request.user), "call": None})
+    if throttled(request.user, "callback", 6, 3600):
+        return JsonResponse({"ok": False, "error": "Too many requests. Please try again later."}, status=429)
+    _req, made = SUP.request_call(request.user, request.POST.get("topic", "other"), request.POST.get("when", "ASAP"),
+                                  request.POST.get("note", ""))
+    return JsonResponse({"ok": True, "new": made, "call": SUP.call_state(request.user)})
+
+
+@require_POST
+@api
+def api_support(request):
+    """The client tapped an assistant button in their Support chat."""
+    conv = S.support_conversation(request.user)
+    if throttled(request.user, "support", 40, 60):
+        return JsonResponse({"ok": False, "error": "Slow down a little."}, status=429)
+    error = SUP.press(conv, request.user, request.POST.get("key", ""))
+    if error:
+        return JsonResponse({"ok": False, "error": error}, status=400)
+    return JsonResponse({"ok": True, "support": SUP.state_of(conv)})
 
 
 # ── people & follows ───────────────────────────────────────────────────────
@@ -829,7 +862,7 @@ def api_pin(request, conv_id):
 @client_page
 def call_start_page(request, conv_id):
     conv = my_conversation(request, conv_id)
-    if conv.kind not in (Conversation.DIRECT, Conversation.SUPPORT):
+    if conv.kind != Conversation.DIRECT:       # Support: clients request a call instead (owner's rule)
         return redirect("chat_room", conv.pk)
     head = S.header_of(conv, request.user)
     return render(request, "chat/call.html", {"conv": conv, "head": head, "role": "caller", "call": None,
@@ -869,7 +902,9 @@ def _call_json(call, me):
 @api
 def api_call_start(request, conv_id):
     conv = my_conversation(request, conv_id)
-    if conv.kind not in (Conversation.DIRECT, Conversation.SUPPORT):
+    if conv.kind == Conversation.SUPPORT:
+        return JsonResponse({"ok": False, "error": "Please request a call: our team will call you."}, status=400)
+    if conv.kind != Conversation.DIRECT:
         return JsonResponse({"ok": False, "error": "Calls work in one-to-one chats only."}, status=400)
     support = conv.kind == Conversation.SUPPORT
     other = None if support else S.other_member(conv, request.user)

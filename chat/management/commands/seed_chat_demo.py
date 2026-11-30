@@ -135,10 +135,18 @@ class Command(BaseCommand):
                                     turn=_demo_image("DEMO SCAN 2 - turned", sq, (40, 60, 90)),
                                     smile=_demo_image("DEMO SCAN 3 - smile", sq, (40, 60, 90)))
             ChatProfile.objects.filter(user=a).update(verify_status=ChatProfile.PENDING, verify_updated_at=timezone.now())
-        S.support_conversation(j)
+        # Support desk demo: the staff account is "Emily" on the desk; Juan waits in the queue for a person
+        from chat import support as SUP
+        from chat.models import AgentProfile, SupportTicket
+        AgentProfile.objects.get_or_create(user=staff, defaults={"name": "Emily", "status": AgentProfile.ONLINE,
+                                                                 "last_seen": timezone.now()})
         sj = S.support_conversation(j)
-        if sj.messages.count() == 1:
-            S.post(sj, j, Message.TEXT, "Good day, my application says In Review. Is anything missing?")
+        if not sj.tickets.exists():
+            SUP.press(sj, j, "status")
+            SUP.press(sj, j, "human")
+            SUP.press(sj, j, "t:loan")
+            q = S.post(sj, j, Message.TEXT, "Good day, my application says In Review. Is anything missing?")
+            SUP.client_text(sj, j, q)
         self.stdout.write(self.style.SUCCESS(
             "Demo ready. Clients (password demo1234): " + ", ".join(p for p, *_ in PEOPLE)
             + " · Staff: 09990000000 / staff1234"))

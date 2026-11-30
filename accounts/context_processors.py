@@ -46,8 +46,9 @@ def loan_amounts(request):
 
 
 def _support_unread():
-    from chat.staff_views import unread_support_count
-    return unread_support_count()
+    """Support desk badge: clients waiting for a person (the assistant handles the rest)."""
+    from chat.models import SupportTicket
+    return SupportTicket.objects.filter(status=SupportTicket.WAITING).count()
 
 
 def _pending_scans():

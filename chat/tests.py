@@ -125,6 +125,7 @@ class ChatTests(TestCase):
         self.login(self.a)
         self.client.get(reverse("chat_inbox"))
         conv = Conversation.objects.get(kind=Conversation.SUPPORT)
+        self.client.post(reverse("chat_api_support"), {"key": "t:loan"})          # asks for a person first
         self.client.post(reverse("chat_api_send", args=[conv.pk]), {"body": "Where is my loan?"})
         from chat.staff_views import unread_support_count
         self.assertEqual(unread_support_count(), 1)
@@ -144,7 +145,7 @@ class ChatTests(TestCase):
         self.login(self.a)
         r = self.client.post(reverse("staff_chat_api_send", args=[conv.pk]), {"body": "fake staff"})
         self.assertNotEqual(r.status_code, 200)
-        self.assertFalse(Message.objects.filter(from_staff=True).exists())
+        self.assertFalse(Message.objects.filter(from_staff=True, is_bot=False).exists())
 
     # ── calls ──
     def test_call_flow_answer_and_end(self):
@@ -417,23 +418,13 @@ class SupportCallTests(TestCase):
         self.client.force_login(u)
         self.client.cookies["staff_sessionid"] = self.client.cookies["sessionid"].value
 
-    def test_client_calls_support_first_staff_wins(self):
+    def test_clients_request_calls_instead_of_ringing_support(self):
         self.as_(self.a)
-        cid = self.client.post(reverse("chat_api_call_start", args=[self.sup.pk]), {"offer": "o"}).json()["id"]
-        self.as_(self.s1)
-        calls = self.client.get(reverse("staff_chat_api_pulse")).json()["calls"]
-        self.assertEqual([c["id"] for c in calls], [cid])
-        self.assertEqual(self.client.get(reverse("staff_chat_api_call", args=[cid])).json()["offer"], "o")
-        self.assertTrue(self.client.post(reverse("staff_chat_api_call_answer", args=[cid]), {"answer": "a"}).json()["ok"])
-        self.as_(self.s2)
-        self.assertEqual(self.client.post(reverse("staff_chat_api_call_answer", args=[cid]), {"answer": "a"}).status_code, 409)
-        self.assertEqual(self.client.get(reverse("staff_chat_api_pulse")).json()["calls"], [])
-        self.as_(self.a)
-        st = self.client.get(reverse("chat_api_call", args=[cid])).json()
-        self.assertEqual((st["status"], st["answer"]), ("ACTIVE", "a"))
-        self.as_(self.s1)
-        self.client.post(reverse("staff_chat_api_call_end", args=[cid]))
-        self.assertEqual(Call.objects.get(pk=cid).status, Call.ENDED)
+        r = self.client.post(reverse("chat_api_call_start", args=[self.sup.pk]), {"offer": "o"})
+        self.assertEqual(r.status_code, 400)
+        self.assertRedirects(self.client.get(reverse("chat_call_start", args=[self.sup.pk])),
+                             reverse("chat_room", args=[self.sup.pk]), fetch_redirect_response=False)
+        self.assertFalse(Call.objects.exists())
 
     def test_staff_calls_client(self):
         self.as_(self.s1)
@@ -448,23 +439,19 @@ class SupportCallTests(TestCase):
         msg = self.sup.messages.filter(kind=Message.CALL).last()
         self.assertTrue(msg.from_staff)
 
-    def test_missed_support_call_and_callback(self):
+    def test_call_request_reaches_staff_and_is_done(self):
         from chat.models import CallbackRequest
         self.as_(self.a)
-        cid = self.client.post(reverse("chat_api_call_start", args=[self.sup.pk]), {"offer": "o"}).json()["id"]
-        Call.objects.filter(pk=cid).update(created_at=timezone.now() - timedelta(seconds=60))
-        self.assertEqual(self.client.get(reverse("chat_api_call", args=[cid])).json()["status"], "MISSED")
         self.assertTrue(self.client.post(reverse("chat_api_callback")).json()["new"])
         self.assertFalse(self.client.post(reverse("chat_api_callback")).json()["new"])       # only one open
         self.as_(self.s1)
-        self.assertContains(self.client.get(reverse("staff_chat")), "Call-back requests")
         req = CallbackRequest.objects.get()
         self.client.post(reverse("staff_chat_callback_done", args=[req.pk]))
         self.assertEqual(CallbackRequest.objects.get().status, "DONE")
 
     def test_clients_cannot_use_staff_call_api(self):
-        self.as_(self.a)
-        cid = self.client.post(reverse("chat_api_call_start", args=[self.sup.pk]), {"offer": "o"}).json()["id"]
+        self.as_(self.s1)
+        cid = self.client.post(reverse("staff_chat_api_call_start", args=[self.sup.pk]), {"offer": "o"}).json()["id"]
         b = client_user("09170000002", "Ben", "ben")
         self.as_(b)
         self.assertNotEqual(self.client.get(reverse("staff_chat_api_pulse")).status_code, 200)
@@ -956,3 +943,157 @@ class QuickCheckTests(TestCase):
         st = self.client.get(url, {"after": m.pk}).json()["st"]
         with self.assertNumQueries(4):                                 # session, user, chat profile, chat + membership
             self.assertTrue(self.client.get(url, {"after": m.pk, "st": st}).json()["same"])
+
+
+class SupportDeskTests(TestCase):
+    """Assistant answers with buttons; "talk to a person" queue; staff take / reply as their first name; call requests."""
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        from chat.models import AgentProfile
+        self.c = client_user("09170000001", "Maria Santos", "maria")
+        self.staff = User.objects.create_user(phone="09990000000", password="pw-12345678", is_staff=True)
+        self.staff2 = User.objects.create_user(phone="09990000001", password="pw-12345678", is_staff=True)
+        AgentProfile.objects.create(user=self.staff, name="Emily", status="ONLINE", last_seen=timezone.now())
+        AgentProfile.objects.create(user=self.staff2, name="Danny", status="ONLINE", last_seen=timezone.now())
+        self.client.force_login(self.c)
+        self.conv = S.support_conversation(self.c)
+
+    def last(self):
+        return self.conv.messages.order_by("-id").first()
+
+    def press(self, key):
+        return self.client.post(reverse("chat_api_support"), {"key": key}).json()
+
+    def test_assistant_greets_and_answers_buttons_and_typed_questions(self):
+        hi = self.last()
+        self.assertTrue(hi.is_bot)
+        self.assertIn(["human", "🙋 Talk to a person"], hi.buttons)
+        self.press("status")
+        self.assertIn("haven't applied", self.last().body)
+        self.press("fees")
+        self.assertIn("No upfront fees", self.last().body)
+        self.client.post(reverse("chat_api_send", args=[self.conv.pk]), {"body": "how can I withdraw my money?"})
+        self.assertIn("To withdraw", self.last().body)
+        self.client.post(reverse("chat_api_send", args=[self.conv.pk]), {"body": "asdfgh"})
+        self.assertIn("not sure", self.last().body)
+        # nothing for staff to read while the assistant handles the chat
+        from chat import staff_views
+        self.assertEqual(staff_views.unread_support_count(), 0)
+
+    def test_queue_take_reply_close_rate(self):
+        from chat import support as SUP
+        from chat.models import SupportTicket
+        self.press("human")
+        self.assertEqual(self.press("t:withdraw")["support"]["state"], "WAITING")
+        self.client.post(reverse("chat_api_send", args=[self.conv.pk]), {"body": "My withdrawal is pending 3 days"})
+        t = SupportTicket.objects.get()
+        self.assertEqual((t.topic, t.question), ("withdraw", "My withdrawal is pending 3 days"))
+        self.assertIn("number 1 in line", self.last().body)
+        self.assertEqual(SUP.take(t, self.staff), "")
+        self.assertIn("already took", SUP.take(t, self.staff2))             # first one wins
+        m, err = SUP.staff_message(self.conv, self.staff2, "hello")
+        self.assertIn("Emily is helping", err)
+        m, err = SUP.staff_message(self.conv, self.staff, "Hi Maria, let me check.")
+        j = self.client.get(reverse("chat_api_messages", args=[self.conv.pk])).json()
+        sent = next(x for x in j["messages"] if x["id"] == m.pk)
+        self.assertEqual(sent["sender"]["name"], "Emily · Support")
+        self.assertIsNone(sent["sid"])
+        self.assertEqual(j["support"], {"state": "ACTIVE", "agent": "Emily"})
+        t.refresh_from_db()
+        SUP.close(t, by="staff", staff=self.staff)
+        self.assertEqual([b[0] for b in self.last().buttons], [f"rate:{n}" for n in range(1, 6)])
+        self.press("rate:5")
+        t.refresh_from_db()
+        self.assertEqual((t.status, t.rating), ("CLOSED", 5))
+
+    def test_calls_are_requested_not_rung(self):
+        r = self.client.post(reverse("chat_api_call_start", args=[self.conv.pk]), {"offer": "x"})
+        self.assertEqual(r.status_code, 400)
+        r = self.client.post(reverse("chat_api_callback"), {"topic": "loan", "when": "AFTERNOON", "note": "after 2pm"}).json()
+        self.assertEqual(r["call"]["when"], "Afternoon (12 – 5 PM)")
+        self.assertFalse(self.client.post(reverse("chat_api_callback"), {"when": "ASAP"}).json()["new"])   # one at a time
+        from chat import support as SUP
+        from chat.models import CallbackRequest
+        req = CallbackRequest.objects.get()
+        self.assertEqual(SUP.take_call(req, self.staff), "")
+        self.assertEqual(SUP.call_state(self.c)["by"], "Emily")
+        SUP.finish_call(req, self.staff, "PHONE")
+        self.assertIsNone(SUP.call_state(self.c))
+
+
+class SupportDeskStaffTests(TestCase):
+    """Staff side: desk page, take from the queue, notes, saved replies, transfer / close, status and call requests."""
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        from chat import support as SUP
+        self.SUP = SUP
+        self.c = client_user("09170000001", "Maria Santos", "maria")
+        self.s1 = User.objects.create_user(phone="09990000001", password="pw", is_staff=True)
+        self.s2 = User.objects.create_user(phone="09990000002", password="pw", is_staff=True)
+        self.conv = S.support_conversation(self.c)
+        SUP.press(self.conv, self.c, "t:withdraw")
+
+    def as_(self, u):
+        self.client.force_login(u)
+        self.client.cookies["staff_sessionid"] = self.client.cookies["sessionid"].value
+
+    def test_desk_queue_take_notes_replies_close(self):
+        from chat.models import AgentProfile, SavedReply, SupportTicket, TicketNote
+        self.as_(self.s1)
+        self.client.post(reverse("staff_desk_me"), {"name": "Emily", "status": "ONLINE"})
+        self.assertEqual(AgentProfile.objects.get(user=self.s1).name, "Emily")
+        r = self.client.get(reverse("staff_chat"))
+        self.assertContains(r, "Maria Santos")
+        self.assertContains(r, "Withdrawal")
+        self.client.post(reverse("staff_ticket_action", args=[self.conv.pk]), {"action": "take"})
+        t = SupportTicket.objects.get()
+        self.assertEqual((t.status, t.agent_id), ("ACTIVE", self.s1.pk))
+        r = self.client.get(reverse("staff_chat_room", args=[self.conv.pk]))
+        self.assertContains(r, "You are helping this client")
+        self.client.post(reverse("staff_note_add", args=[self.conv.pk]), {"body": "Checked with bank"})
+        self.assertTrue(TicketNote.objects.filter(body="Checked with bank").exists())
+        self.client.post(reverse("staff_reply_save"), {"shortcut": "Bank Delay", "title": "Bank", "body": "Banks can take a day."})
+        self.assertTrue(SavedReply.objects.filter(shortcut="bank-delay").exists())
+        # another staff member cannot reply over Emily without taking over
+        self.as_(self.s2)
+        r = self.client.post(reverse("staff_chat_api_send", args=[self.conv.pk]), {"body": "hi"})
+        self.assertEqual(r.status_code, 409)
+        self.as_(self.s1)
+        self.client.post(reverse("staff_ticket_action", args=[self.conv.pk]), {"action": "close"})
+        self.assertEqual(SupportTicket.objects.get().status, "CLOSED")
+        # notes never reach the client
+        self.client.force_login(self.c)
+        self.assertNotIn("Checked with bank", self.client.get(reverse("chat_room", args=[self.conv.pk])).content.decode())
+
+    def test_transfer_and_release(self):
+        from chat.models import AgentProfile, SupportTicket
+        AgentProfile.objects.create(user=self.s2, name="Danny", status="ONLINE", last_seen=timezone.now())
+        self.as_(self.s1)
+        self.client.post(reverse("staff_ticket_action", args=[self.conv.pk]), {"action": "take"})
+        self.client.post(reverse("staff_ticket_action", args=[self.conv.pk]), {"action": "transfer", "to": self.s2.pk})
+        self.assertEqual(SupportTicket.objects.get().agent_id, self.s2.pk)
+        self.as_(self.s2)
+        self.client.post(reverse("staff_ticket_action", args=[self.conv.pk]), {"action": "release"})
+        self.assertEqual(SupportTicket.objects.get().status, "WAITING")
+        self.assertIn("Danny from our Support team is now helping you", list(self.conv.messages.values_list("body", flat=True)))
+
+    def test_call_requests_desk(self):
+        from chat.models import CallbackRequest
+        self.SUP.request_call(self.c, "loan", "EVENING", "after work")
+        self.as_(self.s1)
+        r = self.client.get(reverse("staff_chat") + "?tab=calls")
+        self.assertContains(r, "after work")
+        req = CallbackRequest.objects.get()
+        self.client.post(reverse("staff_chat_callback_take", args=[req.pk]))
+        self.client.post(reverse("staff_chat_callback_done", args=[req.pk]), {"outcome": "NO_ANSWER"})
+        self.assertEqual(CallbackRequest.objects.get().status, "OPEN")                   # back on the list
+        self.client.post(reverse("staff_chat_callback_take", args=[req.pk]))
+        self.client.post(reverse("staff_chat_callback_done", args=[req.pk]), {"outcome": "PHONE"})
+        self.assertEqual((CallbackRequest.objects.get().status, CallbackRequest.objects.get().outcome), ("DONE", "PHONE"))
+
+    def test_pulse_reports_queue(self):
+        self.as_(self.s1)
+        j = self.client.get(reverse("staff_chat_api_pulse")).json()
+        self.assertEqual((j["queue"], j["newest"]["topic"]), (1, "Withdrawal"))

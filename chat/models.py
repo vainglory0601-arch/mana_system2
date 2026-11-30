@@ -156,6 +156,10 @@ class Message(models.Model):
     fwd_name = models.CharField(max_length=80, blank=True, default="")   # "Forwarded from <name>"
     edited_at = models.DateTimeField(null=True, blank=True)
     changed_at = models.DateTimeField(null=True, blank=True, db_index=True)  # edited or deleted: open chats re-fetch it
+    # Support chat: the automated assistant (button answers) and the staff member's first name ("Emily")
+    is_bot = models.BooleanField(default=False)
+    buttons = models.JSONField(default=list, blank=True)        # assistant quick replies: [[key, label], ...]
+    agent_name = models.CharField(max_length=40, blank=True, default="")
 
     class Meta:
         indexes = [models.Index(fields=["conversation", "id"])]
@@ -182,13 +186,71 @@ class Call(models.Model):
 
 
 class CallbackRequest(models.Model):
-    """A client asks Support to call them back (after a missed Support call, or from the chat)."""
-    OPEN, DONE = "OPEN", "DONE"
+    """A client asks Support to call them (clients cannot ring Support directly). Staff take it, call in the app
+    or on the phone, then mark it done."""
+    OPEN, TAKEN, DONE, CANCELLED = "OPEN", "TAKEN", "DONE", "CANCELLED"
+    WHENS = [("ASAP", "As soon as possible"), ("MORNING", "Morning (8 AM – 12 PM)"),
+             ("AFTERNOON", "Afternoon (12 – 5 PM)"), ("EVENING", "Evening (5 – 9 PM)")]
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="chat_callbacks")
-    status = models.CharField(max_length=6, default=OPEN, db_index=True)
+    status = models.CharField(max_length=10, default=OPEN, db_index=True)
+    topic = models.CharField(max_length=20, blank=True, default="")
+    when = models.CharField(max_length=10, choices=WHENS, default="ASAP")
+    note = models.CharField(max_length=300, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
+    taken_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    taken_at = models.DateTimeField(null=True, blank=True)
     done_at = models.DateTimeField(null=True, blank=True)
     done_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    outcome = models.CharField(max_length=20, blank=True, default="")     # APP / PHONE / NO_ANSWER
+
+
+class AgentProfile(models.Model):
+    """A staff member on the Support desk: the first name clients see, and whether they take chats now."""
+    ONLINE, BUSY, OFFLINE = "ONLINE", "BUSY", "OFFLINE"
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="agent_profile")
+    name = models.CharField(max_length=40)                        # "Emily": shown to clients as "Emily · Support"
+    status = models.CharField(max_length=10, default=OFFLINE)
+    max_chats = models.PositiveSmallIntegerField(default=4)
+    last_seen = models.DateTimeField(null=True, blank=True)
+
+
+class SupportTicket(models.Model):
+    """One "talk to a person" request in a client's Support chat: waits in the queue until a staff member takes it."""
+    WAITING, ACTIVE, CLOSED = "WAITING", "ACTIVE", "CLOSED"
+    TOPICS = [("loan", "Loan"), ("withdraw", "Withdrawal"), ("repay", "Repayment"), ("account", "Account"), ("other", "Other")]
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="tickets")
+    client = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    status = models.CharField(max_length=10, default=WAITING, db_index=True)
+    topic = models.CharField(max_length=20, choices=TOPICS, default="other")
+    question = models.TextField(blank=True, default="")          # what the client wrote while waiting (for the agent)
+    path = models.JSONField(default=list, blank=True)             # assistant buttons the client tapped before asking
+    agent = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    taken_at = models.DateTimeField(null=True, blank=True)
+    first_reply_at = models.DateTimeField(null=True, blank=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    closed_by = models.CharField(max_length=10, blank=True, default="")   # client / staff
+    rating = models.PositiveSmallIntegerField(null=True, blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["status", "created_at"])]
+
+
+class TicketNote(models.Model):
+    """Private staff note on a client's Support chat: never shown to the client."""
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="staff_notes")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    body = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class SavedReply(models.Model):
+    """Ready answers for the Support desk: type /shortcut in the reply box."""
+    shortcut = models.SlugField(max_length=30, unique=True)
+    title = models.CharField(max_length=80)
+    body = models.TextField()
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
 
 
 class JoinRequest(models.Model):

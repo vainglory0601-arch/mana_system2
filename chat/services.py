@@ -192,8 +192,8 @@ def support_conversation(user):
                                                                                "created_by": user})
     Membership.objects.get_or_create(conversation=conv, user=user)
     if not conv.messages.exists():
-        post(conv, None, Message.SYSTEM,
-             "Hi! 👋 How can we help you today?")
+        from .support import welcome
+        welcome(conv, user)                # the assistant greets with its topic buttons
     return conv
 
 
@@ -342,7 +342,7 @@ def post(conv, sender, kind, body="", image=None, from_staff=False, **extra):
     Conversation.objects.filter(pk=conv.pk).update(last_message_at=m.created_at, stamp=F("stamp") + 1)
     if sender is not None and not from_staff:
         Membership.objects.filter(conversation=conv, user=sender).update(last_read_id=m.pk, typing_at=None)
-    if from_staff:
+    if from_staff and not extra.get("is_bot"):
         Conversation.objects.filter(pk=conv.pk).update(staff_last_read_id=m.pk)
     return m
 
@@ -360,8 +360,10 @@ def quote_of(r, me, staff_view=False):
     """The small quote above a reply: who wrote the original and its first words."""
     if r.kind == Message.DELETED:
         return {"id": r.id, "who": "", "text": "Deleted message", "gone": True}
-    if r.from_staff:
-        who = "You" if staff_view else SUPPORT_NAME
+    if r.is_bot:
+        who = "Assistant"
+    elif r.from_staff:
+        who = r.agent_name or SUPPORT_NAME
     elif r.sender_id and r.sender_id == me.pk and not staff_view:
         who = "You"
     else:
@@ -382,13 +384,17 @@ def serialize(m, me, staff_view=False):
     d = {"id": m.id, "kind": m.kind, "body": m.body, "image": _url(m.image), "mine": mine,
          "at": timezone.localtime(m.created_at).isoformat(), "from_staff": m.from_staff, "sender": None,
          "sid": None if m.from_staff else m.sender_id,   # Support replies never show which staff member wrote them
-         "edited": bool(m.edited_at), "fwd": m.fwd_name,
+         "edited": bool(m.edited_at), "fwd": m.fwd_name, "bot": m.is_bot, "buttons": m.buttons if m.is_bot else [],
+         "agent": m.agent_name,
          "reply": quote_of(m.reply_to, me, staff_view) if m.reply_to_id and m.reply_to else None}
     if m.kind in (Message.AUDIO, Message.FILE):
         d.update(file=_url(m.file), file_name=m.file_name, file_size=m.file_size, duration=m.duration)
     if m.kind != Message.SYSTEM and not mine:
-        if m.from_staff:
-            d["sender"] = {"name": SUPPORT_NAME, "official": True, "initials": "", "tone": 0, "photo": ""}
+        if m.is_bot:
+            d["sender"] = {"name": "Assistant", "official": True, "bot": True, "initials": "", "tone": 0, "photo": ""}
+        elif m.from_staff:
+            d["sender"] = {"name": (m.agent_name + " · Support") if m.agent_name else SUPPORT_NAME, "official": True,
+                           "initials": "", "tone": 0, "photo": ""}
         elif m.sender_id:
             p = profile_of(m.sender)
             if p:
@@ -464,18 +470,14 @@ def ringing_support_calls():
 
 
 def open_callbacks(user=None):
-    qs = CallbackRequest.objects.filter(status=CallbackRequest.OPEN).select_related("user", "user__chat_profile").order_by("created_at")
+    qs = CallbackRequest.objects.filter(status__in=(CallbackRequest.OPEN, CallbackRequest.TAKEN)).select_related("user", "user__chat_profile").order_by("created_at")
     return list(qs.filter(user=user) if user is not None else qs[:100])
 
 
 def request_callback(user):
-    """One open call-back request per client; noted in their Support chat."""
-    req = CallbackRequest.objects.filter(user=user, status=CallbackRequest.OPEN).first()
-    if req:
-        return req, False
-    req = CallbackRequest.objects.create(user=user)
-    post(support_conversation(user), None, Message.SYSTEM, "📞 Call-back requested. Our team will call you soon.")
-    return req, True
+    """Kept for older callers: a call request with the default topic and time (see support.request_call)."""
+    from .support import request_call
+    return request_call(user)
 
 
 def open_call_of(user):
