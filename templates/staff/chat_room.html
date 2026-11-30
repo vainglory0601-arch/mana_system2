@@ -140,13 +140,15 @@ a.scr-file{display:block;text-decoration:none!important;}
   var more=document.getElementById('scrMore'); more.hidden=!D.more;
   more.addEventListener('click',function(){ var h0=sc.scrollHeight;
     fetch(URLS.msgs+'?before='+first,{credentials:'same-origin'}).then(function(r){ return r.json(); }).then(function(j){ add(j.messages,true); render(); more.hidden=!j.more; sc.scrollTop=sc.scrollHeight-h0; }); });
+  /* every second: the server answers "same" at once when nothing changed (small stamp), else sends what is new */
+  var stamp=null, busy=false;
   function poll(){
-    if(document.visibilityState!=='visible') return;
-    fetch(URLS.msgs+'?after='+last,{credentials:'same-origin'}).then(function(r){ return r.json(); }).then(function(j){
-      if(!j.ok) return; var near=sc.scrollHeight-sc.scrollTop-sc.clientHeight<120;
-      var ch=add(j.messages)||j.read_upto!==readUpto; readUpto=j.read_upto; if(ch){ render(); if(near) bottom(); } });
+    if(document.visibilityState!=='visible'||busy) return; busy=true;
+    fetch(URLS.msgs+'?after='+last+(stamp!=null?'&st='+stamp:''),{credentials:'same-origin'}).then(function(r){ return r.json(); }).then(function(j){
+      busy=false; if(!j.ok||j.same) return; stamp=j.st; var near=sc.scrollHeight-sc.scrollTop-sc.clientHeight<120;
+      var ch=add(j.messages)||j.read_upto!==readUpto; readUpto=j.read_upto; if(ch){ render(); if(near) bottom(); } }).catch(function(){ busy=false; });
   }
-  setInterval(poll,3000); poll();
+  setInterval(poll,1000); poll();
   input.addEventListener('input',function(){ btn.disabled=!input.value.trim(); input.style.height='42px'; var h=input.scrollHeight+2; input.style.height=Math.min(h,140)+'px'; input.style.overflowY=h>140?'auto':'hidden'; });
   input.addEventListener('keydown',function(e){
     if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); form.requestSubmit(); return; }

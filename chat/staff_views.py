@@ -67,7 +67,7 @@ def room(request, conv_id):
     p = S.profile_of(client) if client else None
     msgs = list(S.messages_of(conv).order_by("-id")[:PAGE])[::-1]
     if msgs and msgs[-1].id > conv.staff_last_read_id:
-        Conversation.objects.filter(pk=conv.pk).update(staff_last_read_id=msgs[-1].id)
+        Conversation.objects.filter(pk=conv.pk).update(staff_last_read_id=msgs[-1].id, stamp=F("stamp") + 1)
     loan = LoanApplication.objects.filter(user=client).order_by("-id").first() if client else None
     name = p.display_name if p else (client.phone if client else "Client")
     return render(request, "staff/chat_room.html", {
@@ -88,13 +88,15 @@ def api_messages(request, conv_id):
         msgs = list(qs.filter(id__lt=int(before)).order_by("-id")[:PAGE])[::-1]
         return JsonResponse({"ok": True, "messages": [S.serialize(m, request.user, staff_view=True) for m in msgs],
                              "more": len(msgs) == PAGE})
+    if request.GET.get("st") == str(conv.stamp):
+        return JsonResponse({"ok": True, "same": True})        # nothing changed since the last look
     msgs = list(qs.filter(id__gt=int(request.GET.get("after") or 0)).order_by("id")[:200])
     if msgs and msgs[-1].id > conv.staff_last_read_id:
-        Conversation.objects.filter(pk=conv.pk).update(staff_last_read_id=msgs[-1].id)
+        Conversation.objects.filter(pk=conv.pk).update(staff_last_read_id=msgs[-1].id, stamp=F("stamp") + 1)
     client = _client_of(conv)
     read = conv.memberships.filter(user=client).values_list("last_read_id", flat=True).first() or 0
     return JsonResponse({"ok": True, "messages": [S.serialize(m, request.user, staff_view=True) for m in msgs],
-                         "read_upto": read})
+                         "read_upto": read, "st": conv.stamp})
 
 
 @require_POST

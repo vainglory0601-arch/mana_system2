@@ -250,8 +250,10 @@ def _int(v, default=0):
 def api_messages(request, conv_id):
     """?after=N new messages · ?before=N older page · ?before=N&from=M everything from M up to N (jump to a quote)
     · ?since=<time> edits and deletes since the last poll · ?seen=N mark read · ?typing=1 "typing…" signal."""
-    conv = my_conversation(request, conv_id)
-    mem = S.membership(conv, request.user)
+    mem = Membership.objects.select_related("conversation").filter(conversation_id=conv_id, user=request.user).first()
+    if mem is None:
+        raise Http404
+    conv = mem.conversation                # one query for the chat and my membership (this runs every second)
     qs = S.messages_of(conv, mem=mem)
     before, start = _int(request.GET.get("before")), _int(request.GET.get("from"))
     now = timezone.now()
@@ -265,6 +267,9 @@ def api_messages(request, conv_id):
         msgs = list(qs.filter(id__lt=before).order_by("-id")[:PAGE])[::-1]
         return JsonResponse({"ok": True, "messages": [S.serialize(m, request.user) for m in msgs], "more": len(msgs) == PAGE})
     after = _int(request.GET.get("after"))
+    st = request.GET.get("st")
+    if st is not None and st == str(conv.stamp) and request.GET.get("typing") != "1":
+        return JsonResponse({"ok": True, "same": True})        # nothing changed: answer at once, load nothing
     msgs = list(qs.filter(id__gt=after).order_by("id")[:200])
     seen = _int(request.GET.get("seen"))
     upto = msgs[-1].id if msgs else 0
@@ -275,7 +280,10 @@ def api_messages(request, conv_id):
     if seen and mem.marked_unread:
         Membership.objects.filter(pk=mem.pk).update(marked_unread=False)
     if request.GET.get("typing") == "1" and S.can(conv, mem, "send"):
-        Membership.objects.filter(conversation=conv, user=request.user).update(typing_at=now)
+        fresh = mem.typing_at is None or now - mem.typing_at > timedelta(seconds=3)
+        Membership.objects.filter(pk=mem.pk).update(typing_at=now)
+        if fresh:
+            S.bump(conv.pk)                # the others see "typing…" on their next check
     changed, upto_time = [], now
     since = request.GET.get("since")
     if since:
@@ -290,7 +298,7 @@ def api_messages(request, conv_id):
                 upto_time = rows[-1].changed_at
             changed = [S.serialize(m, request.user) for m in rows]
     head = S.header_of(conv, request.user)
-    return JsonResponse({"ok": True, "messages": [S.serialize(m, request.user) for m in msgs], "more": None,
+    return JsonResponse({"ok": True, "messages": [S.serialize(m, request.user) for m in msgs], "more": None, "st": conv.stamp,
                          "changed": changed, "now": upto_time.isoformat(), "typing": S.typing_text(conv, request.user),
                          "admins": S.group_admin_ids(conv) if conv.kind == Conversation.GROUP else None,
                          "members": S.group_roles(conv) if conv.kind == Conversation.GROUP else None,
@@ -695,6 +703,7 @@ def group_action(request, conv_id):
             target.restricted = False
         target.save(update_fields=["role", "restricted"])
         S.post(conv, None, Message.SYSTEM, f"{S.name_of(target.user)} is {'now an admin' if action == 'promote' else 'no longer an admin'}")
+    S.bump(conv.pk)                        # open chats pick up the new roles at once
     return back
 
 

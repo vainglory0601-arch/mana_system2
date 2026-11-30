@@ -885,13 +885,18 @@ a.rm-name:hover,button.rm-name:hover{text-decoration:underline!important;}
 
   /* polling: new messages, edits / deletes since the last look, read ticks, "typing…" */
   var sub=document.getElementById('rmSub'), subText=sub?sub.textContent:'', typedAt=0, pingAt=0, busy=false;
+  /* every second: "has anything changed?" (the server compares a small stamp and answers at once when nothing did);
+     a full look every 5 s keeps "online" and "typing…" fresh */
+  var stamp=null, fullAt=0;
   function poll(){
     if(busy) return Promise.resolve(); busy=true;
-    var typing=Date.now()-typedAt<4000&&input.value.trim();
+    var typing=Date.now()-typedAt<4000&&input.value.trim()&&Date.now()-pingAt>2500;
     if(typing) pingAt=Date.now();
-    var url=URLS.msgs+'?after='+lastId+'&seen='+lastId+'&since='+encodeURIComponent(since||'')+(typing?'&typing=1':'');
+    var url=URLS.msgs+'?after='+lastId+'&seen='+lastId+'&since='+encodeURIComponent(since||'')+(typing?'&typing=1':'')+
+      (stamp!=null&&Date.now()-fullAt<5000?'&st='+stamp:'');
     return CH.get(url).then(function(j){
-      busy=false; if(!j.ok) return;
+      busy=false; if(!j.ok||j.same) return;
+      stamp=j.st; fullAt=Date.now();
       if(j.now) since=j.now;
       if(j.admins) D.admins=j.admins;
       if(j.members) D.members=j.members;
@@ -914,7 +919,7 @@ a.rm-name:hover,button.rm-name:hover{text-decoration:underline!important;}
     }).catch(function(){ busy=false; });
   }
   poll();
-  CH.every(3000,poll);
+  CH.every(1000,poll);
 
   /* composer */
   function grow(){ input.style.height='44px'; var h=input.scrollHeight+3; input.style.height=Math.min(h,120)+'px'; input.style.overflowY=h>120?'auto':'hidden'; }

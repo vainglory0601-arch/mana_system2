@@ -100,6 +100,9 @@ class Conversation(models.Model):
     slow_mode = models.PositiveIntegerField(default=0)  # seconds between messages for members, 0 = off
     invite_token = models.CharField(max_length=32, unique=True, null=True, blank=True)
     invite_approval = models.BooleanField(default=False)  # people joining by link wait for an admin
+    # bumped on every change in the chat (message, edit, delete, read, typing, pin, member change): an open chat asks
+    # "has the stamp moved?" every second and only loads messages when it has
+    stamp = models.BigIntegerField(default=0)
     pinned = models.ForeignKey("Message", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
 
     def __str__(self):

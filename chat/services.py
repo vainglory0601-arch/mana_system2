@@ -4,7 +4,7 @@ import re
 from datetime import timedelta
 
 from django.db import IntegrityError, transaction
-from django.db.models import Count, OuterRef, Q, Subquery
+from django.db.models import Count, F, OuterRef, Q, Subquery
 from django.utils import timezone
 
 from .models import Call, CallbackRequest, ChatProfile, Conversation, FaceScan, Follow, JoinRequest, Membership, Message
@@ -339,7 +339,7 @@ def post(conv, sender, kind, body="", image=None, from_staff=False, **extra):
     """extra: file, file_name, file_size, duration (voice messages and documents)."""
     m = Message.objects.create(conversation=conv, sender=sender, kind=kind, body=(body or "")[:MAX_BODY],
                                image=image, from_staff=from_staff, **extra)
-    Conversation.objects.filter(pk=conv.pk).update(last_message_at=m.created_at)
+    Conversation.objects.filter(pk=conv.pk).update(last_message_at=m.created_at, stamp=F("stamp") + 1)
     if sender is not None and not from_staff:
         Membership.objects.filter(conversation=conv, user=sender).update(last_read_id=m.pk, typing_at=None)
     if from_staff:
@@ -397,8 +397,14 @@ def serialize(m, me, staff_view=False):
     return d
 
 
+def bump(conv_id):
+    """Something changed in this chat: open chats load it on their next 1-second check."""
+    Conversation.objects.filter(pk=conv_id).update(stamp=F("stamp") + 1)
+
+
 def mark_read(conv, me, upto):
-    Membership.objects.filter(conversation=conv, user=me, last_read_id__lt=upto).update(last_read_id=upto)
+    if Membership.objects.filter(conversation=conv, user=me, last_read_id__lt=upto).update(last_read_id=upto):
+        bump(conv.pk)                      # the sender's ticks turn gold
 
 
 def others_read_upto(conv, me):
@@ -689,6 +695,7 @@ def leave_group(conv, mem):
 def pin(conv, msg, by):
     conv.pinned = msg
     conv.save(update_fields=["pinned"])
+    bump(conv.pk)
     if msg is not None:
         post(conv, None, Message.SYSTEM, f"{name_of(by)} pinned a message")
 
@@ -761,6 +768,7 @@ def edit_message(m, body):
     now = timezone.now()
     m.body, m.edited_at, m.changed_at = body, now, now
     m.save(update_fields=["body", "edited_at", "changed_at"])
+    bump(m.conversation_id)
     return m
 
 
@@ -788,6 +796,7 @@ def delete_message(m):
     _drop_file(file)
     if conv.pinned_id == m.pk:
         Conversation.objects.filter(pk=conv.pk).update(pinned=None)
+    bump(conv.pk)
 
 
 def forward(m, user, target):

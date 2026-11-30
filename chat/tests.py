@@ -933,3 +933,26 @@ class MessageMenuMemberActionTests(TestCase):
         self.assertFalse(r.json()["ok"])
         r = self.client.post(reverse("chat_api_send", args=[g.pk]), {"body": "hi"})
         self.assertIn("restricted", r.json()["error"])
+
+
+class QuickCheckTests(TestCase):
+    """Open chats check every second; when nothing changed the answer is tiny and loads no messages."""
+    def test_stamp_moves_on_every_change(self):
+        a = client_user("09170000001", "Ana Cruz", "ana")
+        b = client_user("09170000002", "Ben Reyes", "ben")
+        d = S.direct_conversation(a, b)
+        self.client.force_login(b)
+        url = reverse("chat_api_messages", args=[d.pk])
+        st = self.client.get(url, {"after": 0}).json()["st"]
+        self.assertEqual(self.client.get(url, {"after": 0, "st": st}).json(), {"ok": True, "same": True})
+        m = S.post(d, a, Message.TEXT, "hi")                          # new message
+        j = self.client.get(url, {"after": 0, "st": st}).json()
+        self.assertEqual([x["body"] for x in j["messages"]], ["hi"])
+        st = self.client.get(url, {"after": m.pk, "st": j["st"]}).json().get("st", j["st"])
+        for change in (lambda: S.edit_message(m, "hello"), lambda: S.pin(d, m, a), lambda: S.delete_message(m)):
+            st = self.client.get(url, {"after": m.pk}).json()["st"]
+            change()
+            self.assertNotIn("same", self.client.get(url, {"after": m.pk, "st": st}).json())
+        st = self.client.get(url, {"after": m.pk}).json()["st"]
+        with self.assertNumQueries(4):                                 # session, user, chat profile, chat + membership
+            self.assertTrue(self.client.get(url, {"after": m.pk, "st": st}).json()["same"])

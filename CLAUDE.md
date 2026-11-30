@@ -81,7 +81,10 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   **Never** expose the phone number, loan data, `profile_photo` or the ID selfie to other clients. Only clients who
   created a chat profile can be found, and only by searching (no public member list). Staff/control/view users are
   never searchable and cannot use the client chat.
-- Live updates are HTTP polling (no websockets on this host): messages 3 s, inbox 5 s, `/chat/api/pulse/` 5 s on every
+- Live updates are HTTP polling (no websockets on this host): an open chat (client and staff) checks every **1 s** with
+  `st=<Conversation.stamp>`; the server answers `{"same": true}` at once (4 queries, no messages loaded) unless the stamp
+  moved. `services.bump()` / `post()` move it on every change (message, edit, delete, read, typing, pin, member change);
+  a full look every 5 s keeps "online" / "typing…" fresh (owner: 4–5 s delay was too slow; now ~0.7 s). Inbox 5 s, `/chat/api/pulse/` 5 s on every
   client page (unread badges `[data-chat-unread]` + incoming-call banner `chat/_call_banner.html` in base.html).
   Polls pause while the tab is hidden.
 - Calls: the caller stores an SDP offer (ICE included, no trickle), the callee answers; both poll `/chat/api/call/<id>/`
