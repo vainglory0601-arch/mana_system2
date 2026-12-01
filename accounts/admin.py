@@ -237,6 +237,49 @@ class StaffAccountForm(forms.ModelForm):
         help_text="Fill this to set or replace the staff member's login password.",
         widget=forms.TextInput(attrs={"autocomplete": "off"}),
     )
+    # chat pages the Boss allows per staff account (Django permissions, also visible under the user's permissions)
+    support_desk = forms.BooleanField(
+        required=False, label="Support desk (customer service)",
+        help_text="Can answer clients in the Support chat, take waiting clients and call requests.")
+    verifications = forms.BooleanField(
+        required=False, label="Verifications (✓ badge)",
+        help_text="Can review clients' face scans and give or remove the verified badge.")
+    agent_name = forms.CharField(
+        required=False, max_length=20, label="Name shown to clients",
+        help_text="First name clients see in the Support chat, e.g. “Emily”. Staff with Support desk access can also change it themselves.")
+
+    PERMS = {"support_desk": "use_support_desk", "verifications": "review_verifications"}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        u = self.instance
+        if u and u.pk:
+            have = set(u.user_permissions.filter(content_type__app_label="chat").values_list("codename", flat=True))
+            for field, code in self.PERMS.items():
+                self.fields[field].initial = code in have
+            try:
+                self.fields["agent_name"].initial = u.agent_profile.name
+            except Exception:
+                pass
+
+    def apply_chat_access(self, user):
+        """Called after the account is saved: grant / remove the chat permissions and set the client-facing name."""
+        from django.contrib.auth.models import Permission
+        from chat.models import AgentProfile
+        for field, code in self.PERMS.items():
+            perm = Permission.objects.filter(content_type__app_label="chat", codename=code).first()
+            if perm is None:
+                continue
+            if self.cleaned_data.get(field):
+                user.user_permissions.add(perm)
+            else:
+                user.user_permissions.remove(perm)
+        name = " ".join((self.cleaned_data.get("agent_name") or "").split())[:20]
+        if name or self.cleaned_data.get("support_desk"):
+            prof, _ = AgentProfile.objects.get_or_create(user=user, defaults={"name": name})
+            if name and prof.name != name:
+                prof.name = name
+                prof.save(update_fields=["name"])
 
     class Meta:
         model = StaffAccount
@@ -323,6 +366,10 @@ class StaffAccountAdmin(admin.ModelAdmin):
             self.message_user(request, "Nothing waiting to reject.", level=messages.WARNING)
         return redirect("admin:accounts_staffaccount_changelist")
 
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        form.apply_chat_access(obj)
+
     @admin.display(description="Actions")
     def row_actions(self, obj):
         allow_html = reject_html = ""
@@ -352,6 +399,11 @@ class StaffAccountAdmin(admin.ModelAdmin):
             r.append("Control")
         if obj.is_view:
             r.append("View")
+        codes = set(obj.user_permissions.filter(content_type__app_label="chat").values_list("codename", flat=True))
+        if "use_support_desk" in codes:
+            r.append("Support desk")
+        if "review_verifications" in codes:
+            r.append("Verifications")
         return ", ".join(r) or "—"
 
     @admin.display(description="Device")

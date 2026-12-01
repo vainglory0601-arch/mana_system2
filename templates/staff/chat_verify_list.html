@@ -1,0 +1,53 @@
+{% extends "staff_base.html" %}
+{% load chat_icons %}
+{% block title %}Verifications{% endblock %}
+{% block legacy_css %}{% endblock %}
+{% block page_title %}Verifications{% endblock %}
+{% block page_sub %}Face scans for the ✓ Verified badge · photos are deleted as soon as you decide{% endblock %}
+{% block extra_css %}
+{% include "staff/_chat_css.html" %}
+<style>
+.svl-bar{display:flex;gap:6px;width:max-content;margin-bottom:16px;padding:4px;border-radius:12px;background:var(--sx-card);border:1px solid var(--sx-line);}
+.svl-bar a{padding:7px 14px;border-radius:9px;font-size:13px;font-weight:700;color:var(--sx-mut);text-decoration:none!important;}
+.svl-bar a.is-on{color:#fff;background:linear-gradient(135deg,#0A2470,#061A4F);}
+.svl-row{display:flex;align-items:center;gap:14px;padding:14px 18px;border-top:1px solid var(--sx-line2);color:inherit;text-decoration:none!important;}
+.svl-row:first-child{border-top:0;}
+a.svl-row:hover{background:var(--sx-hover);}
+.svl-m{flex:1;min-width:0;}
+.svl-m b{display:block;font-size:14.5px;color:var(--sx-ink);}
+.svl-m small{font-size:12.5px;color:var(--sx-mut);}
+.svl-left{font-size:12px;font-weight:700;color:var(--sx-warn);background:var(--sx-warn-bg);padding:4px 10px;border-radius:999px;}
+.svl-empty{padding:48px 20px;text-align:center;color:var(--sx-mut);}
+.svl-msg{margin-bottom:14px;padding:12px 16px;border-radius:12px;font-size:13.5px;font-weight:600;color:var(--sx-ok);background:var(--sx-ok-bg);}
+.svl-rm{height:34px;padding:0 12px;border-radius:10px;border:1px solid var(--sx-line);background:var(--sx-card);color:var(--sx-bad);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;}
+</style>
+{% endblock %}
+{% block page %}
+<div class="sc">
+  {% for m in messages %}<p class="svl-msg">{{ m }}</p>{% endfor %}
+  <nav class="svl-bar">
+    <a href="?tab=pending" class="{% if tab != 'verified' %}is-on{% endif %}">Waiting for review{% if pending %} · {{ pending }}{% endif %}</a>
+    <a href="?tab=verified" class="{% if tab == 'verified' %}is-on{% endif %}">Verified clients</a>
+  </nav>
+  <div class="sc-card">
+    {% if tab == 'verified' %}
+      {% for r in rows %}
+      <div class="svl-row">
+        <span class="sc-av t{{ r.tone }}">{{ r.initials }}</span>
+        <span class="svl-m"><b>{{ r.name }} <small>@{{ r.handle }} · {{ r.user.phone }}</small></b><small>Verified {{ r.at|date:"M j, Y H:i" }}{% if r.by %} by {{ r.by }}{% endif %}</small></span>
+        <form method="post" action="{% url 'staff_verify_remove' r.user.pk %}" onsubmit="return confirm('Remove the Verified badge from {{ r.name|escapejs }}?')">{% csrf_token %}<button class="svl-rm" type="submit">Remove badge</button></form>
+      </div>
+      {% empty %}<div class="svl-empty">No verified clients yet.</div>{% endfor %}
+    {% else %}
+      {% for r in rows %}
+      <a class="svl-row" href="{% url 'staff_verify_detail' r.scan.pk %}">
+        <span class="sc-av t{{ r.tone }}">{{ r.initials }}</span>
+        <span class="svl-m"><b>{{ r.name }} <small>@{{ r.handle }} · {{ r.user.phone }}</small></b><small>Sent {{ r.at|timesince }} ago</small></span>
+        <span class="svl-left">{% if r.left <= 1 %}Deleted soon{% else %}{{ r.left }} days left{% endif %}</span>
+        {% icon "right" %}
+      </a>
+      {% empty %}<div class="svl-empty">No face scans waiting. 🎉</div>{% endfor %}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

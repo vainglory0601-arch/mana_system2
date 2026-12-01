@@ -1,0 +1,74 @@
+{% load chat_icons %}
+{# Member picker: search + following list, ticks add hidden members[] inputs to the enclosing form. #}
+<style>
+.pk-chips{display:flex;flex-wrap:wrap;gap:6px;min-height:0;margin:0 0 10px;}
+.pk-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 4px;border-radius:999px;font-size:12.5px;font-weight:700;color:var(--ch-primary);background:var(--ch-tint);border:0;}
+.pk-chip .ch-av{--s:24px;}
+.pk-chip svg{font-size:10px;opacity:.7;}
+.pk-search{position:relative;}
+.pk-search svg{position:absolute;left:18px;top:50%;transform:translateY(-50%);font-size:14px;color:var(--ch-mut);pointer-events:none;}
+html #chRoot .pk-search .ch-in{height:46px;padding-left:44px;font-size:14px;}
+.pk-list{margin-top:8px;}
+.pk-row{width:100%;border:0;background:none;text-align:left;}
+.pk-tick{width:26px;height:26px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:12px;color:transparent;border:2px solid #cbd5e1;transition:all .15s;}
+.pk-row[aria-pressed=true] .pk-tick{color:#0A2470;background:linear-gradient(to top right,#E9B52A,#FCE27A);border-color:transparent;}
+.pk-row:disabled{opacity:.45;}
+.pk-lbl{margin:14px 8px 4px;font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ch-mut2);}
+.pk-none{padding:14px 10px;font-size:13px;color:var(--ch-mut2);text-align:center;}
+</style>
+<div class="pk" id="pk" data-exclude="{{ exclude|default:'' }}" data-max="{{ max_pick|default:49 }}">
+  <div class="pk-chips" id="pkChips"></div>
+  <label class="pk-search">{% icon "search" %}<input class="ch-in" type="search" id="pkQ" placeholder="Search name or @username" aria-label="Search people to add" autocomplete="off" autocapitalize="none"></label>
+  <div class="pk-list" id="pkResults"></div>
+  <p class="pk-lbl" id="pkFollowLbl">People you follow</p>
+  <div class="pk-list" id="pkFollow"></div>
+  <div id="pkInputs"></div>
+</div>
+{{ following|json_script:"pkFollowing" }}
+<script>
+(function(){
+  'use strict';
+  var root=document.getElementById('pk'), exclude=(root.dataset.exclude||'').split(',').filter(Boolean), max=+root.dataset.max;
+  var picked={}, order=[];
+  var following=JSON.parse(document.getElementById('pkFollowing').textContent||'[]').filter(function(p){ return exclude.indexOf(p.handle)<0; });
+  function row(p){
+    var on=!!picked[p.handle], full=!on&&order.length>=max;
+    return '<button type="button" class="ch-row pk-row" data-h="'+CH.esc(p.handle)+'" aria-pressed="'+on+'"'+(full?' disabled':'')+'>'+CH.av(p,42)+
+      '<span class="ch-row-m"><span class="ch-row-t"><b>'+CH.esc(p.name)+'</b>'+CH.vf(p)+'</span><span class="ch-row-p">@'+CH.esc(p.handle)+'</span></span><span class="pk-tick">{% icon "check" %}</span></button>';
+  }
+  var found=[];
+  function draw(){
+    var res=document.getElementById('pkResults'), fol=document.getElementById('pkFollow');
+    res.innerHTML=found.map(row).join('');
+    fol.innerHTML=following.length?following.map(row).join(''):'<p class="pk-none">Follow people to pick them quickly here, or search above.</p>';
+    document.getElementById('pkChips').innerHTML=order.map(function(h){ var p=picked[h];
+      return '<button type="button" class="pk-chip" data-h="'+CH.esc(h)+'" aria-label="Remove '+CH.esc(p.name)+'">'+CH.av(p,24)+CH.esc(p.name)+'{% icon "x" %}</button>'; }).join('');
+    document.getElementById('pkInputs').innerHTML=order.map(function(h){ return '<input type="hidden" name="members" value="'+CH.esc(h)+'">'; }).join('');
+    root.dispatchEvent(new CustomEvent('pick',{detail:{count:order.length}}));
+  }
+  function toggle(h){
+    if(picked[h]){ delete picked[h]; order=order.filter(function(x){ return x!==h; }); }
+    else { var p=found.concat(following).find(function(x){ return x.handle===h; }); if(!p||order.length>=max) return; picked[h]=p; order.push(h); }
+    draw();
+  }
+  root.addEventListener('click',function(e){ var b=e.target.closest('[data-h]'); if(b){ e.preventDefault(); toggle(b.dataset.h); } });
+  var q=document.getElementById('pkQ'), t=null, seq=0;
+  q.addEventListener('input',function(){
+    clearTimeout(t); var v=q.value.trim();
+    if(v.replace(/^@/,'').length<2){ found=[]; draw(); return; }
+    document.getElementById('pkResults').innerHTML=CH.skel(2);
+    t=setTimeout(function(){
+      var my=++seq;
+      CH.get('{% url "chat_api_people" %}?q='+encodeURIComponent(v)).then(function(j){
+        if(my!==seq||!j.ok) return;
+        found=j.people.filter(function(p){ return exclude.indexOf(p.handle)<0; });
+        var box=document.getElementById('pkResults');
+        if(!found.length){ document.getElementById('pkResults').innerHTML='<p class="pk-none">No one found for “'+CH.esc(v)+'”.</p>'; return; }
+        draw(); CH.reveal(box.querySelectorAll('.pk-row'));
+      }).catch(function(){ document.getElementById('pkResults').innerHTML=''; });
+    },250);
+  });
+  q.addEventListener('keydown',function(e){ if(e.key==='Enter') e.preventDefault(); });
+  draw();
+})();
+</script>

@@ -1,0 +1,207 @@
+{% extends "chat/_base.html" %}
+{% load chat_icons %}
+{% block chat_title %}Get verified{% endblock %}
+
+{% block chat_css %}
+<style>
+.vf-top{padding-bottom:84px;text-align:center;}
+.vf-av{position:relative;width:96px;margin:14px auto 0;}
+.vf-av .ch-av{--s:96px;box-shadow:0 0 0 4px rgba(255,255,255,.12);}
+.vf-av .vf-b{position:absolute;right:-4px;bottom:-2px;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:16px;
+  color:#0A2470;background:linear-gradient(to top right,#E9B52A,#FCE27A);border:3px solid #0A2470;}
+.vf-card{margin:-60px 16px 0;padding:22px 18px;text-align:center;}
+.vf-ico{width:64px;height:64px;margin:0 auto 12px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:26px;color:var(--ch-primary);background:var(--ch-tint);}
+.vf-ico.is-gold{color:#0A2470;background:linear-gradient(to top right,#E9B52A,#FCE27A);}
+.vf-card h2{margin:0 0 6px;font-size:19px;font-weight:800;color:var(--ch-ink);}
+.vf-card > p{margin:0;font-size:14px;line-height:21px;color:var(--ch-mut2);}
+.vf-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:18px 0 4px;}
+.vf-step{padding:12px 6px;border-radius:16px;background:var(--ch-bg);border:1px solid var(--ch-line);font-size:12px;font-weight:700;color:var(--ch-ink2);}
+.vf-step span{width:38px;height:38px;margin:0 auto 6px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:16px;color:var(--ch-primary);background:var(--ch-tint);}
+.vf-list{margin:16px 0 0;padding:0;list-style:none;text-align:left;}
+.vf-list li{display:flex;gap:10px;padding:8px 2px;font-size:13.5px;line-height:19px;color:var(--ch-ink2);}
+.vf-list svg{margin-top:2px;font-size:14px;color:var(--ch-ok);}
+.vf-note{display:flex;gap:10px;margin:0 0 14px;padding:12px 14px;border-radius:16px;text-align:left;font-size:13px;line-height:19px;color:#991b1b;background:#fef2f2;}
+.vf-note svg{margin-top:2px;font-size:15px;}
+.vf-ok{display:flex;align-items:flex-start;gap:10px;margin:16px 0 0;padding:12px 14px;border-radius:16px;text-align:left;font-size:13px;line-height:19px;color:var(--ch-ink2);background:var(--ch-bg);cursor:pointer;}
+.vf-ok input{width:20px;height:20px;margin:0;flex-shrink:0;accent-color:#0A2470;}
+.vf-go{margin-top:16px;}
+.vf-small{margin:12px 0 0;font-size:12px;color:var(--ch-mut2);}
+/* scanner */
+.vf-cam{position:fixed;inset:0;z-index:9995;display:flex;align-items:center;justify-content:center;background:rgba(4,14,43,.96);
+  opacity:0;visibility:hidden;transition:opacity .25s,visibility 0s linear .25s;}
+.vf-cam.is-on{opacity:1;visibility:visible;transition:opacity .25s;}
+.vf-cam-box{width:100%;max-width:420px;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:calc(18px + env(safe-area-inset-top,0px)) 24px calc(30px + env(safe-area-inset-bottom,0px));color:#fff;text-align:center;}
+.vf-cam-top{width:100%;display:flex;align-items:center;justify-content:space-between;}
+.vf-dots{display:flex;gap:6px;}
+.vf-dots i{width:28px;height:5px;border-radius:3px;background:rgba(255,255,255,.2);transition:background-color .3s;}
+.vf-dots i.is-on{background:var(--ch-gold);}
+.vf-ring{position:relative;width:min(72vw,280px);aspect-ratio:1;border-radius:50%;overflow:hidden;background:#0b1a44;box-shadow:0 0 0 4px rgba(233,181,42,.85),0 0 40px rgba(233,181,42,.25);}
+.vf-ring video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1);}
+.vf-flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;}
+.vf-flash.is-on{animation:vfFlash .35s ease-out;}
+@keyframes vfFlash{0%{opacity:.85}100%{opacity:0}}
+.vf-say{min-height:58px;}
+.vf-say b{display:block;font-size:22px;line-height:28px;font-weight:800;}
+.vf-say small{display:block;margin-top:4px;font-size:13.5px;color:rgba(234,241,253,.7);}
+.vf-shut{width:78px;height:78px;border-radius:50%;border:4px solid #fff;background:none;padding:5px;}
+.vf-shut span{display:block;width:100%;height:100%;border-radius:50%;background:linear-gradient(to top right,#E9B52A,#FCE27A);transition:transform .12s;}
+.vf-shut:active span{transform:scale(.9);}
+.vf-shut:disabled{opacity:.4;}
+.vf-thumbs{display:none;grid-template-columns:repeat(3,1fr);gap:8px;width:100%;}
+.vf-thumbs.is-on{display:grid;}
+.vf-thumbs img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:16px;transform:scaleX(-1);border:2px solid rgba(255,255,255,.15);}
+.vf-acts{display:none;width:100%;gap:10px;}
+.vf-acts.is-on{display:grid;}
+.vf-err{max-width:320px;padding:12px 14px;border-radius:14px;font-size:13.5px;line-height:19px;color:#fecaca;background:rgba(220,38,38,.18);}
+</style>
+{% endblock %}
+
+{% block chat_body %}
+<header class="ch-top vf-top">
+  <div class="ch-bar">
+    <a class="ch-ib" href="{% url 'chat_profile' prof.handle %}" data-back aria-label="Back">{% icon "back" %}</a>
+    <span class="ch-bar-t">Verified badge</span>
+    <span class="ch-ib is-ghost"></span>
+  </div>
+  <div class="vf-av">
+    <span class="ch-av {% if me.photo %}is-photo{% else %}t{{ me.tone }}{% endif %}" {% if me.photo %}style="background-image:url('{{ me.photo }}')"{% endif %} aria-hidden="true">{{ me.initials }}</span>
+    {% if prof.is_verified %}<span class="vf-b">{% icon "check" %}</span>{% endif %}
+  </div>
+  <h1 class="ch-h1">{{ me.name }}</h1>
+  <p class="ch-sub">@{{ me.handle }}</p>
+</header>
+
+<div class="ch-card vf-card" data-rise>
+  {% if prof.verify_status == 'VERIFIED' %}
+    <div class="vf-ico is-gold">{% icon "circle-check" %}</div>
+    <h2>You’re verified</h2>
+    <p>Since {{ prof.verified_at|date:"M j, Y" }}. Other members see a {% icon "circle-check" "ch-vf" %} next to your name, so they know you are a real person.</p>
+  {% elif prof.verify_status == 'PENDING' %}
+    <div class="vf-ico">{% icon "hourglass" %}</div>
+    <h2>Under review ⏳</h2>
+    <p>Our team is checking your face scan against your ID card. We will message you in the Support chat as soon as it’s done.</p>
+    <ul class="vf-list"><li>{% icon "trash" %}<span>Your face photos are deleted right after the check.</span></li></ul>
+  {% elif not has_id %}
+    <div class="vf-ico">{% icon "id-card" %}</div>
+    <h2>We need your ID card first</h2>
+    <p>The badge is for clients with a real ID card. We compare your face with the ID you upload in your loan application.</p>
+    <a class="ch-btn is-gold is-full vf-go" href="{% url 'quick_loan' %}">{% icon "id-card" %}Start a loan application</a>
+  {% else %}
+    {% if prof.verify_status == 'REJECTED' and prof.verify_note %}<p class="vf-note">{% icon "circle-xmark" %}<span><b>Not approved:</b> {{ prof.verify_note }}</span></p>{% endif %}
+    <div class="vf-ico is-gold">{% icon "user-shield" %}</div>
+    <h2>Show you’re a real person</h2>
+    <p>Get the {% icon "circle-check" "ch-vf" %} badge. Take a quick face scan; our team compares it with your ID card.</p>
+    <div class="vf-steps">
+      <div class="vf-step"><span>{% icon "user" %}</span>Look straight</div>
+      <div class="vf-step"><span>{% icon "rotate" %}</span>Turn your head</div>
+      <div class="vf-step"><span>{% icon "face-smile" %}</span>Smile</div>
+    </div>
+    <ul class="vf-list">
+      <li>{% icon "check" %}<span>Only our staff see the photos, to compare them with your ID.</span></li>
+      <li>{% icon "check" %}<span>The photos are deleted right after the check (or after {{ days }} days).</span></li>
+      <li>{% icon "check" %}<span>Other members only see the badge, never your scan or ID.</span></li>
+    </ul>
+    <label class="vf-ok"><input type="checkbox" id="vfConsent"><span>I agree that Loan Portal uses my face scan only to check my identity.</span></label>
+    <button type="button" class="ch-btn is-gold is-full vf-go" id="vfStart" disabled>{% icon "camera" %}Start face scan</button>
+    <p class="vf-small">Use good light and remove sunglasses or a mask.</p>
+  {% endif %}
+</div>
+
+<template id="vfPending">
+  <div class="vf-ico">{% icon "hourglass" %}</div>
+  <h2>Under review ⏳</h2>
+  <p>Our team is checking your face scan against your ID card. We will message you in the Support chat as soon as it’s done.</p>
+  <ul class="vf-list"><li>{% icon "trash" %}<span>Your face photos are deleted right after the check.</span></li></ul>
+</template>
+
+<div class="vf-cam" id="vfCam" role="dialog" aria-modal="true" aria-label="Face scan">
+  <div class="vf-cam-box">
+    <div class="vf-cam-top">
+      <button type="button" class="ch-ib" id="vfClose" aria-label="Cancel scan">{% icon "x" %}</button>
+      <div class="vf-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+      <span class="ch-ib is-ghost"></span>
+    </div>
+    <div class="vf-ring" id="vfRing"><video id="vfVideo" playsinline autoplay muted></video><div class="vf-flash" id="vfFlash"></div></div>
+    <div class="vf-thumbs" id="vfThumbs"></div>
+    <div class="vf-say" id="vfSay" role="status" aria-live="polite"><b>Starting camera…</b></div>
+    <button type="button" class="vf-shut" id="vfShut" aria-label="Take photo" disabled><span></span></button>
+    <div class="vf-acts" id="vfActs">
+      <button type="button" class="ch-btn is-gold is-full" id="vfSend">{% icon "send" %}Send for review</button>
+      <button type="button" class="ch-btn is-line is-full" id="vfRetake">{% icon "rotate" %}Retake</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block chat_js %}
+<script>
+(function(){
+  'use strict';
+  var start=document.getElementById('vfStart'); if(!start) return;
+  var consent=document.getElementById('vfConsent'), cam=document.getElementById('vfCam'), video=document.getElementById('vfVideo');
+  var say=document.getElementById('vfSay'), shut=document.getElementById('vfShut'), ring=document.getElementById('vfRing');
+  var thumbs=document.getElementById('vfThumbs'), acts=document.getElementById('vfActs'), dots=cam.querySelectorAll('.vf-dots i');
+  var STEPS=[['front','Look straight at the camera','Keep your whole face inside the circle'],
+             ['turn','Turn your head a little','Slowly turn to your left or right'],
+             ['smile','Now smile 😊','Big smile, then tap the button']];
+  var stream=null, shots={}, step=0, openedAt=0;
+  consent.addEventListener('change',function(){ start.disabled=!consent.checked; });
+  function line(t,s){ say.innerHTML='<b>'+CH.esc(t)+'</b>'+(s?'<small>'+CH.esc(s)+'</small>':''); }
+  function stop(){ if(stream){ stream.getTracks().forEach(function(t){ t.stop(); }); stream=null; } }
+  function show(n){
+    step=n; dots.forEach(function(d,i){ d.classList.toggle('is-on',i<=n); });
+    var done=n>=STEPS.length;
+    ring.style.display=done?'none':''; shut.style.display=done?'none':'';
+    thumbs.classList.toggle('is-on',done); acts.classList.toggle('is-on',done);
+    if(done){ line('Looks good?','Check your 3 photos, then send them to our team'); stop(); return; }
+    line(STEPS[n][1],STEPS[n][2]);
+  }
+  function open(){
+    shots={}; thumbs.innerHTML=''; cam.classList.add('is-on'); openedAt=Date.now(); shut.disabled=true; show(0); line('Starting camera…');
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ fail(); return; }
+    navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:960},height:{ideal:960}},audio:false}).then(function(s){
+      stream=s; video.srcObject=s; video.play().catch(function(){});
+      video.onloadedmetadata=function(){ shut.disabled=false; show(0); };
+    }).catch(fail);
+  }
+  function fail(e){
+    var n=e&&e.name;
+    say.innerHTML='<p class="vf-err">'+(n==='NotAllowedError'?'Camera is blocked. Allow the camera for this site in your browser settings, then try again.':
+      (n==='NotFoundError'?'No camera was found on this device.':'Your browser cannot open the camera. Please update it or use Chrome / Safari.'))+'</p>';
+  }
+  /* the phone's back button closes the camera instead of leaving the page */
+  function close(){ stop(); cam.classList.remove('is-on'); }
+  function leave(){ if(history.state&&history.state.vfCam) history.back(); else close(); }
+  addEventListener('popstate',function(){ if(cam.classList.contains('is-on')) close(); });
+  start.addEventListener('click',function(){ if(!(history.state&&history.state.vfCam)) history.pushState({vfCam:1},''); open(); });
+  document.getElementById('vfClose').addEventListener('click',function(){ if(Date.now()-openedAt>400) leave(); });
+  document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&cam.classList.contains('is-on')) leave(); });
+  shut.addEventListener('click',function(){
+    if(shut.disabled||!video.videoWidth) return;
+    shut.disabled=true;
+    var w=video.videoWidth, h=video.videoHeight, s=Math.min(w,h), c=document.createElement('canvas'); c.width=c.height=Math.min(s,720);
+    c.getContext('2d').drawImage(video,(w-s)/2,(h-s)/2,s,s,0,0,c.width,c.height);
+    var f=document.getElementById('vfFlash'); f.classList.remove('is-on'); void f.offsetWidth; f.classList.add('is-on');
+    c.toBlob(function(b){
+      shots[STEPS[step][0]]=b;
+      var img=new Image(); img.src=URL.createObjectURL(b); img.alt=STEPS[step][1]; thumbs.appendChild(img);
+      setTimeout(function(){ shut.disabled=false; show(step+1); },350);
+    },'image/jpeg',.88);
+  });
+  document.getElementById('vfRetake').addEventListener('click',open);
+  var sendBtn=document.getElementById('vfSend');
+  sendBtn.addEventListener('click',function(){
+    if(sendBtn.disabled) return; sendBtn.disabled=true; line('Sending…','Please keep this page open');
+    var fd=new FormData(); fd.append('consent','1');
+    STEPS.forEach(function(s){ fd.append(s[0],shots[s[0]],s[0]+'.jpg'); });
+    CH.post('{% url "chat_api_verify" %}',fd).then(function(j){
+      if(j.ok){   /* show "Under review" in place: no reload, so Back still returns where you came from */
+        leave(); document.querySelector('.vf-card').innerHTML=document.getElementById('vfPending').innerHTML;
+        window.scrollTo(0,0); return; }
+      sendBtn.disabled=false; line(j.error||'Could not send. Please try again.');
+    }).catch(function(){ sendBtn.disabled=false; line('No connection. Please try again.'); });
+  });
+  addEventListener('pagehide',stop);
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,261 @@
+{% extends "staff_base.html" %}
+{% load chat_icons %}
+{% block title %}Support · {{ name }}{% endblock %}
+{% block legacy_css %}{% endblock %}
+{% block page_title %}Support desk{% endblock %}
+{% block page_sub %}{{ name }} · {{ client.phone }}{% endblock %}
+{% block extra_css %}
+{% include "staff/_chat_css.html" %}
+<style>
+.scr{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start;}
+@media (max-width:1100px){ .scr{grid-template-columns:1fr;} .scr-side{order:-1;} }
+.scr-chat{display:flex;flex-direction:column;height:calc(100vh - 150px);min-height:460px;overflow:hidden;}
+.scr-head{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--sx-line);}
+.scr-head b{display:block;font-size:15px;color:var(--sx-ink);}
+.scr-head small{font-size:12.5px;color:var(--sx-mut);}
+.scr-scroll{flex:1;min-height:0;overflow-y:auto;padding:14px 18px;}
+.scr-day{text-align:center;margin:12px 0 8px;}
+.scr-day span{padding:3px 11px;border-radius:999px;font-size:11.5px;font-weight:700;color:var(--sx-mut);background:var(--sx-line2);}
+.scr-sys{text-align:center;margin:8px auto;max-width:80%;font-size:12px;color:var(--sx-mut);}
+.scr-m{display:flex;margin-top:6px;}
+.scr-m.is-mine{justify-content:flex-end;}
+.scr-col{max-width:72%;display:flex;flex-direction:column;align-items:flex-start;}
+.scr-m.is-mine .scr-col{align-items:flex-end;}
+.scr-fwd{font-size:11.5px;font-weight:700;color:var(--sx-mut,#6b7280);margin:0 4px 3px;}
+.scr-q{display:block;max-width:100%;margin:0 0 3px;padding:6px 10px;border-left:3px solid #E9B52A;border-radius:8px;background:rgba(233,181,42,.1);font-size:12.5px;line-height:17px;color:#374151;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.scr-q b{display:block;font-size:11.5px;color:#9C6508;}
+.scr-b a{color:#2563EB;text-decoration:underline;}
+.scr-m.is-mine .scr-b a{color:#93C5FD;}
+.scr-b b{font-weight:800;}
+.scr-b{padding:9px 13px;border-radius:16px 16px 16px 5px;font-size:14px;line-height:20px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--sx-ink);background:var(--sx-line2);border:1px solid var(--sx-line);}
+.scr-m.is-mine .scr-b{color:#fff;background:linear-gradient(135deg,#0A2470,#061A4F);border-color:transparent;border-radius:16px 16px 5px 16px;}
+.scr-img{display:block;max-width:240px;border-radius:14px;overflow:hidden;border:1px solid var(--sx-line);}
+.scr-img img{display:block;width:100%;}
+.scr-meta{margin:3px 4px 0;font-size:11px;color:var(--sx-mut2);}
+.scr-call{text-align:center;margin:8px 0;font-size:12.5px;font-weight:700;color:var(--sx-info);}
+.scr-bar{display:flex;gap:10px;align-items:flex-end;padding:12px 14px;border-top:1px solid var(--sx-line);}
+.scr-bar textarea{flex:1;min-height:42px;max-height:140px;padding:10px 14px;box-sizing:border-box;border-radius:12px;border:1px solid var(--sx-line);outline:0;resize:none;overflow-y:hidden;font:inherit;font-size:14px;line-height:20px;color:var(--sx-ink);background:var(--sx-card);}
+.scr-bar textarea:focus{border-color:var(--sx-green);}
+.scr-more{display:block;margin:0 auto 8px;padding:6px 12px;border:0;border-radius:999px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;color:var(--sx-info);background:var(--sx-info-bg);}
+.scr-more[hidden]{display:none;}
+.scr-cb{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0;padding:10px 18px;border-bottom:1px solid var(--sx-line);font-size:13px;color:var(--sx-ok);background:var(--sx-ok-bg);}
+.scr-cb span{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.scr-cb svg{display:inline-block;height:13px;}
+.scr-b audio{display:block;margin-top:8px;width:240px;max-width:100%;height:36px;}
+a.scr-file{display:block;text-decoration:none!important;}
+.scr-m.is-mine a.scr-file{color:#fff;}
+.scr-stk{padding:10px 14px;border-radius:18px;text-align:center;font-weight:800;color:#FCE27A;background:linear-gradient(150deg,#0A2470,#061A4F);}
+.scr-stk span{display:block;font-size:40px;line-height:48px;}
+.scr-side{padding:18px;}
+.scr-side h3{margin:0 0 12px;font-size:13px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--sx-mut);}
+.scr-side dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:8px 12px;font-size:13.5px;}
+.scr-side dt{color:var(--sx-mut);}
+.scr-side dd{margin:0;color:var(--sx-ink);font-weight:600;overflow-wrap:anywhere;}
+.scr-side .sc-btn{width:100%;margin-top:14px;box-sizing:border-box;}
+/* desk bar: the client's request */
+.scr-desk{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 18px;border-bottom:1px solid var(--sx-line);font-size:13.5px;}
+.scr-desk.is-wait{background:#FEF6DD;color:#9C6508;}
+.scr-desk.is-mine{background:var(--sx-ok-bg);color:var(--sx-ok);}
+.scr-desk.is-other{background:var(--sx-info-bg);color:var(--sx-info);}
+.scr-desk.is-bot{background:var(--sx-line2);color:var(--sx-mut);}
+.scr-desk > span{flex:1;min-width:200px;}
+.scr-desk form{display:flex;gap:6px;margin:0;}
+.scr-desk .sc-btn{height:34px;padding:0 12px;font-size:13px;}
+.scr-desk select.sc-in{width:auto;height:34px;}
+/* the assistant's messages (what the client saw) */
+.scr-m.is-bot .scr-b{color:var(--sx-ink);background:#F4F6FB;border:1px dashed #c7d2e8;}
+.scr-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;justify-content:flex-end;}
+.scr-chips span{padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:700;color:#0A2470;background:#EAF1FD;}
+/* prepared for you */
+.scr-prep{padding:16px 18px;margin-bottom:16px;border-color:#fde68a;}
+.scr-prep h3{color:#9C6508!important;}
+.scr-prep blockquote{margin:8px 0 10px;padding:8px 12px;border-left:3px solid #E9B52A;border-radius:8px;font-size:13.5px;line-height:19px;color:var(--sx-ink);background:#FEF6DD;white-space:pre-wrap;}
+.scr-path{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 0;}
+.scr-path span{padding:3px 9px;border-radius:999px;font-size:11.5px;color:var(--sx-ink);background:var(--sx-line2);}
+.scr-sec{margin-top:16px;padding-top:14px;border-top:1px solid var(--sx-line2);}
+.scr-note{margin:8px 0 0;padding:8px 10px;border-radius:10px;font-size:13px;line-height:18px;color:var(--sx-ink);background:#FFFBEB;white-space:pre-wrap;}
+.scr-note small{display:block;margin-top:3px;color:var(--sx-mut);}
+.scr-side textarea.sc-in{height:64px;padding:8px 12px;resize:vertical;margin-top:8px;}
+/* saved replies when typing "/" */
+.scr-slash{position:absolute;left:14px;right:14px;bottom:calc(100% + 6px);max-height:260px;overflow-y:auto;padding:6px;border-radius:14px;background:var(--sx-card);border:1px solid var(--sx-line);box-shadow:0 16px 32px -12px rgba(0,0,0,.25);}
+.scr-slash[hidden]{display:none;}
+.scr-slash button{display:block;width:100%;padding:8px 10px;border:0;border-radius:10px;text-align:left;font:inherit;font-size:13px;cursor:pointer;color:var(--sx-ink);background:none;}
+.scr-slash button.is-on,.scr-slash button:hover{background:var(--sx-hover);}
+.scr-slash small{display:block;color:var(--sx-mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.scr-bar{position:relative;}
+.scr-tip{margin:14px 0 0;padding:10px 12px;border-radius:12px;font-size:12.5px;line-height:18px;color:var(--sx-warn);background:var(--sx-warn-bg);}
+</style>
+{% endblock %}
+{% block page %}
+<div class="sc scr">
+  <section class="sc-card scr-chat">
+    <div class="scr-head">
+      <a class="sc-btn" href="{% url 'staff_chat' %}" style="height:36px;padding:0 12px" aria-label="All support chats">{% icon "back" %}</a>
+      <span class="sc-av t{{ tone }}">{{ initials }}</span>
+      <div style="flex:1;min-width:0"><b>{{ name }}</b><small>{{ client.phone }}{% if prof %} · @{{ prof.handle }}{% endif %}</small></div>
+      <a class="sc-btn is-gold" href="{% url 'staff_chat_call_start' conv.pk %}" style="height:38px">{% icon "phone" %}Call in app</a>
+    </div>
+    {% if ticket and ticket.status == 'WAITING' %}
+    <div class="scr-desk is-wait"><span>{% icon "hourglass" %} <b>Waiting for a person</b> · {{ topic }} · {{ waited }}</span>
+      <form method="post" action="{% url 'staff_ticket_action' conv.pk %}">{% csrf_token %}<button class="sc-btn is-gold" name="action" value="take">Take this chat</button></form></div>
+    {% elif ticket and mine %}
+    <div class="scr-desk is-mine"><span>{% icon "comments" %} <b>You are helping this client</b> · {{ topic }}{% if not me.name %} · set your name on the desk page{% endif %}</span>
+      {% if agents %}<form method="post" action="{% url 'staff_ticket_action' conv.pk %}">{% csrf_token %}<input type="hidden" name="action" value="transfer">
+        <select class="sc-in" name="to" aria-label="Transfer to">{% for a in agents %}<option value="{{ a.user_id }}">{{ a.name|default:a.user.phone }}</option>{% endfor %}</select>
+        <button class="sc-btn" type="submit">Transfer</button></form>{% endif %}
+      <form method="post" action="{% url 'staff_ticket_action' conv.pk %}">{% csrf_token %}<button class="sc-btn" name="action" value="release" title="Put the client back in the waiting list">Back to queue</button></form>
+      <form method="post" action="{% url 'staff_ticket_action' conv.pk %}" onsubmit="return confirm('Close this chat? The client will be asked to rate it.')">{% csrf_token %}<button class="sc-btn is-gold" name="action" value="close">{% icon "check" %}Close chat</button></form></div>
+    {% elif ticket %}
+    <div class="scr-desk is-other"><span>{% icon "user" %} <b>{{ ticket_agent|default:"Another team member" }}</b> is helping this client</span>
+      <form method="post" action="{% url 'staff_ticket_action' conv.pk %}" onsubmit="return confirm('Take over this chat?')">{% csrf_token %}<button class="sc-btn" name="action" value="take_over">Take over</button></form></div>
+    {% else %}
+    <div class="scr-desk is-bot"><span>{% icon "comment-dots" %} The client is with the assistant. Writing a message opens a chat with you.</span></div>
+    {% endif %}
+    {% for cb in callbacks %}
+    <form class="scr-cb" method="post" action="{% url 'staff_chat_callback_done' cb.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}">
+      <span>{% icon "phone-back" %}<b>Call requested</b> {{ cb.created_at|timesince }} ago · prefers {{ cb.get_when_display }} · {{ client.phone }}{% if cb.note %} · “{{ cb.note }}”{% endif %}</span>
+      {% if cb.status == 'OPEN' %}<button class="sc-btn is-gold" type="submit" formaction="{% url 'staff_chat_callback_take' cb.pk %}" style="height:34px;padding:0 12px">Take</button>
+      {% else %}<a class="sc-btn" href="tel:{{ client.phone }}" style="height:34px;padding:0 12px">{% icon "phone" %}Phone</a>
+      <select class="sc-in" name="outcome" style="width:auto;height:34px" aria-label="How did it go"><option value="PHONE">Reached by phone</option><option value="APP">Reached in the app</option><option value="NO_ANSWER">No answer</option></select>
+      <button class="sc-btn" type="submit" style="height:34px;padding:0 12px">{% icon "check" %}Done</button>{% endif %}
+    </form>
+    {% endfor %}
+    <div class="scr-scroll" id="scrScroll"><button type="button" class="scr-more" id="scrMore" hidden>Load earlier messages</button><div id="scrList"></div></div>
+    <form class="scr-bar" id="scrForm">
+      <div class="scr-slash" id="scrSlash" role="listbox" aria-label="Saved replies" hidden></div>
+      <textarea id="scrIn" rows="1" maxlength="2000" placeholder="Reply as {{ me.name|default:'Support Team' }}… (Enter to send · / for saved replies)" {% if ticket and ticket.status == 'ACTIVE' and not mine %}disabled{% endif %}></textarea>
+      <button class="sc-btn is-gold" id="scrSend" type="submit" disabled>{% icon "send" %}Send</button>
+    </form>
+  </section>
+  <div>
+  {% if ticket %}
+  <aside class="sc-card scr-side scr-prep">
+    <h3>Prepared for you</h3>
+    <dl><dt>Topic</dt><dd>{{ topic }}</dd><dt>Asked</dt><dd>{% if waited == "just now" %}just now{% else %}{{ waited }} ago{% endif %}</dd>{% if ticket.agent %}<dt>With</dt><dd>{{ ticket_agent|default:"staff" }}</dd>{% endif %}</dl>
+    {% if ticket.question %}<blockquote>“{{ ticket.question }}”</blockquote>{% else %}<p style="margin:8px 0 0;font-size:13px;color:var(--sx-mut)">The client has not typed a question yet.</p>{% endif %}
+    {% if ticket.path %}<p style="margin:10px 0 0;font-size:12px;font-weight:800;color:var(--sx-mut)">BEFORE ASKING, THEY TRIED</p><div class="scr-path">{% for p in ticket.path %}<span>{{ p }}</span>{% endfor %}</div>{% endif %}
+  </aside>
+  {% endif %}
+  <aside class="sc-card scr-side">
+    <h3>Client</h3>
+    <dl>
+      <dt>Phone</dt><dd>{{ client.phone }}</dd>
+      {% if prof %}<dt>Chat name</dt><dd>{{ prof.display_name }}</dd><dt>Username</dt><dd>@{{ prof.handle }}</dd><dt>Badge</dt><dd>{{ prof.get_verify_status_display }}</dd>{% endif %}
+      <dt>Status</dt><dd>{{ client.get_account_status_display }}</dd>
+      <dt>Balance</dt><dd>₱{{ client.balance }}</dd>
+      {% if loan %}<dt>Loan</dt><dd>{{ loan.full_name }}<br>₱{{ loan.amount|floatformat:0 }} · {{ loan.term_months }} mo · {{ loan.get_status_display }}</dd>{% endif %}
+    </dl>
+    {% if withdrawal %}<dl style="margin-top:8px"><dt>Last withdrawal</dt><dd>₱{{ withdrawal.amount|floatformat:"2g" }} · {{ withdrawal.get_status_display }} · {{ withdrawal.created_at|date:"M d" }}</dd></dl>{% endif %}
+    <a class="sc-btn" href="{% url 'staff_user_detail' client.pk %}">{% icon "user" %}Open user</a>
+    <div class="scr-sec">
+      <h3>Team notes <small style="text-transform:none;letter-spacing:0;font-weight:600">· clients never see these</small></h3>
+      <form method="post" action="{% url 'staff_note_add' conv.pk %}">{% csrf_token %}<textarea class="sc-in" name="body" maxlength="1000" placeholder="e.g. Called the client, waiting for bank reply" required></textarea>
+        <button class="sc-btn" type="submit" style="height:34px;margin-top:6px">Add note</button></form>
+      {% for n in notes %}<p class="scr-note">{{ n.body }}<small>{{ n.author.agent_profile.name|default:n.author.phone }} · {{ n.created_at|date:"M d, H:i" }}</small></p>{% endfor %}
+    </div>
+    {% if past %}<div class="scr-sec"><h3>Earlier chats</h3>
+      {% for t in past %}<p style="margin:6px 0;font-size:13px;color:var(--sx-ink)">{{ t.closed_at|date:"M d" }} · {{ t.get_topic_display }} · {{ t.agent.agent_profile.name|default:"–" }}{% if t.rating %} · {{ t.rating }}★{% endif %}</p>{% endfor %}</div>{% endif %}
+    <p class="scr-tip">Clients see your replies as “{{ me.name|default:"Support Team" }}{% if me.name %} · Support{% endif %}”. Never ask a client for their password or codes in chat.</p>
+  </aside>
+  </div>
+</div>
+{{ data|json_script:"scrData" }}{{ stickers|json_script:"scrStk" }}
+{% endblock %}
+{% block extra_js %}
+<script>
+(function(){
+  'use strict';
+  var STK=JSON.parse(document.getElementById('scrStk').textContent);
+  var D=JSON.parse(document.getElementById('scrData').textContent), list=document.getElementById('scrList'), sc=document.getElementById('scrScroll');
+  var input=document.getElementById('scrIn'), btn=document.getElementById('scrSend'), form=document.getElementById('scrForm');
+  var URLS={msgs:'{% url "staff_chat_api_messages" conv.pk %}',send:'{% url "staff_chat_api_send" conv.pk %}'};
+  var token=document.cookie.match(/(?:^|; )csrftoken=([^;]*)/); token='{{ csrf_token }}'||(token&&decodeURIComponent(token[1]));
+  var msgs=[], seen={}, last=0, first=0, readUpto=0;
+  /* **bold**, __italic__, ++underline++ and blue links, like the client chat */
+  function fmt(t){
+    var links=[];
+    t=String(t||'').replace(/\b(?:https?:\/\/|www\.)[^\s<>"']+/gi,function(u){
+      var tail=(u.match(/[.,!?;:)\]]+$/)||[''])[0]; u=u.slice(0,u.length-tail.length); links.push(u); return '\u0000'+(links.length-1)+'\u0000'+tail; });
+    var h=esc(t).replace(/\*\*([^\s*](?:[\s\S]*?[^\s*])?)\*\*/g,'<b>$1</b>')
+      .replace(/__([^\s_](?:[\s\S]*?[^\s_])?)__/g,'<i>$1</i>').replace(/\+\+([^\s+](?:[\s\S]*?[^\s+])?)\+\+/g,'<u>$1</u>');
+    return h.replace(/\u0000(\d+)\u0000/g,function(_,i){ var u=links[+i]; return '<a href="'+esc(/^www\./i.test(u)?'https://'+u:u)+'" target="_blank" rel="noopener nofollow ugc">'+esc(u)+'</a>'; });
+  }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function hm(d){ return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); }
+  function dayOf(d){ return d.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}); }
+  function render(){
+    var h='', pd='';
+    msgs.forEach(function(m){
+      var d=new Date(m.at), day=dayOf(d);
+      if(day!==pd){ h+='<div class="scr-day"><span>'+day+'</span></div>'; pd=day; }
+      if(m.kind==='SYSTEM'){ h+='<p class="scr-sys">'+esc(m.body)+'</p>'; return; }
+      if(m.kind==='CALL'){ h+='<p class="scr-call">📞 '+esc(m.body)+'</p>'; return; }
+      h+='<div class="scr-m'+(m.mine?' is-mine':'')+(m.bot?' is-bot':'')+'"><div class="scr-col">';
+      if(m.fwd) h+='<span class="scr-fwd">Forwarded from '+esc(m.fwd)+'</span>';
+      if(m.reply) h+='<span class="scr-q"><b>'+esc(m.reply.who||'Message')+'</b>'+esc(m.reply.text)+'</span>';
+      if(m.expired){ h+='<div class="scr-b" style="color:#6b7280;font-style:italic">'+(m.kind==='IMAGE'?'🖼️ Photo':m.kind==='AUDIO'?'🎤 Voice message':'📎 File')+' no longer available (removed after the keep time)</div>'; }
+      else if(m.image) h+='<a class="scr-img" href="'+esc(m.image)+'" target="_blank" rel="noopener"><img src="'+esc(m.thumb||m.image)+'" alt="Photo" loading="lazy"></a>';
+      if(m.expired){ if(m.body) h+='<div class="scr-b">'+fmt(m.body)+'</div>'; }
+      else if(m.kind==='AUDIO') h+='<div class="scr-b">🎤 Voice message · '+Math.floor(m.duration/60)+':'+String(m.duration%60).padStart(2,'0')+'<audio controls preload="none" src="'+esc(m.file)+'"></audio></div>';
+      else if(m.kind==='FILE') h+='<a class="scr-b scr-file" href="'+esc(m.file)+'" target="_blank" rel="noopener">📎 '+esc(m.file_name)+' <small>('+Math.max(1,Math.round(m.file_size/1024))+' KB)</small></a>';
+      else if(m.kind==='STICKER'){ var st=STK[m.body]||['🙂',m.body]; h+='<div class="scr-stk"><span>'+st[0]+'</span>'+esc(st[1])+'</div>'; }
+      else if(m.kind==='LOCATION'){ var p=String(m.body).split(','); h+='<a class="scr-b scr-file" href="https://www.google.com/maps?q='+encodeURIComponent(p[0]+','+p[1])+'" target="_blank" rel="noopener">📍 Location shared (±'+(+p[2]||0)+' m) · open map</a>'; }
+      else if(m.body) h+='<div class="scr-b">'+fmt(m.body)+'</div>';
+      if(m.bot&&m.buttons&&m.buttons.length) h+='<div class="scr-chips">'+m.buttons.map(function(b){ return '<span>'+esc(b[1])+'</span>'; }).join('')+'</div>';
+      var who=m.bot?'Assistant':(m.mine?(m.agent||'Support Team'):'');
+      h+='<span class="scr-meta">'+(who?esc(who)+' · ':'')+hm(d)+(m.mine&&!m.bot&&m.id<=readUpto?' · Seen':'')+'</span></div></div>';
+    });
+    list.innerHTML=h;
+  }
+  function add(a,top){ var f=a.filter(function(m){ if(seen[m.id]) return false; seen[m.id]=1; return true; }); if(!f.length) return false;
+    msgs=top?f.concat(msgs):msgs.concat(f); f.forEach(function(m){ last=Math.max(last,m.id); first=first?Math.min(first,m.id):m.id; }); return true; }
+  function bottom(){ sc.scrollTop=sc.scrollHeight; }
+  add(D.messages); render(); bottom();
+  var more=document.getElementById('scrMore'); more.hidden=!D.more;
+  more.addEventListener('click',function(){ var h0=sc.scrollHeight;
+    fetch(URLS.msgs+'?before='+first,{credentials:'same-origin'}).then(function(r){ return r.json(); }).then(function(j){ add(j.messages,true); render(); more.hidden=!j.more; sc.scrollTop=sc.scrollHeight-h0; }); });
+  /* every second: the server answers "same" at once when nothing changed (small stamp), else sends what is new */
+  var stamp=null, busy=false;
+  function poll(){
+    if(document.visibilityState!=='visible'||busy) return; busy=true;
+    fetch(URLS.msgs+'?after='+last+(stamp!=null?'&st='+stamp:''),{credentials:'same-origin'}).then(function(r){ return r.json(); }).then(function(j){
+      busy=false; if(!j.ok||j.same) return; stamp=j.st; var near=sc.scrollHeight-sc.scrollTop-sc.clientHeight<120;
+      var ch=add(j.messages)||j.read_upto!==readUpto; readUpto=j.read_upto; if(ch){ render(); if(near) bottom(); } }).catch(function(){ busy=false; });
+  }
+  setInterval(poll,1000); poll();
+  input.addEventListener('input',function(){ btn.disabled=!input.value.trim(); input.style.height='42px'; var h=input.scrollHeight+2; input.style.height=Math.min(h,140)+'px'; input.style.overflowY=h>140?'auto':'hidden'; });
+  /* saved replies: type "/" (then a few letters) and pick one */
+  var slash=document.getElementById('scrSlash'), picks=[], pi=0;
+  function slashCheck(){
+    var m=input.value.match(/^\/(\S*)$/);
+    picks=m?(D.replies||[]).filter(function(r){ return r.shortcut.indexOf(m[1].toLowerCase())===0||r.title.toLowerCase().indexOf(m[1].toLowerCase())>-1; }):[];
+    pi=0; slash.hidden=!picks.length;
+    slash.innerHTML=picks.map(function(r,i){ return '<button type="button" role="option" data-i="'+i+'" class="'+(i===0?'is-on':'')+'"><b>/'+esc(r.shortcut)+'</b> '+esc(r.title)+'<small>'+esc(r.body)+'</small></button>'; }).join('');
+  }
+  function usePick(i){ var r=picks[i]; if(!r) return; input.value=r.body; slash.hidden=true; picks=[]; input.dispatchEvent(new Event('input')); input.focus(); }
+  input.addEventListener('input',slashCheck);
+  slash.addEventListener('mousedown',function(e){ e.preventDefault(); var b=e.target.closest('[data-i]'); if(b) usePick(+b.dataset.i); });
+  input.addEventListener('keydown',function(e){
+    if(picks.length&&(e.key==='ArrowDown'||e.key==='ArrowUp')){ e.preventDefault(); pi=(pi+(e.key==='ArrowDown'?1:-1)+picks.length)%picks.length;
+      [].forEach.call(slash.children,function(c,i){ c.classList.toggle('is-on',i===pi); }); return; }
+    if(picks.length&&(e.key==='Enter'||e.key==='Tab')){ e.preventDefault(); usePick(pi); return; }
+    if(picks.length&&e.key==='Escape'){ slash.hidden=true; picks=[]; return; }
+    if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); form.requestSubmit(); return; }
+    var mk=(e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&{b:'**',i:'__',u:'++'}[e.key.toLowerCase()];   /* Ctrl+B / I / U */
+    if(mk){
+      var a=input.selectionStart, b=input.selectionEnd; if(a===b) return; e.preventDefault();
+      var v=input.value, sel=v.slice(a,b), n=mk.length;
+      if(v.slice(a-n,a)===mk&&v.slice(b,b+n)===mk) input.setRangeText(sel,a-n,b+n,'select'); else input.setRangeText(mk+sel+mk,a,b,'select');
+    }
+  });
+  form.addEventListener('submit',function(e){
+    e.preventDefault(); var body=input.value.trim(); if(!body||btn.disabled) return; btn.disabled=true;
+    var fd=new FormData(); fd.append('body',body);
+    fetch(URLS.send,{method:'POST',body:fd,credentials:'same-origin',headers:{'X-CSRFToken':token}}).then(function(r){ return r.json().then(function(j){ j.__s=r.status; return j; }); }).then(function(j){
+      if(j.ok){ input.value=''; input.style.height='42px'; add([j.message]); render(); bottom(); if(!D.mine) location.reload(); }
+      else { alert(j.error||'Not sent'); btn.disabled=false; if(j.__s===409) location.reload(); }
+    }).catch(function(){ alert('Network error, not sent.'); btn.disabled=false; });
+  });
+})();
+</script>
+{% endblock %}

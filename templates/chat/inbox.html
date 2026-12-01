@@ -1,0 +1,171 @@
+{% extends "chat/_base.html" %}
+{% load chat_icons %}
+{% block chat_title %}Messages{% endblock %}
+{% block app_class %}ib{% endblock %}
+
+{% block chat_css %}
+<style>
+.ib-top{padding-bottom:76px;}
+.ib-me{display:flex;align-items:center;gap:14px;margin-top:18px;}
+.ib-me .ch-av{--s:58px;box-shadow:0 0 0 3px rgba(255,255,255,.12);}
+.ib-me div{flex:1;min-width:0;}
+.ib-me h1{margin:0;font-size:22px;line-height:28px;font-weight:800;letter-spacing:-.02em;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ib-me p{margin:2px 0 0;font-size:13px;color:rgba(234,241,253,.7);}
+.ib-me h1 .ch-vf{height:17px;}
+.ib-me .ib-vf{font-weight:700;color:#FCE27A!important;}
+.ib-me a.ib-edit{flex-shrink:0;padding:8px 14px;border-radius:999px;font-size:12.5px;font-weight:700;color:#0A2470!important;background:linear-gradient(to top right,#E9B52A,#FCE27A);}
+.ib-card{margin:-52px 16px 0;padding:14px 12px 10px;}
+.ib-search{position:relative;margin:0 4px;}
+.ib-search svg{position:absolute;left:18px;top:50%;transform:translateY(-50%);font-size:14px;color:var(--ch-mut);pointer-events:none;}
+html #chRoot .ib-search .ch-in{height:46px;padding-left:44px;font-size:14px;}
+.ib-tabs{position:relative;display:flex;gap:4px;margin:12px 4px 4px;padding:4px;border-radius:999px;background:var(--ch-line);}
+.ib-tabs button{position:relative;z-index:1;flex:1;height:36px;border:0;border-radius:999px;background:none;font-size:13px;font-weight:700;color:var(--ch-mut2);transition:color .2s;}
+.ib-tabs button[aria-selected=true]{color:#fff;}
+.ib-pill{position:absolute;z-index:0;top:4px;bottom:4px;left:4px;width:calc((100% - 16px)/3);border-radius:999px;background:linear-gradient(135deg,#0A2470,#061A4F);transition:transform .3s var(--ch-ease);}
+.ib-people{display:flex;gap:14px;overflow-x:auto;scrollbar-width:none;padding:2px 4px 4px;margin:0 -4px;}
+.ib-people::-webkit-scrollbar{display:none;}
+.ib-person{width:58px;flex-shrink:0;text-align:center;font-size:11.5px;font-weight:600;color:var(--ch-ink2);}
+.ib-person .ch-av{--s:52px;margin:0 auto 6px;}
+.ib-person span:last-child{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ib-add .ch-av{background:#fff!important;border:2px dashed #c7d2e8;color:var(--ch-primary);font-size:18px;}
+.ib-list{margin:0 12px;padding:6px;}
+.ib-list .ch-row + .ch-row{margin-top:2px;}
+.ib-none{display:none;}
+/* desktop: the list is on the left, the right side invites you to pick a chat */
+.ib-desk{display:none;}
+@media (min-width:900px){
+  .ch:has(> .ch-side) .ch-app.ib{display:none;}
+  .ch:has(> .ch-side) .ib-desk{display:flex;align-items:center;justify-content:center;width:100%;min-height:calc(100dvh - 64px);}
+}
+.ib-desk-c{max-width:360px;padding:28px 30px;text-align:center;border-radius:28px;background:rgba(255,255,255,.86);border:1px solid rgba(255,255,255,.9);box-shadow:0 24px 48px -24px rgba(4,14,43,.3);}
+.ib-desk-i{width:72px;height:72px;margin:0 auto 14px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:28px;color:#FCE27A;background:linear-gradient(135deg,#0A2470,#061A4F);}
+.ib-desk-c b{display:block;font-size:18px;font-weight:800;color:var(--ch-ink);}
+.ib-desk-c p{margin:6px 0 18px;font-size:13.5px;line-height:20px;color:var(--ch-mut2);}
+.ib-desk-c div{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;}
+.ib-desk-c kbd{padding:1px 6px;border-radius:6px;border:1px solid var(--ch-line2);font:inherit;font-size:11.5px;background:#fff;}
+/* compose sheet */
+.ib-sheet{position:fixed;inset:0;z-index:9990;display:flex;align-items:flex-end;justify-content:center;background:rgba(6,21,54,.5);
+  opacity:0;visibility:hidden;transition:opacity .25s,visibility 0s linear .25s;}
+.ib-sheet.is-open{opacity:1;visibility:visible;transition:opacity .25s;}
+.ib-panel{width:100%;max-width:420px;padding:10px 18px calc(22px + env(safe-area-inset-bottom,0px));border-radius:28px 28px 0 0;background:#fff;
+  transform:translateY(100%);transition:transform .32s var(--ch-ease);}
+.ib-sheet.is-open .ib-panel{transform:none;}
+.ib-handle{width:36px;height:4px;margin:0 auto 14px;border-radius:2px;background:var(--ch-line2);}
+.ib-panel h3{margin:0 4px 10px;font-size:16px;font-weight:800;color:var(--ch-ink);}
+.ib-opt{display:flex;align-items:center;gap:14px;width:100%;padding:12px;border:0;border-radius:18px;background:none;text-align:left;}
+.ib-opt:hover{background:#f8fafc;}
+.ib-opt .ib-oi{width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px;color:#0A2470;background:var(--ch-tint);}
+.ib-opt.is-gold .ib-oi{background:linear-gradient(to top right,#E9B52A,#FCE27A);}
+.ib-opt b{display:block;font-size:15px;color:var(--ch-ink);}
+.ib-opt small{display:block;margin-top:2px;font-size:12.5px;color:var(--ch-mut2);}
+</style>
+{% endblock %}
+
+{% block chat_body %}
+<header class="ch-top ib-top">
+  <div class="ch-bar">
+    <a class="ch-ib" href="{% url 'dashboard' %}" aria-label="Back to dashboard">{% icon "back" %}</a>
+    <span class="ch-bar-t">Messages</span>
+    <div class="ch-bar-r">
+      <a class="ch-ib" href="{% url 'chat_people' %}" aria-label="People">{% icon "user-group" %}</a>
+      <button type="button" class="ch-ib" id="ibCompose" aria-label="New chat or group" aria-haspopup="dialog">{% icon "compose" %}</button>
+    </div>
+  </div>
+  <div class="ib-me">
+    <span class="ch-av {% if me.photo %}is-photo{% else %}t{{ me.tone }}{% endif %}" {% if me.photo %}style="background-image:url('{{ me.photo }}')"{% endif %} aria-hidden="true">{{ me.initials }}</span>
+    <div><h1>{{ me.name }}{% if me.verified %} {% icon "circle-check" "ch-vf" %}{% endif %}</h1><p>@{{ me.handle }}{% if not me.verified %} · <a class="ib-vf" href="{% url 'chat_verify' %}">Get verified</a>{% endif %}</p></div>
+    <a class="ib-edit" href="{% url 'chat_me' %}">Edit</a>
+  </div>
+</header>
+
+<div class="ch-card ib-card" data-rise>
+  <label class="ib-search">{% icon "search" %}<input class="ch-in" type="search" id="ibQ" placeholder="Search chats" aria-label="Search chats" autocomplete="off"></label>
+  <div class="ib-tabs" role="tablist" id="ibTabs">
+    <span class="ib-pill" id="ibPill"></span>
+    <button type="button" role="tab" aria-selected="true" data-tab="all">All</button>
+    <button type="button" role="tab" aria-selected="false" data-tab="unread">Unread</button>
+    <button type="button" role="tab" aria-selected="false" data-tab="groups">Groups</button>
+  </div>
+</div>
+
+<div class="ch-pad">
+  <p class="ch-sec"><span>Following</span><a href="{% url 'chat_people' %}?tab=following">See all</a></p>
+  <div class="ib-people">
+    <a data-rise class="ib-person ib-add" href="{% url 'chat_people' %}"><span class="ch-av">{% icon "user-plus" %}</span><span>Find</span></a>
+    {% for p in following %}
+    <a data-rise class="ib-person" href="{% url 'chat_profile' p.handle %}"><span class="ch-av {% if p.photo %}is-photo{% else %}t{{ p.tone }}{% endif %}" {% if p.photo %}style="background-image:url('{{ p.photo }}')"{% endif %}>{{ p.initials }}{% if p.online %}<span class="ch-on"></span>{% endif %}</span><span>{{ p.name }}</span></a>
+    {% endfor %}
+  </div>
+  <p class="ch-sec"><span>Chats</span></p>
+</div>
+<div class="ch-card ib-list" id="ibList">{% include "chat/_rows.html" %}</div>
+<div class="ch-empty ib-none" id="ibEmpty"><div class="ch-empty-i">{% icon "comments" %}</div><b id="ibEmptyT">No chats here</b><span id="ibEmptyS">Start a chat from People or create a group.</span></div>
+
+<div class="ib-sheet" id="ibSheet" role="dialog" aria-modal="true" aria-labelledby="ibSheetT">
+  <div class="ib-panel">
+    <div class="ib-handle"></div>
+    <h3 id="ibSheetT">Start something new</h3>
+    <a class="ib-opt" href="{% url 'chat_people' %}"><span class="ib-oi">{% icon "user-plus" %}</span><span><b>New chat</b><small>Find a member by name or @username</small></span></a>
+    <a class="ib-opt is-gold" href="{% url 'chat_group_new' %}"><span class="ib-oi">{% icon "users" %}</span><span><b>New group</b><small>Chat with up to 50 people at once</small></span></a>
+    <a class="ib-opt" href="{% url 'chat_support' %}"><span class="ib-oi">{% icon "headset" %}</span><span><b>Message Support</b><small>Our official team, we respond as soon as possible</small></span></a>
+  </div>
+</div>
+{% endblock %}
+
+{% block main_extra %}
+<div class="ib-desk"><div class="ib-desk-c">
+  <span class="ib-desk-i">{% icon "comments" %}</span>
+  <b>Select a chat to start messaging</b>
+  <p>Pick a chat on the left, or start a new one. Tip: <kbd>Alt</kbd> + <kbd>↑</kbd> / <kbd>↓</kbd> moves between chats.</p>
+  <div><a class="ch-btn is-sm" href="{% url 'chat_people' %}">{% icon "user-plus" %}New chat</a><a class="ch-btn is-sm is-gold" href="{% url 'chat_group_new' %}">{% icon "users" %}New group</a></div>
+</div></div>
+{% endblock %}
+
+{% block chat_js %}
+<script>
+(function(){
+  'use strict';
+  var list=document.getElementById('ibList'), q=document.getElementById('ibQ'), tab='all';
+  var empty=document.getElementById('ibEmpty'), pill=document.getElementById('ibPill');
+  function apply(){
+    var term=q.value.trim().toLowerCase(), shown=0;
+    list.querySelectorAll('.ch-row').forEach(function(r){
+      var ok=(!term||r.dataset.name.indexOf(term)>-1)&&(tab==='all'||(tab==='unread'&&+r.dataset.unread>0)||(tab==='groups'&&r.dataset.kind==='GROUP'));
+      r.style.display=ok?'':'none'; if(ok) shown++;
+    });
+    list.style.display=shown?'':'none'; empty.classList.toggle('ib-none',!!shown);
+    document.getElementById('ibEmptyT').textContent=term?'No chats match “'+q.value.trim()+'”':(tab==='unread'?'You are all caught up':(tab==='groups'?'No groups yet':'No chats here'));
+    document.getElementById('ibEmptyS').textContent=tab==='groups'&&!term?'Tap the pen icon to create a group.':'Start a chat from People or create a group.';
+  }
+  q.addEventListener('input',apply);
+  document.querySelectorAll('#ibTabs button').forEach(function(b,i){
+    b.addEventListener('click',function(){
+      tab=b.dataset.tab; pill.style.transform='translateX(calc('+i+'00% + '+(i*4)+'px))';
+      document.querySelectorAll('#ibTabs button').forEach(function(x){ x.setAttribute('aria-selected',x===b?'true':'false'); });
+      apply();
+    });
+  });
+  /* live refresh */
+  var desk=window.matchMedia('(min-width: 900px)'), pressed=false;
+  list.addEventListener('pointerdown',function(){ pressed=true; });
+  addEventListener('pointerup',function(){ setTimeout(function(){ pressed=false; },0); });
+  addEventListener('pointercancel',function(){ pressed=false; });
+  function refreshList(){
+    if(desk.matches&&document.getElementById('chSide')) return;   /* the desktop list refreshes itself */
+    if(pressed) return;                                            /* never swap a row while it is being pressed */
+    CH.get('{% url "chat_api_inbox" %}').then(function(j){ if(j.ok&&j.html!==list.__last){ list.__last=j.html; list.innerHTML=j.html; apply(); } });
+  }
+  CH.every(5000,refreshList);
+  document.addEventListener('ch:refresh',function(){ pressed=false; refreshList(); });
+  /* compose sheet (ignores taps for 400 ms after opening) */
+  var sheet=document.getElementById('ibSheet'), openedAt=0;
+  document.getElementById('ibCompose').addEventListener('click',function(){ sheet.classList.add('is-open'); openedAt=Date.now(); });
+  sheet.addEventListener('click',function(e){
+    if(Date.now()-openedAt<400){ e.preventDefault(); return; }
+    if(e.target===sheet) sheet.classList.remove('is-open');
+  },true);
+  document.addEventListener('keydown',function(e){ if(e.key==='Escape') sheet.classList.remove('is-open'); });
+  apply();
+})();
+</script>
+{% endblock %}

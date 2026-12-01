@@ -1,0 +1,244 @@
+{% extends "staff_base.html" %}
+{% load chat_icons %}
+{% block title %}Support desk{% endblock %}
+{% block legacy_css %}{% endblock %}
+{% block page_title %}Support desk{% endblock %}
+{% block page_sub %}Clients talk to the assistant first; pick who to help from the queue · clients see you as “{{ me.name|default:"Support Team" }}”{% endblock %}
+{% block extra_css %}
+{% include "staff/_chat_css.html" %}
+<style>
+.sd-top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;margin-bottom:16px;}
+@media (max-width:1000px){ .sd-top{grid-template-columns:1fr;} }
+.sd-me{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 16px;}
+.sd-me form{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0;}
+.sd-me label{font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--sx-mut);}
+.sd-me .sc-in{width:150px;height:38px;}
+.sd-st{display:flex;gap:4px;padding:4px;border-radius:12px;background:var(--sx-line2);}
+.sd-st button{display:flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:0;border-radius:9px;font:inherit;font-size:13px;font-weight:700;cursor:pointer;color:var(--sx-mut);background:none;}
+.sd-st button[aria-pressed=true]{color:var(--sx-ink);background:var(--sx-card);box-shadow:0 1px 3px rgba(0,0,0,.12);}
+.sd-dot{width:9px;height:9px;border-radius:50%;background:#9ca3af;}
+.sd-dot.ONLINE{background:#16a34a;}.sd-dot.BUSY{background:#f59e0b;}.sd-dot.OFFLINE{background:#9ca3af;}
+.sd-warn{flex-basis:100%;margin:0;padding:8px 12px;border-radius:10px;font-size:13px;color:var(--sx-warn);background:var(--sx-warn-bg);}
+.sd-stats{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start;align-content:flex-start;}
+.sd-stat{min-width:110px;padding:12px 16px;}
+.sd-stat b{display:block;font-size:20px;color:var(--sx-ink);}
+.sd-stat span{font-size:12px;color:var(--sx-mut);}
+.sd-team{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px;}
+.sd-mate{display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;font-size:13px;font-weight:600;color:var(--sx-ink);background:var(--sx-card);border:1px solid var(--sx-line);}
+.sd-mate small{color:var(--sx-mut);font-weight:600;}
+.sd-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;padding:4px;border-radius:12px;background:var(--sx-card);border:1px solid var(--sx-line);width:max-content;max-width:100%;}
+.sd-tabs a{display:flex;align-items:center;gap:6px;padding:8px 14px;border-radius:9px;font-size:13.5px;font-weight:700;color:var(--sx-mut);text-decoration:none!important;}
+.sd-tabs a.is-on{color:#fff;background:linear-gradient(135deg,#0A2470,#061A4F);}
+.sd-tabs i{font-style:normal;min-width:20px;height:20px;padding:0 6px;border-radius:999px;font-size:11px;line-height:20px;text-align:center;color:#0A2470;background:var(--sx-accent);}
+.sd-list{overflow:hidden;}
+.sd-row{display:flex;align-items:center;gap:14px;padding:14px 18px;border-top:1px solid var(--sx-line2);}
+.sd-row:first-child{border-top:0;}
+a.sd-row{color:inherit;text-decoration:none!important;transition:background-color .15s;}
+a.sd-row:hover{background:var(--sx-hover);}
+.sd-m{flex:1;min-width:0;}
+.sd-m b{display:block;font-size:14.5px;color:var(--sx-ink);}
+.sd-m b small{margin-left:6px;font-weight:600;color:var(--sx-mut2);}
+.sd-m p{margin:3px 0 0;font-size:13px;color:var(--sx-mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.sd-m p.is-q{color:var(--sx-ink);font-weight:600;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+.sd-tag{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:800;color:#0A2470;background:#EAF1FD;}
+.sd-tag.is-long{color:#b91c1c;background:#fef2f2;}
+.sd-tag.is-ok{color:#166534;background:#dcfce7;}
+.sd-r{display:flex;align-items:center;gap:8px;flex-shrink:0;}
+.sd-r form{margin:0;}
+.sd-empty{padding:48px 20px;text-align:center;color:var(--sx-mut);}
+.sd-empty b{display:block;margin-bottom:4px;font-size:15px;color:var(--sx-ink);}
+.sd-q{display:flex;gap:8px;max-width:420px;margin-bottom:14px;}
+.sd-rep{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;align-items:start;}
+@media (max-width:1000px){ .sd-rep{grid-template-columns:1fr;} }
+.sd-rep form{padding:16px;display:grid;gap:10px;}
+.sd-rep textarea.sc-in{height:120px;padding:10px 14px;resize:vertical;}
+.sd-rep pre{margin:6px 0 0;font:inherit;font-size:13px;white-space:pre-wrap;color:var(--sx-mut);}
+.sc svg{display:inline-block;}
+.sd-note{margin:0 0 12px;font-size:13.5px;color:var(--sx-mut);}
+.sd-head{background:var(--sx-line2);}
+.sd-row.is-off .sd-m b{color:var(--sx-mut);}
+.sd-row form{display:flex;gap:6px;}
+.sd-texts{margin-top:16px;padding:18px;display:grid;gap:12px;}
+.sd-texts-h{font-size:15px;color:var(--sx-ink);}
+.sd-texts-p{margin:-6px 0 4px;font-size:13px;color:var(--sx-mut);}
+.sd-text{display:grid;grid-template-columns:240px minmax(0,1fr);gap:12px;align-items:start;}
+@media (max-width:800px){ .sd-text{grid-template-columns:1fr;gap:4px;} }
+.sd-text > span{padding-top:9px;font-size:13px;font-weight:700;color:var(--sx-ink);}
+.sd-text i{font-style:normal;margin-left:4px;padding:1px 7px;border-radius:999px;font-size:11px;color:#9C6508;background:#FEF6DD;}
+.sd-text textarea.sc-in{height:auto;min-height:44px;padding:10px 14px;resize:vertical;line-height:1.4;}
+</style>
+{% endblock %}
+{% block page %}
+<div class="sc">
+  <div class="sd-top">
+    <div class="sc-card sd-me">
+      <form method="post" action="{% url 'staff_desk_me' %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <label for="sdName">My name for clients</label>
+        <input class="sc-in" id="sdName" name="name" value="{{ me.name }}" maxlength="20" placeholder="e.g. Emily">
+        <div class="sd-st" role="group" aria-label="My status">
+          <button type="submit" name="status" value="ONLINE" aria-pressed="{% if me.status == 'ONLINE' %}true{% else %}false{% endif %}"><span class="sd-dot ONLINE"></span>Online</button>
+          <button type="submit" name="status" value="BUSY" aria-pressed="{% if me.status == 'BUSY' %}true{% else %}false{% endif %}"><span class="sd-dot BUSY"></span>Busy</button>
+          <button type="submit" name="status" value="OFFLINE" aria-pressed="{% if me.status == 'OFFLINE' %}true{% else %}false{% endif %}"><span class="sd-dot OFFLINE"></span>Offline</button>
+        </div>
+        <button class="sc-btn" type="submit" style="height:38px">Save</button>
+      </form>
+      {% if not me.name %}<p class="sd-warn">Add the first name clients will see (for example “Emily”). Until then your replies show as “Support Team”.</p>{% endif %}
+      {% if me.status != 'ONLINE' %}<p class="sd-warn">You are {{ me.status|lower }}: clients are told our team is not online unless someone else is Online.</p>{% endif %}
+    </div>
+    <div class="sd-stats">
+      <div class="sc-card sd-stat"><b>{{ counts.queue }}</b><span>waiting now</span></div>
+      <div class="sc-card sd-stat"><b>{{ stats.helped }}</b><span>helped today</span></div>
+      <div class="sc-card sd-stat"><b>{{ stats.wait }}</b><span>avg. wait today</span></div>
+      <div class="sc-card sd-stat"><b>{{ stats.rating }}</b><span>rating today</span></div>
+    </div>
+  </div>
+  {% if team %}<div class="sd-team">{% for a in team %}<span class="sd-mate"><span class="sd-dot {{ a.status }}"></span>{{ a.name }}{% if a.me %} (you){% endif %}<small>· {{ a.chats }} chat{{ a.chats|pluralize }}</small></span>{% endfor %}</div>{% endif %}
+
+  <nav class="sd-tabs" aria-label="Support desk">
+    <a href="?tab=queue" class="{% if tab == 'queue' %}is-on{% endif %}">{% icon "hourglass" %}Waiting{% if counts.queue %}<i>{{ counts.queue }}</i>{% endif %}</a>
+    <a href="?tab=mine" class="{% if tab == 'mine' %}is-on{% endif %}">{% icon "comments" %}My chats{% if counts.mine %}<i>{{ counts.mine }}</i>{% endif %}</a>
+    <a href="?tab=calls" class="{% if tab == 'calls' %}is-on{% endif %}">{% icon "phone-back" %}Call requests{% if counts.calls %}<i>{{ counts.calls }}</i>{% endif %}</a>
+    <a href="?tab=all" class="{% if tab == 'all' %}is-on{% endif %}">{% icon "search" %}All chats</a>
+    <a href="?tab=replies" class="{% if tab == 'replies' %}is-on{% endif %}">{% icon "clip" %}Saved replies</a>
+    <a href="?tab=assistant" class="{% if tab == 'assistant' %}is-on{% endif %}">{% icon "robot" %}Assistant</a>
+  </nav>
+
+  <div id="sdBody">
+  {% if tab == 'queue' or tab == 'mine' %}
+  <div class="sc-card sd-list">
+    {% for r in tickets %}
+    <div class="sd-row">
+      <span class="sc-av t{{ r.tone }}">{{ r.initials }}</span>
+      <a class="sd-m" href="{% url 'staff_chat_room' r.t.conversation_id %}" style="color:inherit;text-decoration:none">
+        <b>{{ r.name }}<small>{{ r.phone }}</small></b>
+        {% if r.t.question %}<p class="is-q">“{{ r.t.question }}”</p>{% else %}<p>{{ r.last }}</p>{% endif %}
+      </a>
+      <span class="sd-r">
+        <span class="sd-tag">{{ r.topic }}</span>
+        <span class="sd-tag{% if r.long and tab == 'queue' %} is-long{% endif %}">{% icon "clock" %}{{ r.waited }}</span>
+        {% if r.unread %}<span class="sc-badge">{{ r.unread }}</span>{% endif %}
+        {% if tab == 'queue' %}
+        <form method="post" action="{% url 'staff_ticket_action' r.t.conversation_id %}">{% csrf_token %}<input type="hidden" name="action" value="take">
+          <button class="sc-btn is-gold" type="submit" style="height:38px">Take</button></form>
+        {% else %}
+        <a class="sc-btn" href="{% url 'staff_chat_room' r.t.conversation_id %}" style="height:38px">Open</a>
+        {% endif %}
+      </span>
+    </div>
+    {% empty %}
+    <div class="sd-empty">{% if tab == 'queue' %}<b>Nobody is waiting 🎉</b>Clients who ask for a person appear here, oldest first.{% else %}<b>No open chats</b>Take a client from the Waiting list.{% endif %}</div>
+    {% endfor %}
+  </div>
+
+  {% elif tab == 'calls' %}
+  <div class="sc-card sd-list">
+    {% for c in calls %}
+    <div class="sd-row">
+      <span class="sc-av t{{ c.tone }}">{{ c.initials }}</span>
+      <span class="sd-m"><b>{{ c.name }}<small>{{ c.phone }}</small></b>
+        <p>{{ c.topic }} · prefers {{ c.when }} · asked {{ c.asked }} ago{% if c.req.outcome == 'NO_ANSWER' %} · <b style="display:inline;color:var(--sx-warn)">no answer last time</b>{% endif %}</p>
+        {% if c.req.note %}<p class="is-q">“{{ c.req.note }}”</p>{% endif %}</span>
+      <span class="sd-r">
+        {% if c.req.status == 'OPEN' %}
+        <form method="post" action="{% url 'staff_chat_callback_take' c.req.pk %}">{% csrf_token %}<button class="sc-btn is-gold" type="submit" style="height:38px">Take</button></form>
+        {% else %}
+        <span class="sd-tag is-ok">{{ c.by|default:"Taken" }}</span>
+        {% if c.conv %}<a class="sc-btn" href="{% url 'staff_chat_call_start' c.conv %}" style="height:38px">{% icon "phone" %}In app</a>{% endif %}
+        <a class="sc-btn" href="tel:{{ c.phone }}" style="height:38px">{% icon "phone" %}{{ c.phone }}</a>
+        <form method="post" action="{% url 'staff_chat_callback_done' c.req.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{% url 'staff_chat' %}?tab=calls">
+          <select class="sc-in" name="outcome" style="width:auto;height:38px" aria-label="How did it go"><option value="PHONE">Reached by phone</option><option value="APP">Reached in the app</option><option value="NO_ANSWER">No answer, try later</option></select>
+          <button class="sc-btn" type="submit" style="height:38px">{% icon "check" %}Done</button></form>
+        {% endif %}
+      </span>
+    </div>
+    {% empty %}
+    <div class="sd-empty"><b>No call requests</b>Clients can't ring Support directly: they ask for a call and choose a time.</div>
+    {% endfor %}
+  </div>
+
+  {% elif tab == 'replies' %}
+  <div class="sd-rep">
+    <div class="sc-card sd-list">
+      {% for r in replies %}
+      <div class="sd-row" style="align-items:flex-start">
+        <span class="sd-m"><b>/{{ r.shortcut }}<small>{{ r.title }}</small></b><pre>{{ r.body }}</pre></span>
+        <form method="post" action="{% url 'staff_reply_save' %}">{% csrf_token %}<input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ r.pk }}">
+          <button class="sc-btn" type="submit" style="height:34px;padding:0 12px" aria-label="Delete /{{ r.shortcut }}">{% icon "trash" %}</button></form>
+      </div>
+      {% empty %}
+      <div class="sd-empty"><b>No saved replies yet</b>Add answers your team sends often. In a chat, type “/” to use them.</div>
+      {% endfor %}
+    </div>
+    <form class="sc-card" method="post" action="{% url 'staff_reply_save' %}">{% csrf_token %}
+      <b style="color:var(--sx-ink)">Add or change a saved reply</b>
+      <input class="sc-in" name="shortcut" placeholder="Shortcut, e.g. withdraw" maxlength="30" required>
+      <input class="sc-in" name="title" placeholder="Title, e.g. Withdrawal is being processed" maxlength="80" required>
+      <textarea class="sc-in" name="body" placeholder="The text clients will receive" maxlength="2000" required></textarea>
+      <button class="sc-btn is-gold" type="submit">Save reply</button>
+      <small style="color:var(--sx-mut)">Same shortcut again = replace it. Never ask clients for passwords or codes.</small>
+    </form>
+  </div>
+
+  {% elif tab == 'assistant' %}
+  <p class="sd-note">The assistant answers clients first. Change its buttons, answers and messages here: clients see the change from
+    their next message. Every change shows who made it and when.</p>
+  <div class="sc-card sd-list">
+    <div class="sd-row sd-head"><span class="sd-m"><b>Topics</b><p>Buttons in the main menu, in this order. Typed questions are matched with each topic's words.</p></span>
+      {% if can_edit %}<a class="sc-btn is-gold" href="{% url 'staff_assistant_new' %}" style="height:38px">{% icon "plus" %}Add topic</a>{% endif %}</div>
+    {% for t in topics %}
+    <div class="sd-row{% if not t.active %} is-off{% endif %}">
+      <span class="sd-m"><b>{{ t.label }}{% if not t.active %}<small>off</small>{% elif not t.in_menu %}<small>not in the menu</small>{% endif %}</b>
+        <p>{% if t.kind == 'SMART' %}Smart answer: changes with the client's own data{% elif t.kind == 'ACTION' %}Action button{% else %}{{ t.answer|truncatechars:110 }}{% endif %}
+        {% if t.updated_by %} · edited by <b style="display:inline;font-size:inherit">{{ t.updated_by.agent_profile.name|default:t.updated_by.phone }}</b> {{ t.updated_at|date:"M d, H:i" }}{% endif %}</p></span>
+      <span class="sd-r">
+        {% if can_edit %}
+        <form method="post" action="{% url 'staff_assistant_move' t.key %}">{% csrf_token %}
+          <button class="sc-btn" name="action" value="up" style="height:34px;padding:0 10px" aria-label="Move {{ t.label }} up">↑</button>
+          <button class="sc-btn" name="action" value="down" style="height:34px;padding:0 10px" aria-label="Move {{ t.label }} down">↓</button>
+          <button class="sc-btn" name="action" value="toggle" style="height:34px;padding:0 12px">{% if t.active %}Turn off{% else %}Turn on{% endif %}</button></form>
+        {% endif %}
+        <a class="sc-btn is-gold" href="{% url 'staff_assistant_topic' t.key %}" style="height:34px;padding:0 14px">{% if can_edit %}Edit{% else %}View{% endif %}</a>
+      </span>
+    </div>
+    {% endfor %}
+  </div>
+  <form class="sc-card sd-texts" id="texts" method="post" action="{% url 'staff_assistant_texts' %}">{% csrf_token %}
+    <b class="sd-texts-h">Assistant messages</b>
+    <p class="sd-texts-p">Other things the assistant says. You can use {first_name} in the welcome and {position} in the waiting messages.
+      Leave a box empty to go back to the default text.</p>
+    {% for t in texts %}
+    <label class="sd-text"><span>{{ t.label }}{% if t.row %} <i>changed by {{ t.row.updated_by.agent_profile.name|default:t.row.updated_by.phone|default:"–" }} · {{ t.row.updated_at|date:"M d" }}</i>{% endif %}</span>
+      <textarea class="sc-in" name="{{ t.key }}" rows="2" maxlength="1000" {% if not can_edit %}readonly{% endif %}>{{ t.text }}</textarea></label>
+    {% endfor %}
+    {% if can_edit %}<button class="sc-btn is-gold" type="submit">Save messages</button>{% endif %}
+  </form>
+
+  {% else %}
+  <form class="sd-q" method="get"><input type="hidden" name="tab" value="all">
+    <input class="sc-in" name="q" value="{{ q }}" placeholder="Search phone, name or @username"><button class="sc-btn" type="submit">{% icon "search" %}</button></form>
+  <div class="sc-card sd-list">
+    {% for r in rows %}
+    <a class="sd-row" href="{% url 'staff_chat_room' r.id %}">
+      <span class="sc-av t{{ r.tone }}">{{ r.initials }}</span>
+      <span class="sd-m"><b>{{ r.name }}<small>{{ r.phone }}{% if r.handle %} · @{{ r.handle }}{% endif %}</small></b><p>{{ r.preview }}</p></span>
+      <span class="sd-r"><span class="sd-tag{% if r.state == 'Waiting' %} is-long{% elif r.state != 'Assistant' %} is-ok{% endif %}">{{ r.state }}</span><small style="color:var(--sx-mut2)">{{ r.at|chat_when }}</small>{% if r.unread %}<span class="sc-badge">{{ r.unread }}</span>{% endif %}</span>
+    </a>
+    {% empty %}
+    <div class="sd-empty">{% if q %}No support chats match “{{ q }}”.{% else %}No client has written to Support yet.{% endif %}</div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  </div>
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>
+/* keep the lists fresh every 10 s while visible (not the saved-replies form) */
+{% if tab != 'replies' and tab != 'assistant' %}
+setInterval(function(){ if(document.visibilityState!=='visible') return;
+  fetch(location.href,{credentials:'same-origin'}).then(function(r){ return r.text(); }).then(function(h){
+    var d=new DOMParser().parseFromString(h,'text/html'), n=d.getElementById('sdBody'); if(n) document.getElementById('sdBody').innerHTML=n.innerHTML; });
+},10000);
+{% endif %}
+</script>
+{% endblock %}

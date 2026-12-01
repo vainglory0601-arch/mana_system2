@@ -45,6 +45,22 @@ def loan_amounts(request):
     return {"loan_limits": SimpleLazyObject(_limits)}
 
 
+def _support_unread():
+    """Support desk badge: clients waiting for a person (the assistant handles the rest)."""
+    from chat.models import SupportTicket
+    return SupportTicket.objects.filter(status=SupportTicket.WAITING).count()
+
+
+def _storage_alert():
+    from chat.staff_views import storage_alert
+    return storage_alert()
+
+
+def _pending_scans():
+    from chat.staff_views import pending_scan_count
+    return pending_scan_count()
+
+
 def staff_counts(request):
     """Pending counts for the staff side menu badges. Lazy: only staff pages that show them query."""
     if not request.path.startswith("/staff/"):
@@ -55,4 +71,8 @@ def staff_counts(request):
             lambda: LoanApplication.objects.filter(status__in=["PENDING", "REVIEW"]).count()),
         "nav_pending_withdrawals": SimpleLazyObject(
             lambda: WithdrawalRequest.objects.filter(status="processing").count()),
+        # counts only for staff the Boss allowed on those pages (/admin → Staff accounts)
+        "nav_support_chats": SimpleLazyObject(lambda: _support_unread() if request.user.has_perm("chat.use_support_desk") else 0),
+        "nav_pending_scans": SimpleLazyObject(lambda: _pending_scans() if request.user.has_perm("chat.review_verifications") else 0),
+        "nav_storage_alert": SimpleLazyObject(lambda: _storage_alert() if request.user.is_superuser else False),
     }

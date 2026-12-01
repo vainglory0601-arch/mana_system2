@@ -1,0 +1,74 @@
+{% extends "staff_base.html" %}
+{% load chat_icons %}
+{% block title %}Review · {{ name }}{% endblock %}
+{% block legacy_css %}{% endblock %}
+{% block page_title %}Review face scan{% endblock %}
+{% block page_sub %}{{ name }} · {{ client.phone }}{% if prof %} · @{{ prof.handle }}{% endif %}{% endblock %}
+{% block extra_css %}
+{% include "staff/_chat_css.html" %}
+<style>
+.svd{display:grid;gap:16px;}
+.svd-sec{padding:18px;}
+.svd-sec h3{display:flex;align-items:center;justify-content:space-between;margin:0 0 12px;font-size:13px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--sx-mut);}
+.svd-sec h3 small{text-transform:none;letter-spacing:0;font-weight:600;}
+.svd-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;}
+@media (max-width:760px){ .svd-grid{grid-template-columns:1fr 1fr;} }
+.svd-ph{margin:0;}
+.svd-ph img,.svd-none{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:14px;background:var(--sx-line2);border:1px solid var(--sx-line);}
+.svd-ph.is-id img{object-fit:contain;background:#0b1220;}
+.svd-none{display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--sx-mut);}
+.svd-ph figcaption{margin-top:6px;font-size:12.5px;font-weight:700;color:var(--sx-ink2);text-align:center;}
+.svd-check{margin:0;padding:12px 16px;border-radius:12px;font-size:13px;line-height:19px;color:var(--sx-info);background:var(--sx-info-bg);}
+.svd-acts{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
+@media (max-width:760px){ .svd-acts{grid-template-columns:1fr;} }
+.svd-acts form{padding:18px;display:grid;gap:10px;align-content:start;}
+.svd-acts h4{margin:0;font-size:15px;color:var(--sx-ink);}
+.svd-acts label{display:flex;gap:8px;align-items:flex-start;font-size:13.5px;color:var(--sx-ink2);cursor:pointer;}
+.svd-acts input[type=radio]{margin-top:3px;accent-color:#0A2470;}
+.sc-btn.is-ok{background:#15803D;}
+.sc-btn.is-bad{background:#B91C1C;}
+</style>
+{% endblock %}
+{% block page %}
+<div class="sc svd">
+  <section class="sc-card svd-sec">
+    <h3>Live face scan <small>sent {{ scan.created_at|timesince }} ago · auto-deleted in {{ left }} day{{ left|pluralize }}</small></h3>
+    <div class="svd-grid">
+      <figure class="svd-ph"><img src="{% url 'staff_verify_image' scan.pk 'front' %}" alt="Looking straight"><figcaption>1 · Looking straight</figcaption></figure>
+      <figure class="svd-ph"><img src="{% url 'staff_verify_image' scan.pk 'turn' %}" alt="Head turned"><figcaption>2 · Head turned</figcaption></figure>
+      <figure class="svd-ph"><img src="{% url 'staff_verify_image' scan.pk 'smile' %}" alt="Smiling"><figcaption>3 · Smiling</figcaption></figure>
+    </div>
+  </section>
+  <section class="sc-card svd-sec">
+    <h3>ID on the loan application {% if loan %}<small>{{ loan.full_name }} · {{ loan.identity_name }} {{ loan.identity_number }}</small>{% endif %}</h3>
+    <div class="svd-grid">
+      <figure class="svd-ph is-id">{% if loan.id_front %}<img src="{{ loan.id_front.url }}" alt="ID front">{% else %}<span class="svd-none">No photo</span>{% endif %}<figcaption>ID front</figcaption></figure>
+      <figure class="svd-ph is-id">{% if loan.id_back %}<img src="{{ loan.id_back.url }}" alt="ID back">{% else %}<span class="svd-none">No photo</span>{% endif %}<figcaption>ID back</figcaption></figure>
+      <figure class="svd-ph is-id">{% if loan.selfie_with_id %}<img src="{{ loan.selfie_with_id.url }}" alt="Selfie with ID">{% else %}<span class="svd-none">No photo</span>{% endif %}<figcaption>Selfie with ID</figcaption></figure>
+    </div>
+  </section>
+  <p class="svd-check">Approve only if: the person is clearly live (head turns, smiles), the face matches the ID photo, and the ID card looks real and readable. The face scan photos are deleted as soon as you click either button.</p>
+  <div class="svd-acts">
+    <form method="post" class="sc-card">{% csrf_token %}<input type="hidden" name="action" value="approve">
+      <h4>Face matches a real ID</h4>
+      <button class="sc-btn is-ok" type="submit">{% icon "circle-check" %}Approve · give ✓ badge</button>
+    </form>
+    <form method="post" class="sc-card" id="svdReject">{% csrf_token %}<input type="hidden" name="action" value="reject">
+      <h4>Not approved — reason shown to the client</h4>
+      {% for r in reasons %}<label><input type="radio" name="reason" value="{{ r }}" {% if forloop.first %}checked{% endif %}>{{ r }}</label>{% endfor %}
+      <label><input type="radio" name="reason" value="other">Other:</label>
+      <input class="sc-in" name="other" maxlength="200" placeholder="Write the reason for the client">
+      <button class="sc-btn is-bad" type="submit">{% icon "circle-xmark" %}Reject</button>
+    </form>
+  </div>
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>
+document.querySelector('#svdReject input[name=other]').addEventListener('focus',function(){ document.querySelector('#svdReject input[value=other]').checked=true; });
+document.getElementById('svdReject').addEventListener('submit',function(e){
+  var o=this.querySelector('input[value=other]').checked, t=this.querySelector('input[name=other]').value.trim();
+  if(o&&!t){ e.preventDefault(); alert('Please write the reason.'); }
+});
+</script>
+{% endblock %}

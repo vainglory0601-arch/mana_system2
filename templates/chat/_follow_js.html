@@ -1,0 +1,17 @@
+<script>
+/* Follow / Following buttons: <button data-follow="handle" aria-pressed="true|false"> */
+(function(){
+  'use strict';
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('[data-follow]'); if(!b) return;
+    e.preventDefault(); e.stopPropagation(); if(b.disabled) return; b.disabled=true;
+    CH.post('{% url "chat_api_follow" "__H__" %}'.replace('__H__',encodeURIComponent(b.dataset.follow)),{}).then(function(j){
+      b.disabled=false; if(!j.ok){ CH.toast(j.error||'Please try again.'); return; }
+      b.setAttribute('aria-pressed',j.following?'true':'false');
+      b.querySelector('[data-label]').textContent=j.following?'Following':'Follow';
+      var c=document.querySelector('[data-followers]'); if(c) c.textContent=j.followers;
+      CH.toast(j.following?'You follow '+(b.dataset.name||'them')+' now':'Unfollowed');
+    }).catch(function(){ b.disabled=false; CH.toast('No connection.'); });
+  });
+})();
+</script>

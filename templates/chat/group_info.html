@@ -1,0 +1,161 @@
+{% extends "chat/_base.html" %}
+{% load chat_icons %}
+{% block chat_title %}{{ conv.title }}{% endblock %}
+
+{% block chat_css %}
+<style>
+.gi-top{padding-bottom:96px;text-align:center;}
+.gi-top .ch-av{margin:12px auto 0;box-shadow:0 0 0 4px rgba(255,255,255,.12);font-size:40px;}
+.gi-top h1{margin:14px 0 2px;font-size:24px;font-weight:800;color:#fff;letter-spacing:-.02em;}
+.gi-card{margin:-70px 16px 0;padding:16px 12px;}
+.gi-acts{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;}
+.gi-act{display:flex;flex-direction:column;align-items:center;gap:7px;padding:4px 0;border:0;background:none;font-size:12px;font-weight:700;color:var(--ch-ink2);}
+.gi-act span:first-child{width:50px;height:50px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--ch-primary);background:var(--ch-tint);transition:transform .15s;}
+.gi-act:active span:first-child{transform:scale(.92);}
+.gi-act.is-gold span:first-child{color:#0A2470;background:linear-gradient(to top right,#E9B52A,#FCE27A);}
+.gi-act.is-muted span:first-child{color:#fff;background:var(--ch-mut2);}
+.gi-act form{display:contents;}
+.gi-act[disabled]{opacity:.4;}
+.gi-sec{margin:14px 16px 0;padding:16px 18px;}
+.gi-sec dt{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ch-mut2);}
+.gi-sec dd{margin:4px 0 0;font-size:14.5px;line-height:21px;color:var(--ch-ink);white-space:pre-wrap;overflow-wrap:anywhere;}
+.gi-sec dd + dt{margin-top:14px;}
+.gi-link{display:flex;align-items:center;gap:8px;margin-top:6px;}
+.gi-link code{flex:1;min-width:0;padding:10px 12px;border-radius:12px;font:600 12.5px/1.3 ui-monospace,monospace;color:var(--ch-primary);background:var(--ch-tint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.gi-pin{display:flex;gap:10px;align-items:flex-start;}
+.gi-pin svg{margin-top:3px;color:var(--ch-gold-dk);font-size:13px;}
+.gi-req{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:14px 16px 0;padding:12px 16px;border-radius:18px;font-size:13.5px;font-weight:700;color:#065f46;background:#ecfdf5;border:1px solid #a7f3d0;}
+.gi-list{margin:0 12px;padding:6px;}
+.gi-role{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:800;color:var(--ch-gold-dk);background:#FEF6DD;flex-shrink:0;}
+.gi-role.is-admin{color:var(--ch-primary);background:var(--ch-tint);}
+.gi-role.is-ro{color:var(--ch-bad);background:#fef2f2;}
+.gi-role svg{height:10px;}
+.gi-more{width:36px;height:36px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;font-size:15px;color:var(--ch-mut2);background:none;flex-shrink:0;}
+.gi-menu{display:none;gap:8px;flex-wrap:wrap;padding:0 14px 12px 70px;}
+.gi-menu.is-on{display:flex;}
+.gi-menu form{margin:0;}
+.gi-add{display:none;margin:14px 16px 0;padding:16px;}
+.gi-add.is-on{display:block;}
+.gi-leave{margin:18px 16px 24px;}
+.gi-leave p{margin:8px 6px 0;font-size:12px;color:var(--ch-mut2);text-align:center;}
+</style>
+{% endblock %}
+
+{% block chat_body %}
+<header class="ch-top gi-top">
+  <div class="ch-bar">
+    <a class="ch-ib" href="{% url 'chat_room' conv.pk %}" aria-label="Back to chat">{% icon "back" %}</a>
+    <span class="ch-bar-t">Group info</span>
+    {% if can_info %}<a class="ch-ib" href="{% url 'chat_group_settings' conv.pk %}" aria-label="Edit group">{% icon "pen" %}</a>{% else %}<span class="ch-ib is-ghost"></span>{% endif %}{# the only Edit button #}
+  </div>
+  {% include "chat/_group_av.html" with g=head size=104 %}
+  <h1>{{ conv.title }}</h1>
+  <p class="ch-sub">{{ head.sub }}</p>
+</header>
+
+<div class="ch-card gi-card" data-rise>
+  <div class="gi-acts">
+    <a class="gi-act" href="{% url 'chat_room' conv.pk %}"><span>{% icon "comment-dots" %}</span><span>Chat</span></a>
+    <form method="post" action="{% url 'chat_group_action' conv.pk %}">{% csrf_token %}<input type="hidden" name="action" value="mute">
+      <button type="submit" class="gi-act{% if mine.muted %} is-muted{% endif %}"><span>{% if mine.muted %}{% icon "bell" %}{% else %}{% icon "bell-slash" %}{% endif %}</span><span>{% if mine.muted %}Unmute{% else %}Mute{% endif %}</span></button></form>
+    <button type="button" class="gi-act is-gold" id="giAddBtn" {% if not can_add %}disabled title="Only admins can add members"{% endif %}><span>{% icon "user-plus" %}</span><span>Add</span></button>
+    <a class="gi-act" href="#giLeave"><span>{% icon "leave" %}</span><span>Leave</span></a>
+  </div>
+</div>
+
+{% if is_admin and requests %}<a class="gi-req" data-rise href="{% url 'chat_group_settings' conv.pk %}#requests"><span>{% icon "user-plus" %} {{ requests }} join request{{ requests|pluralize }} waiting</span>{% icon "right" %}</a>{% endif %}
+
+{% if can_add %}
+<div class="ch-card gi-add" id="giAdd">
+  <form method="post" action="{% url 'chat_group_action' conv.pk %}">{% csrf_token %}<input type="hidden" name="action" value="add">
+    {% include "chat/_picker.html" with exclude=member_handles max_pick=room_left %}
+    <button class="ch-btn is-gold is-full" style="margin-top:12px" id="giAddGo" type="submit" disabled>Add to group</button>
+  </form>
+</div>
+{% endif %}
+
+{% if conv.description or pinned or invite_url %}
+<dl class="ch-card gi-sec" data-rise>
+  {% if conv.description %}<dt>About</dt><dd>{{ conv.description }}</dd>{% endif %}
+  {% if pinned %}<dt>Pinned message</dt><dd class="gi-pin">{% icon "pin" %}<span>{% if pinned.who %}<b>{{ pinned.who }}:</b> {% endif %}{{ pinned.text }}</span></dd>{% endif %}
+  {% if invite_url %}<dt>Invite link</dt><dd><div class="gi-link"><code id="giLink">{{ invite_url }}</code><button type="button" class="ch-btn is-sm" data-copy="{{ invite_url }}">Copy</button></div></dd>{% endif %}
+</dl>
+{% endif %}
+
+<div class="ch-pad"><p class="ch-sec"><span>{{ members|length }} member{{ members|length|pluralize }}</span><span style="font-weight:600;color:var(--ch-mut)">max {{ max }}</span></p></div>
+<div class="ch-card gi-list">
+  {% for p in members %}
+  <div data-rise>
+    <div class="ch-row" data-member-row data-id="{{ p.id }}" data-handle="{{ p.handle }}" data-title="{{ p.name }}" data-role="{{ p.role }}"
+         data-me="{{ p.me|yesno:'1,0' }}" data-restricted="{{ p.restricted|yesno:'1,0' }}">
+      <a href="{% url 'chat_profile' p.handle %}" style="display:contents">
+        <span class="ch-av {% if p.photo %}is-photo{% else %}t{{ p.tone }}{% endif %}" style="--s:44px;{% if p.photo %}background-image:url('{{ p.photo }}');{% endif %}">{{ p.initials }}{% if p.online %}<span class="ch-on"></span>{% endif %}</span>
+        <span class="ch-row-m"><span class="ch-row-t"><b>{{ p.name }}{% if p.me %} (you){% endif %}</b>{% if p.verified %}{% icon "circle-check" "ch-vf" %}{% endif %}</span><span class="ch-row-p">{% if p.restricted %}read only · {% endif %}{% if p.online %}online{% else %}@{{ p.handle }}{% endif %}</span></span>
+      </a>
+      {% if p.role == 'OWNER' %}<span class="gi-role">{% icon "crown" %}Owner</span>{% elif p.role == 'ADMIN' %}<span class="gi-role is-admin">Admin</span>{% elif p.restricted %}<span class="gi-role is-ro">{% icon "ban" %}Restricted</span>{% endif %}
+      {% if not p.me and is_admin and p.role != 'OWNER' and not p.admin or not p.me and is_owner and p.role != 'OWNER' %}
+      <button type="button" class="gi-more" data-more aria-label="Options for {{ p.name }}" aria-haspopup="menu">{% icon "more" %}</button>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<form class="gi-leave" id="giLeave" method="post" action="{% url 'chat_group_action' conv.pk %}" data-confirm="Leave “{{ conv.title }}”? You will stop getting its messages." data-rise>{% csrf_token %}<input type="hidden" name="action" value="leave">
+  <button class="ch-btn is-bad is-full" type="submit">{% icon "leave" %}Leave group</button>
+  {% if is_owner %}<p>You are the owner. If you leave, an admin (or the longest member) becomes the owner.</p>{% endif %}
+</form>
+{% endblock %}
+
+{% block chat_js %}
+<script>
+(function(){
+  document.querySelectorAll('form[data-confirm]').forEach(function(f){
+    f.addEventListener('submit',function(e){ if(f.__ok) return; e.preventDefault();
+      CH.confirm({title:'Are you sure?',text:f.dataset.confirm,ok:'Leave group',bad:true}).then(function(yes){ if(yes){ f.__ok=true; f.submit(); } }); });
+  });
+  /* member menu like Telegram: right-click a member (computer), hold (phone) or tap ⋯ */
+  var IS_OWNER={{ is_owner|yesno:"true,false" }}, IS_ADMIN={{ is_admin|yesno:"true,false" }};
+  var ACT='{% url "chat_group_action" conv.pk %}', PROFILE='{% url "chat_profile" "x" %}'.slice(0,-2);
+  var IC={user:'{% icon "user" %}',crown:'{% icon "crown" %}',ban:'{% icon "ban" %}',check:'{% icon "circle-check" %}',out:'{% icon "user-minus" %}'};
+  function post(action,user){
+    var f=document.createElement('form'); f.method='post'; f.action=ACT;
+    [['csrfmiddlewaretoken','{{ csrf_token }}'],['action',action],['user',user]].forEach(function(kv){
+      var i=document.createElement('input'); i.type='hidden'; i.name=kv[0]; i.value=kv[1]; f.appendChild(i); });
+    document.body.appendChild(f); f.submit();
+  }
+  function memberMenu(row,at){
+    var d=row.dataset, items=[];
+    if(d.me==='1') return;
+    var isOwnerRow=d.role==='OWNER', isAdminRow=d.role==='ADMIN';
+    items.push({k:'profile',icon:IC.user,t:'View profile'});
+    if(IS_OWNER&&!isOwnerRow) items.push({k:isAdminRow?'demote':'promote',icon:IC.crown,t:isAdminRow?'Remove admin':'Promote to admin'});
+    if(IS_ADMIN&&d.role==='MEMBER') items.push({k:d.restricted==='1'?'unrestrict':'restrict',icon:d.restricted==='1'?IC.check:IC.ban,t:d.restricted==='1'?'Unrestrict user':'Restrict user'});
+    if(!isOwnerRow&&(IS_OWNER||(IS_ADMIN&&!isAdminRow))) items.push({k:'remove',icon:IC.out,t:'Remove from group',bad:true});
+    return CH.menu(items,{x:at.x,y:at.y,touch:at.touch,title:d.title}).then(function(k){
+      if(!k) return;
+      if(k==='profile'){ location.href=PROFILE+encodeURIComponent(d.handle)+'/'; return; }
+      var ask={remove:{title:'Remove '+d.title+'?',text:d.title+' will leave the group and stop getting its messages.',ok:'Remove',bad:true},
+        restrict:{title:'Restrict '+d.title+'?',text:d.title+' can still read the group but cannot send messages, photos or files until you unrestrict them.',ok:'Restrict',bad:true}}[k];
+      return (ask?CH.confirm(ask):Promise.resolve(true)).then(function(yes){ if(yes) post(k,d.id); });
+    });
+  }
+  CH.hold('[data-member-row]',memberMenu);
+  document.querySelectorAll('[data-more]').forEach(function(b){
+    b.addEventListener('click',function(e){ e.preventDefault(); var r=b.getBoundingClientRect();
+      memberMenu(b.closest('[data-member-row]'),{x:r.right-220,y:r.bottom+4,touch:!matchMedia('(hover: hover) and (pointer: fine)').matches}); });
+  });
+  document.querySelectorAll('[data-copy]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var t=b.dataset.copy;
+      (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){ CH.toast('Invite link copied'); },function(){ prompt('Copy this link:',t); });
+    });
+  });
+  var btn=document.getElementById('giAddBtn'), panel=document.getElementById('giAdd');
+  if(btn&&panel){
+    btn.addEventListener('click',function(){ panel.classList.toggle('is-on'); if(panel.classList.contains('is-on')){ panel.scrollIntoView({behavior:'smooth',block:'start'}); document.getElementById('pkQ').focus({preventScroll:true}); } });
+    document.getElementById('pk').addEventListener('pick',function(e){ var g=document.getElementById('giAddGo'); g.disabled=!e.detail.count; g.textContent=e.detail.count?'Add '+e.detail.count+' to group':'Add to group'; });
+  }
+})();
+</script>
+{% endblock %}

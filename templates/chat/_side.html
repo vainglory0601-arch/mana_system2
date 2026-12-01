@@ -1,0 +1,190 @@
+{% load chat_icons static %}{% if show %}
+<style>
+/* ── Desktop: chat list on the left, the open page on the right (Telegram-style) ── */
+.ch-side{display:none;}
+@media (min-width:900px){
+  html body .ch:has(> .ch-side){display:grid;grid-template-columns:clamp(300px,30vw,420px) minmax(0,1fr);padding:0;min-height:100dvh;}
+  body:has(.ch-side) .ch-toast{left:calc(50% + clamp(300px,30vw,420px)/2);max-width:calc(100% - clamp(300px,30vw,420px) - 40px);}
+  .ch:has(> .ch-side) .ch-main{position:relative;min-width:0;display:flex;justify-content:center;align-items:flex-start;padding:32px 24px;
+    background:url("{% static 'chat/wallpaper.svg' %}") 0 0/480px repeat,linear-gradient(160deg,#dfe7f5 0%,#eef1f7 45%,#f6efdc 100%);}
+  .ch:has(> .ch-side) .ch-app{border-radius:28px;}
+  .ch-side{position:sticky;top:0;z-index:2;height:100vh;height:100dvh;display:flex;flex-direction:column;min-width:0;background:#fff;border-right:1px solid var(--ch-line2);}
+}
+.sd-top{display:flex;align-items:center;gap:10px;padding:12px 14px 8px;}
+.sd-ib{width:42px;height:42px;border-radius:50%;border:0;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:17px;color:var(--ch-mut2);background:none;transition:background-color .15s,color .15s;}
+.sd-ib:hover,.sd-ib[aria-expanded=true]{background:var(--ch-bg);color:var(--ch-primary);}
+.sd-search{position:relative;flex:1;min-width:0;}
+.sd-search svg{position:absolute;left:14px;top:50%;transform:translateY(-50%);font-size:13px;color:var(--ch-mut);pointer-events:none;}
+html #chRoot .sd-search input{width:100%;height:42px;padding:0 14px 0 38px;border-radius:999px;border:1.5px solid transparent!important;outline:0;font-size:14px;
+  color:var(--ch-ink)!important;background:var(--ch-field)!important;box-shadow:none!important;transition:border-color .15s,background-color .15s;}
+html #chRoot .sd-search input:focus{border-color:var(--ch-primary)!important;background:#fff!important;}
+html #chRoot .sd-search input::placeholder{color:var(--ch-mut)!important;}
+.sd-tabs{display:flex;gap:2px;padding:0 10px;border-bottom:1px solid var(--ch-line);}
+.sd-tabs button{position:relative;flex:1;height:40px;border:0;background:none;font-size:13px;font-weight:700;color:var(--ch-mut2);border-radius:10px 10px 0 0;}
+.sd-tabs button:hover{background:#f8fafc;}
+.sd-tabs button[aria-selected=true]{color:var(--ch-primary);}
+.sd-tabs button[aria-selected=true]::after{content:'';position:absolute;left:22%;right:22%;bottom:0;height:3px;border-radius:3px 3px 0 0;background:linear-gradient(90deg,#E9B52A,#FCE27A);}
+.sd-tabs b{display:inline-block;min-width:18px;margin-left:4px;padding:0 5px;border-radius:999px;font-size:10.5px;line-height:17px;color:#0A2470;background:var(--ch-gold);}
+.sd-list{flex:1;min-height:0;overflow-y:auto;padding:6px 8px 80px;scrollbar-width:thin;overscroll-behavior:contain;}
+.sd-list .ch-row{padding:9px 10px;border-radius:14px;}
+.sd-list .ch-row .ch-av{--s:48px!important;}
+.sd-list .ch-row.is-active,.sd-list .ch-row.is-active:hover{background:linear-gradient(135deg,#0A2470,#061A4F);}
+.sd-list .ch-row.is-active .ch-row-t,.sd-list .ch-row.is-active .ch-row-p{color:#fff;}
+.sd-list .ch-row.is-active .ch-row-p{color:rgba(234,241,253,.78);}
+.sd-list .ch-row.is-active time{color:var(--ch-gold-lt);}
+.sd-list .ch-row.is-active .ch-vf{color:#FCE27A;}
+.sd-list .ch-row.is-active .ch-tag{color:#0A2470;background:var(--ch-gold-lt);}
+.sd-list .ch-row.is-active .ch-on{border-color:#0A2470;}
+.sd-list .ch-row.is-active .ch-badge{color:#0A2470;background:#fff;}
+.sd-list .ch-row:focus-visible{outline:2px solid var(--ch-gold);outline-offset:-2px;}
+.sd-empty{padding:40px 20px;text-align:center;font-size:13.5px;color:var(--ch-mut2);}
+.sd-skel{padding:6px 8px;}
+.sd-fab{position:absolute;right:18px;bottom:18px;width:54px;height:54px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;font-size:19px;
+  color:#0A2470;background:linear-gradient(to top right,#E9B52A,#FCE27A);box-shadow:0 12px 24px -10px rgba(201,141,18,.8);transition:transform .15s;}
+.sd-fab:hover{transform:scale(1.05);}
+.sd-fab:active{transform:scale(.95);}
+/* menus: small popovers (no blur), close on outside click / Esc */
+.sd-pop{position:absolute;z-index:5;min-width:250px;padding:8px;border-radius:18px;background:#fff;border:1px solid var(--ch-line2);
+  box-shadow:0 24px 48px -16px rgba(4,14,43,.35);opacity:0;visibility:hidden;transform:scale(.96);transition:opacity .16s,transform .16s var(--ch-ease),visibility 0s linear .16s;}
+.sd-pop.is-open{opacity:1;visibility:visible;transform:none;transition:opacity .16s,transform .16s var(--ch-ease);}
+.sd-menu{left:14px;top:58px;transform-origin:top left;}
+.sd-new{right:18px;bottom:82px;transform-origin:bottom right;}
+.sd-me{display:flex;align-items:center;gap:12px;margin-bottom:6px;padding:10px 10px 12px;border-bottom:1px solid var(--ch-line);}
+.sd-me .ch-av{--s:44px;}
+.sd-me b{display:block;font-size:15px;color:var(--ch-ink);max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.sd-me small{display:block;font-size:12.5px;color:var(--ch-mut2);}
+.sd-it{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border:0;border-radius:12px;background:none;font-size:14px;font-weight:600;color:var(--ch-ink2)!important;text-align:left;}
+.sd-it:hover,.sd-it:focus-visible{background:var(--ch-bg);outline:0;}
+.sd-it svg{width:18px;font-size:15px;color:var(--ch-primary);}
+.sd-it.is-gold svg{color:var(--ch-gold-hv);}
+.sd-sep{height:1px;margin:6px 4px;background:var(--ch-line);}
+/* the list stays still while the right side changes (desktop, inside the chat) */
+::view-transition-group(ch-side){animation:none;}
+::view-transition-old(ch-side){animation:none;opacity:0;}
+::view-transition-new(ch-side){animation:none;}
+@media (prefers-reduced-motion:reduce){ .sd-pop{transition:none;} }
+</style>
+<aside class="ch-side" id="chSide" aria-label="Chats">
+  <div class="sd-top">
+    <button type="button" class="sd-ib" id="sdMenuB" aria-label="Menu" aria-haspopup="menu" aria-expanded="false" aria-controls="sdMenu">{% icon "bars" %}</button>
+    <label class="sd-search">{% icon "search" %}<input type="search" id="sdQ" placeholder="Search chats" aria-label="Search chats" autocomplete="off"></label>
+  </div>
+  <div class="sd-tabs" role="tablist" id="sdTabs">
+    <button type="button" role="tab" aria-selected="true" data-tab="all">All</button>
+    <button type="button" role="tab" aria-selected="false" data-tab="unread">Unread<b id="sdUn" hidden></b></button>
+    <button type="button" role="tab" aria-selected="false" data-tab="groups">Groups</button>
+  </div>
+  <nav class="sd-list" id="sdList" data-active="{{ active|default:'' }}"{% if rows is not None %} data-loaded="1"{% endif %}>{% if rows is not None %}{% include "chat/_rows.html" with rows=rows side=1 active=active %}{% endif %}</nav>
+  <p class="sd-empty" id="sdEmpty" hidden></p>
+  <button type="button" class="sd-fab" id="sdFabB" aria-label="New chat or group" aria-haspopup="menu" aria-expanded="false" aria-controls="sdNew">{% icon "pen-line" %}</button>
+
+  <div class="sd-pop sd-menu" id="sdMenu" role="menu" aria-label="Menu">
+    <a class="sd-me" href="{% url 'chat_me' %}" role="menuitem">
+      <span class="ch-av {% if me.photo %}is-photo{% else %}t{{ me.tone }}{% endif %}" {% if me.photo %}style="background-image:url('{{ me.photo }}')"{% endif %} aria-hidden="true">{{ me.initials }}</span>
+      <span><b>{{ me.name }}{% if me.verified %} {% icon "circle-check" "ch-vf" %}{% endif %}</b><small>@{{ me.handle }}</small></span>
+    </a>
+    <a class="sd-it" href="{% url 'chat_me' %}" role="menuitem">{% icon "circle-user" %}Edit my chat profile</a>
+    <a class="sd-it" href="{% url 'chat_people' %}" role="menuitem">{% icon "user-group" %}People</a>
+    <a class="sd-it" href="{% url 'chat_people' %}?tab=following" role="menuitem">{% icon "user-check" %}Following</a>
+    <a class="sd-it" href="{% url 'chat_group_new' %}" role="menuitem">{% icon "users" %}New group</a>
+    <a class="sd-it" href="{% url 'chat_support' %}" role="menuitem">{% icon "headset" %}Message Support</a>
+    {% if not me.verified %}<a class="sd-it is-gold" href="{% url 'chat_verify' %}" role="menuitem">{% icon "circle-check" %}Get verified</a>{% endif %}
+    <div class="sd-sep"></div>
+    <a class="sd-it" href="{% url 'dashboard' %}" role="menuitem">{% icon "house" %}Back to my account</a>
+  </div>
+  <div class="sd-pop sd-new" id="sdNew" role="menu" aria-label="New">
+    <a class="sd-it" href="{% url 'chat_people' %}" role="menuitem">{% icon "user-plus" %}New chat</a>
+    <a class="sd-it" href="{% url 'chat_group_new' %}" role="menuitem">{% icon "users" %}New group</a>
+    <a class="sd-it" href="{% url 'chat_support' %}" role="menuitem">{% icon "headset" %}Message Support</a>
+  </div>
+</aside>
+<script type="speculationrules">{"prefetch":[{"source":"document","where":{"selector_matches":".ch-side a.ch-row"},"eagerness":"moderate"}]}</script>
+<script>
+(function(){
+  'use strict';
+  var side=document.getElementById('chSide'), list=document.getElementById('sdList'), q=document.getElementById('sdQ');
+  var empty=document.getElementById('sdEmpty'), un=document.getElementById('sdUn'), active=list.dataset.active;
+  var wide=window.matchMedia('(min-width: 900px)');
+  function remember(){ try{ document.cookie='ch_wide='+(wide.matches?'1':'0')+';path=/;max-age=31536000;samesite=lax'; }catch(e){} }
+  remember(); wide.addEventListener&&wide.addEventListener('change',function(){ remember(); if(wide.matches) refresh(); });
+  var st={}; try{ st=JSON.parse(sessionStorage.getItem('ch-side')||'{}'); }catch(e){}
+  var tab=st.tab||'all'; q.value=st.q||'';
+  function save(){ try{ sessionStorage.setItem('ch-side',JSON.stringify({tab:tab,q:q.value,top:list.scrollTop})); }catch(e){} }
+  function apply(){
+    var term=q.value.trim().toLowerCase(), shown=0, unread=0;
+    list.querySelectorAll('.ch-row').forEach(function(r){
+      r.classList.toggle('is-active',r.dataset.id===active);
+      if(+r.dataset.unread>0&&!r.querySelector('.is-muted')) unread++;
+      var ok=(!term||r.dataset.name.indexOf(term)>-1)&&(tab==='all'||(tab==='unread'&&+r.dataset.unread>0)||(tab==='groups'&&r.dataset.kind==='GROUP'));
+      r.hidden=!ok; if(ok) shown++;
+    });
+    un.hidden=!unread; un.textContent=unread;
+    empty.hidden=!!shown||!list.dataset.loaded;
+    empty.textContent=term?'No chats match “'+q.value.trim()+'”':(tab==='unread'?'You are all caught up.':(tab==='groups'?'No groups yet. Use the pen button to create one.':'No chats yet.'));
+    document.querySelectorAll('#sdTabs button').forEach(function(b){ b.setAttribute('aria-selected',b.dataset.tab===tab?'true':'false'); });
+  }
+  apply();
+  /* same scroll position as on the last chat page (before the first paint, so nothing jumps) */
+  if(st.top) list.scrollTop=st.top;
+  q.addEventListener('input',function(){ apply(); save(); });
+  q.addEventListener('keydown',function(e){
+    if(e.key==='Enter'){ var r=list.querySelector('.ch-row:not([hidden])'); if(r){ e.preventDefault(); r.click(); } }
+    if(e.key==='Escape'&&q.value){ q.value=''; apply(); save(); }
+  });
+  document.getElementById('sdTabs').addEventListener('click',function(e){ var b=e.target.closest('button'); if(!b) return; tab=b.dataset.tab; apply(); save(); });
+  list.addEventListener('scroll',function(){ clearTimeout(list.__t); list.__t=setTimeout(save,120); },{passive:true});
+  addEventListener('pagehide',save);
+  var last='', pressed=false;
+  /* never swap the rows while one is being pressed (the click would land on a replaced row and get lost) */
+  list.addEventListener('pointerdown',function(){ pressed=true; });
+  addEventListener('pointerup',function(){ setTimeout(function(){ pressed=false; },0); });
+  addEventListener('pointercancel',function(){ pressed=false; });
+  function refresh(){
+    if(!wide.matches||document.visibilityState!=='visible'||pressed) return;
+    if(!list.querySelector('.ch-row')&&!list.dataset.loaded) list.innerHTML=CH.skel(6);
+    CH.get('{% url "chat_api_inbox" %}?side=1').then(function(j){
+      if(!j.ok) return; list.dataset.loaded='1';
+      if(j.html!==last){ var top=list.scrollTop; last=j.html; list.innerHTML=j.html; apply(); list.scrollTop=top; }
+    });
+  }
+  if(wide.matches&&!list.querySelector('.ch-row')) refresh();
+  document.addEventListener('ch:refresh',function(){ last=''; pressed=false; refresh(); });
+  CH.every(5000,refresh);
+  window.CHside={refresh:refresh};
+  /* Alt + ↑ / ↓ : previous / next chat */
+  document.addEventListener('keydown',function(e){
+    if(!wide.matches||!e.altKey||(e.key!=='ArrowUp'&&e.key!=='ArrowDown')) return;
+    var rows=Array.prototype.filter.call(list.querySelectorAll('.ch-row'),function(r){ return !r.hidden; });
+    var i=rows.findIndex(function(r){ return r.dataset.id===active; }), n=rows[i+(e.key==='ArrowUp'?-1:1)]||rows[i<0?0:i];
+    if(n&&n.dataset.id!==active){ e.preventDefault(); n.click(); }
+  });
+  /* menus */
+  function pop(btn,menu){
+    var at=0;
+    function close(){ menu.classList.remove('is-open'); btn.setAttribute('aria-expanded','false'); }
+    btn.addEventListener('click',function(){
+      var open=!menu.classList.contains('is-open'); document.querySelectorAll('.sd-pop.is-open').forEach(function(m){ m.classList.remove('is-open'); });
+      menu.classList.toggle('is-open',open); btn.setAttribute('aria-expanded',open?'true':'false'); at=Date.now();
+      if(open){ var f=menu.querySelector('a,button'); if(f) f.focus({preventScroll:true}); }
+    });
+    menu.addEventListener('click',function(e){ if(Date.now()-at<400){ e.preventDefault(); } },true);
+    document.addEventListener('click',function(e){ if(!menu.contains(e.target)&&!btn.contains(e.target)) close(); });
+    document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&menu.classList.contains('is-open')){ close(); btn.focus(); } });
+  }
+  pop(document.getElementById('sdMenuB'),document.getElementById('sdMenu'));
+  pop(document.getElementById('sdFabB'),document.getElementById('sdNew'));
+  /* keep the list still during the page change only when the next page has it too */
+  function chatPage(u){ try{ var p=new URL(u,location.href).pathname; return p.indexOf('/chat/')===0&&!/\/call\b|\/call\//.test(p)&&p!=='/chat/setup/'; }catch(e){ return false; } }
+  if(wide.matches) side.style.viewTransitionName='ch-side';
+  addEventListener('pageswap',function(e){ var to=e.activation&&e.activation.entry&&e.activation.entry.url; if(!to||!chatPage(to)) side.style.viewTransitionName='none'; });
+  addEventListener('pagereveal',function(e){
+    if(!e.viewTransition) return;
+    if(!e.viewTransition.types||!e.viewTransition.types.has('rise')){ side.style.viewTransitionName='none'; return; }
+    /* chat to chat on a computer: switch instantly like Telegram. An animation would ignore clicks while it runs,
+       so a quick second click on the list would be lost. */
+    var from=''; try{ var a=window.navigation&&navigation.activation; from=a&&a.from&&a.from.url?new URL(a.from.url).pathname:''; }catch(x){}
+    if(wide.matches&&/^\/chat\/(c\/\d+\/)?$/.test(location.pathname)&&/^\/chat\/(c\/\d+\/)?$/.test(from)) { e.viewTransition.ready.catch(function(){}); e.viewTransition.skipTransition(); }
+  });
+})();
+</script>
+{% endif %}

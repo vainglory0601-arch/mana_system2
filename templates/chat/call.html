@@ -1,0 +1,83 @@
+{% extends "chat/_base.html" %}
+{% load chat_icons %}
+{% block chat_title %}Voice call{% endblock %}
+{% block app_class %}cl{% endblock %}
+{% block chat_banner %}{% endblock %}
+
+{% block chat_css %}
+<style>
+.ch-app.cl{display:flex;flex-direction:column;align-items:center;justify-content:space-between;text-align:center;color:#fff;padding:0 24px calc(36px + env(safe-area-inset-bottom,0px));
+  background:radial-gradient(120% 70% at 50% 0%,#0A2470 0%,#061A4F 45%,#040E2B 100%);}
+.cl-head{width:100%;padding-top:18px;display:flex;align-items:center;justify-content:space-between;}
+.cl-lock{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:rgba(234,241,253,.6);}
+.cl-lock svg{font-size:11px;}
+.cl-mid{display:flex;flex-direction:column;align-items:center;}
+.cl-ring{position:relative;width:148px;height:148px;margin-bottom:26px;}
+.cl-ring .ch-av{--s:148px;position:relative;z-index:1;box-shadow:0 0 0 5px rgba(255,255,255,.1),0 24px 50px -16px rgba(0,0,0,.6);}
+.cl-wave{position:absolute;inset:0;border-radius:50%;border:2px solid rgba(233,181,42,.55);opacity:0;}
+.is-ringing .cl-wave{animation:clWave 2.4s ease-out infinite;}
+.is-ringing .cl-wave:nth-child(2){animation-delay:.8s;}
+.is-ringing .cl-wave:nth-child(3){animation-delay:1.6s;}
+@keyframes clWave{0%{transform:scale(1);opacity:.8}100%{transform:scale(1.75);opacity:0}}
+.cl-mid h1 .ch-vf{height:20px;vertical-align:-1px;}
+.cl-mid h1{margin:0;font-size:28px;line-height:34px;font-weight:800;letter-spacing:-.02em;color:#fff;}
+.cl-st{margin-top:8px;min-height:22px;font-size:15px;font-weight:600;color:var(--ch-gold-lt);font-variant-numeric:tabular-nums;}
+.cl-st.is-muted{color:rgba(234,241,253,.65);}
+.cl-err{max-width:300px;margin-top:14px;padding:10px 14px;border-radius:14px;font-size:13px;line-height:18px;color:#fecaca;background:rgba(220,38,38,.15);display:none;}
+.cl-err.is-on{display:block;}
+.cl-sound{display:none;margin-top:14px;}
+.cl-sound.is-on{display:inline-flex;}
+.cl-ctrls{display:flex;justify-content:center;gap:28px;}
+.cl-b{display:flex;flex-direction:column;align-items:center;gap:8px;border:0;background:none;color:rgba(234,241,253,.85);font-size:12.5px;font-weight:700;}
+.cl-b span:first-child{width:68px;height:68px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:24px;color:#fff;
+  background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.14);transition:transform .15s,background-color .15s;}
+.cl-b:active span:first-child{transform:scale(.92);}
+.cl-b.is-end span:first-child{background:#dc2626;border-color:#dc2626;box-shadow:0 12px 26px -10px rgba(220,38,38,.8);}
+.cl-b.is-end svg{transform:rotate(135deg);}
+.cl-b.is-ok span:first-child{background:#16a34a;border-color:#16a34a;box-shadow:0 12px 26px -10px rgba(22,163,74,.8);}
+.cl-b[aria-pressed=true] span:first-child{color:#0A2470;background:#fff;}
+.cl-b[hidden]{display:none;}
+.cl-done{display:none;width:100%;max-width:320px;}
+.cl-done.is-on{display:grid;gap:10px;}
+.ch-app.cl .ch-ib{border-color:rgba(255,255,255,.14);}
+</style>
+{% endblock %}
+
+{% block side %}{% endblock %}
+{% block chat_body %}
+<div class="cl-head">
+  <a class="ch-ib" href="{% url 'chat_room' conv.pk %}" id="clBack" aria-label="Back to chat">{% icon "back" %}</a>
+  <span class="cl-lock">{% icon "lock" %}Voice call</span>
+  <span class="ch-ib is-ghost"></span>
+</div>
+
+<div class="cl-mid" id="clMid">
+  <div class="cl-ring"><span class="cl-wave"></span><span class="cl-wave"></span><span class="cl-wave"></span>
+    <span class="ch-av {% if head.official %}is-official{% elif head.photo %}is-photo{% else %}t{{ head.tone }}{% endif %}" {% if head.photo %}style="background-image:url('{{ head.photo }}')"{% endif %} aria-hidden="true">{% if head.official %}{% icon "headset" %}{% else %}{{ head.initials }}{% endif %}</span></div>
+  <h1>{{ head.name }}{% if head.verified %} {% icon "circle-check" "ch-vf" %}{% endif %}</h1>
+  <div class="cl-st" id="clSt" role="status" aria-live="polite">Connecting…</div>
+  <p class="cl-err" id="clErr" role="alert"></p>
+  <button type="button" class="ch-btn is-gold is-sm cl-sound" id="clSound">{% icon "speaker" %}Tap to hear the call</button>
+</div>
+
+<div style="width:100%">
+  <div class="cl-ctrls" id="clCtrls">
+    <button type="button" class="cl-b is-end" id="clDecline" hidden><span>{% icon "phone" %}</span><span>Decline</span></button>
+    <button type="button" class="cl-b is-ok" id="clAnswer" hidden><span>{% icon "phone" %}</span><span>Answer</span></button>
+    <button type="button" class="cl-b" id="clMute" aria-pressed="false" hidden><span>{% icon "mic" %}</span><span>Mute</span></button>
+    <button type="button" class="cl-b is-end" id="clEnd" hidden><span>{% icon "phone" %}</span><span>End</span></button>
+  </div>
+  <div class="cl-done" id="clDone" style="margin:0 auto">
+    {% if conv.kind == 'DIRECT' %}<a class="ch-btn is-gold is-full" href="{% url 'chat_call_start' conv.pk %}" id="clAgain">{% icon "phone" %}Call again</a>{% endif %}
+    {% if conv.kind == 'SUPPORT' and role == 'caller' %}<button type="button" class="ch-btn is-gold is-full" id="clCallback" data-url="{% url 'chat_api_callback' %}" hidden>{% icon "phone-in" %}Ask us to call you back</button>{% endif %}
+    <a class="ch-btn is-line is-full" href="{% url 'chat_room' conv.pk %}">{% icon "comment-dots" %}Back to chat</a>
+  </div>
+</div>
+<audio id="clAudio" autoplay playsinline></audio>
+<form id="clTok" hidden>{% csrf_token %}</form>
+{% endblock %}
+
+{% block chat_js %}
+{{ cfg|json_script:"clCfg" }}
+{% include "chat/_call_engine.html" %}
+{% endblock %}

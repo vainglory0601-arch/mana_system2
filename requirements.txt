@@ -19,3 +19,5 @@ urllib3==2.6.3
 whitenoise==6.11.0
 python-dateutil==2.9.0.post0
 python-dotenv==1.2.2
+django-storages[s3]==1.14.4
+boto3==1.35.36

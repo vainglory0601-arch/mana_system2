@@ -1,0 +1,68 @@
+{% extends "staff_base.html" %}
+{% load chat_icons %}
+{% block title %}Call · {{ head.name }}{% endblock %}
+{% block legacy_css %}{% endblock %}
+{% block page_title %}Voice call{% endblock %}
+{% block page_sub %}{{ head.name }} · {{ head.phone }} · you are “Support Team” to the client{% endblock %}
+{% block staff_call_banner %}{% endblock %}
+{% block extra_css %}
+{% include "staff/_chat_css.html" %}
+<style>
+.scl{max-width:520px;margin:0 auto;padding:40px 24px 30px;text-align:center;color:#fff;border-radius:28px;
+  background:radial-gradient(120% 80% at 50% 0%,#0A2470 0%,#061A4F 50%,#040E2B 100%);box-shadow:var(--sx-shadow);}
+.scl svg{display:block;width:auto;height:1em;fill:currentColor;}
+.cl-ring{position:relative;width:120px;height:120px;margin:0 auto 20px;}
+.cl-ring .sc-av{--s:120px;position:relative;z-index:1;box-shadow:0 0 0 5px rgba(255,255,255,.1);}
+.cl-wave{position:absolute;inset:0;border-radius:50%;border:2px solid rgba(233,181,42,.55);opacity:0;}
+.is-ringing .cl-wave{animation:clWave 2.4s ease-out infinite;}
+.is-ringing .cl-wave:nth-child(2){animation-delay:.8s;}.is-ringing .cl-wave:nth-child(3){animation-delay:1.6s;}
+@keyframes clWave{0%{transform:scale(1);opacity:.8}100%{transform:scale(1.7);opacity:0}}
+.scl h2{margin:0;font-size:24px;font-weight:800;color:#fff;}
+.scl .scl-ph{margin-top:2px;font-size:13px;color:rgba(234,241,253,.65);}
+.cl-st{margin-top:10px;min-height:22px;font-size:15px;font-weight:700;color:#FCE27A;font-variant-numeric:tabular-nums;}
+.cl-st.is-muted{color:rgba(234,241,253,.7);}
+.cl-err{display:none;max-width:360px;margin:12px auto 0;padding:10px 14px;border-radius:12px;font-size:13px;color:#fecaca;background:rgba(220,38,38,.15);}
+.cl-err.is-on{display:block;}
+.cl-sound{display:none;margin:12px auto 0;}
+.cl-sound.is-on{display:inline-flex;}
+.cl-ctrls{display:flex;justify-content:center;gap:26px;margin-top:30px;}
+.cl-b{display:flex;flex-direction:column;align-items:center;gap:8px;border:0;background:none;color:rgba(234,241,253,.85);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;}
+.cl-b span:first-child{width:62px;height:62px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:22px;color:#fff;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.14);}
+.cl-b.is-end span:first-child{background:#dc2626;border-color:#dc2626;}
+.cl-b.is-end svg{transform:rotate(135deg);}
+.cl-b.is-ok span:first-child{background:#16a34a;border-color:#16a34a;}
+.cl-b[aria-pressed=true] span:first-child{color:#0A2470;background:#fff;}
+.cl-b[hidden]{display:none;}
+.cl-done{display:none;gap:10px;max-width:320px;margin:26px auto 0;}
+.cl-done.is-on{display:grid;}
+.scl-tip{max-width:520px;margin:14px auto 0;font-size:12.5px;color:var(--sx-mut);text-align:center;}
+</style>
+{% endblock %}
+{% block page %}
+<div class="scl">
+  <div class="cl-ring" id="clMid"><span class="cl-wave"></span><span class="cl-wave"></span><span class="cl-wave"></span>
+    <span class="sc-av t{{ head.tone }}">{{ head.initials }}</span></div>
+  <h2>{{ head.name }}</h2>
+  <div class="scl-ph">{{ head.phone }}</div>
+  <div class="cl-st" id="clSt" role="status" aria-live="polite">Connecting…</div>
+  <p class="cl-err" id="clErr" role="alert"></p>
+  <button type="button" class="sc-btn is-gold cl-sound" id="clSound">{% icon "speaker" %}Click to hear the call</button>
+  <div class="cl-ctrls">
+    <button type="button" class="cl-b is-end" id="clDecline" hidden><span>{% icon "phone" %}</span><span>Dismiss</span></button>
+    <button type="button" class="cl-b is-ok" id="clAnswer" hidden><span>{% icon "phone" %}</span><span>Answer</span></button>
+    <button type="button" class="cl-b" id="clMute" aria-pressed="false" hidden><span>{% icon "mic" %}</span><span>Mute</span></button>
+    <button type="button" class="cl-b is-end" id="clEnd" hidden><span>{% icon "phone" %}</span><span>End</span></button>
+  </div>
+  <div class="cl-done" id="clDone">
+    <a class="sc-btn is-gold" href="{% url 'staff_chat_call_start' conv.pk %}" id="clAgain">{% icon "phone" %}Call {{ head.name }}</a>
+    <a class="sc-btn" href="{% url 'staff_chat_room' conv.pk %}">{% icon "comment-dots" %}Open the chat</a>
+  </div>
+</div>
+<p class="scl-tip">Use a headset for the best sound. Keep this tab open during the call.</p>
+<audio id="clAudio" autoplay playsinline></audio>
+<form id="clTok" hidden>{% csrf_token %}</form>
+{% endblock %}
+{% block extra_js %}
+{{ cfg|json_script:"clCfg" }}
+{% include "chat/_call_engine.html" %}
+{% endblock %}

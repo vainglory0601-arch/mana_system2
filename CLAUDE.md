@@ -58,6 +58,155 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
 - Loan terms are 6, 12, 24 or 36 months only (`accounts.models.LOAN_TERMS`). Older loans may
   still have 48/60 months: show them, but never offer or accept 48/60 for a new or changed term.
 
+## Chat (app `chat/`, pages `templates/chat/`, staff `templates/staff/chat_*.html`) — TEST FEATURE, not live yet
+- Groups work like Telegram (owner's request): photo + description; roles Owner / Admin / Member (owner makes or
+  removes admins, admins remove members, nobody removes the owner; owner leaving passes ownership to the oldest admin,
+  else the oldest member); "What members can do" switches (send, media, add, pin, change info; owner/admins always
+  can) and slow mode (10 s – 5 min, members only); invite link (copy / share / new link / off) with optional
+  "Approve new members" → join requests; pinned message bar (tap a message → Copy / Pin; also in private and Support chats); per-member mute (muted chats
+  do not count in the unread badge); owner deletes the group for everyone. Pages: group info `/chat/c/<id>/info/`,
+  Edit group `/chat/c/<id>/settings/`, invite `/chat/join/<token>/`. Rules live in `services.can` / `slow_wait`.
+- Clients chat 1-to-1, in groups (max 50), and with the company in one **Support** chat per
+  client (official badge). Staff answer at `/staff/chat/`; their replies show as "Support Team" (`from_staff=True`).
+  Follow / followers like a social app. **Voice calls only** (1-to-1, WebRTC audio, no video, no group calls).
+- Chat photo is shown only to people who **follow each other** with its owner (owner and staff always see it):
+  `services.can_see_photo` / `person(user, viewer)`; others see initials and "Follow each other to see … photo".
+- ✓ Verified badge (owner's design): client does a live 3-shot face scan in the browser camera (look straight, turn
+  head, smile; no file upload) on `/chat/verify/`, only if their loan application has an ID photo. Staff compare it
+  with the ID at `/staff/chat/verify/` and Approve / Reject with a reason. **The face photos are never kept**: stored
+  as bytes in `FaceScan` (never in Cloudinary, whose URLs are public), served only to staff with no-store, deleted
+  the moment staff decide or after 7 days (`purge_old_scans`). Only the result is kept on `ChatProfile`
+  (`verify_status`, `verified_at`, `verified_by`, `verify_note`). The client is told in the Support chat.
+- Privacy: other clients only ever see a `ChatProfile` (display name, @handle, bio, chat photo the client picked for chat).
+  **Never** expose the phone number, loan data, `profile_photo` or the ID selfie to other clients. Only clients who
+  created a chat profile can be found, and only by searching (no public member list). Staff/control/view users are
+  never searchable and cannot use the client chat.
+- Live updates are HTTP polling (no websockets on this host): an open chat (client and staff) checks every **1 s** with
+  `st=<Conversation.stamp>`; the server answers `{"same": true}` at once (4 queries, no messages loaded) unless the stamp
+  moved. `services.bump()` / `post()` move it on every change (message, edit, delete, read, typing, pin, member change);
+  a full look every 5 s keeps "online" / "typing…" fresh (owner: 4–5 s delay was too slow; now ~0.7 s). Inbox 5 s, `/chat/api/pulse/` 5 s on every
+  client page (unread badges `[data-chat-unread]` + incoming-call banner `chat/_call_banner.html` in base.html).
+  Polls pause while the tab is hidden.
+- Calls: the caller stores an SDP offer (ICE included, no trickle), the callee answers; both poll `/chat/api/call/<id>/`
+  as a heartbeat. Ring timeout 45 s = missed; a side silent for 25 s ends the call; SDP is wiped when a call ends and
+  a call log line is posted in the chat. Only Google STUN is configured: calls between some mobile networks need a
+  TURN server (open item below).
+- Message kinds: text, photo, **voice message** (recorded in the page as 16 kHz mono **MP3**, 32 kbps ≈ 4 KB/s, with the
+  vendored lamejs 1.2.1 `static/chat/vendor/lame.min.js` (LGPL, licence file next to it), loaded on first mic press;
+  WAV fallback; `services.check_voice` reads both, 1 s – 2 min), **file** (PDF / Word / Excel / PowerPoint only, 10 MB,
+  extension + first-bytes check, stored under a random name, original name shown), **sticker** (`services.STICKERS`, drawn
+  in navy / gold), **location** (Support chat only, Google Maps link, no map service needed). Photos are saved at 1280 px
+  WebP plus a 480 px preview (`Message.thumb`, shown in bubbles; tap opens the full photo) and `image_size`.
+- Storage and cost plan (owner, Dec 2026; site runs on DigitalOcean): `chat/storage.HybridStorage`. When the server has
+  `CHAT_S3_ENDPOINT` (e.g. `https://sgp1.digitaloceanspaces.com`), `CHAT_S3_REGION` (`sgp1`), `CHAT_S3_BUCKET`,
+  `CHAT_S3_KEY`, `CHAT_S3_SECRET`, new chat photos / voice / files go to that **private** Space (names start with `s3/`,
+  opened only by signed links valid 12 h, the same link reused 4 h); older files keep opening from Cloudinary / local.
+  Never put the keys in code. Chat photos, voice and files are **kept forever by default** (owner: clients scroll back
+  like Telegram). The Boss can choose a keep time on the Storage page (`Housekeeping.client_days` / `support_days`,
+  0 = forever; 6 months … 5 years); only then `chat/housekeeping.py` removes older media (text stays, bubble says
+  "… no longer available", `media_expired`; a forwarded copy keeps the shared file), every 30 min from the pulse APIs
+  (`maybe_run`) or `manage.py chat_cleanup`. Never shorten the keep time without the owner asking.
+  Deleting a message row for good deletes its files (post_delete). Daily limits per client: 50 photos + voice, 20
+  documents (429). Boss-only **Storage** page `/staff/storage/` (usage, where files are, run clean-up, warning size
+  `Housekeeping.alert_gb`; the menu shows "!" at 80 % of it).
+- Away accounts (owner, like Telegram): a client not seen for **3 months** (`Housekeeping.inactive_days`, Boss can pick
+  3 / 6 / 12 months / Never on the Storage page; "seen" = chat `last_seen`, set by every client page's pulse, or
+  `last_login`) loses the **chat account only** (`services.delete_chat_account`): profile, @username, photo, follows,
+  face scan go; they leave groups (ownership passes on) and private chats (messages stay with `sender=None`, shown as
+  "Deleted Account"; the other person cannot write there; the chat key is changed so a new chat starts fresh). The
+  website account, loans, money and the **Support chat** are never touched (a system line notes the deletion). The
+  Assistant warns in the Support chat `WARN_DAYS` = 7 days before (`ChatProfile.delete_warned_at`, cleared when they
+  come back); nobody is deleted without a warning at least 7 days old. The chat profile page shows the rule.
+- Support desk (owner, like OKX / Binance; `chat/support.py`): the client's Support chat starts with the **Assistant**
+  (owner chose **no AI**: button answers + keyword matching of typed questions, free). It answers loan status / apply /
+  withdraw / repayments / interest & fees / account from the client's own data and the one-source limits and rate, shows
+  quick-reply buttons under its latest message only (`Message.is_bot`, `buttons`), and never asks for passwords, codes
+  or payments or promises approval or timing (fees text = the site's "No upfront fees" wording). "Talk to a person" →
+  topic → `SupportTicket` WAITING; **staff choose whom to take** (owner: no auto-assign) on the desk `/staff/chat/`
+  (tabs Waiting / My chats / Call requests / All chats / Saved replies; status Online / Busy / Offline and the
+  first name clients see, `AgentProfile`; "online" = Online + a staff page polled in the last 3 min). Taking is
+  first-wins; replies are signed with the **agent's first name** ("Emily · Support", `Message.agent_name`; owner's pick),
+  never the staff id. Room: "Prepared for you" (topic, the client's question, what they tapped before), client card,
+  private team notes (`TicketNote`), Transfer / Back to queue / Close (client rates 1–5), saved replies with "/".
+  Writing to a client who is with the Assistant opens a chat with you; another agent's chat needs Take over.
+  The staff menu badge = clients waiting; a "New client waiting" card pops on staff pages while you are Online.
+- Staff access (owner): the **Support desk** and **Verifications** pages need a permission the Boss ticks per staff
+  account in /admin → Staff accounts ("Support desk (customer service)" = `chat.use_support_desk`, "Verifications (✓ badge)"
+  = `chat.review_verifications`, plus "Name shown to clients" = `AgentProfile.name`). `staff_views.desk` / `verifier`
+  guard every page, action and API (others get `staff/no_permission.html` or a 403 JSON); the menu shows 🔒, no counts,
+  and no call / waiting pop-ups for them. The Boss (superuser) always has both. Staff with desk access can change their
+  own client-facing name on the desk. `make_test_staff` grants both unless `--basic`.
+- Assistant content is editable (owner): Support desk → **Assistant** tab (`chat/assistant.py`, `FaqTopic`, `AssistantText`).
+  Topics = menu buttons in order (↑ ↓, on / off, in menu or not), each with words that match typed questions (a 2-word
+  phrase counts twice) and an answer: CUSTOM (one text) or SMART (one text per situation from the client's data:
+  status none / unfinished / review / approved / rejected; withdraw base + processing / paid / problem; repay; fees base
+  + own), up to 2 link buttons (site page from a list, a /path or https:// only), ACTION = Talk to a person / Request a
+  call. {placeholders} (first_name, balance, min, max, rate, loan_amount, monthly, last_status, position …) are filled
+  from the client's own data; the editor shows a live preview. The other messages (welcome, not understood, queue,
+  rating, button names) are editable too; an empty box = default. **Everyone with Support desk access can change it**
+  (owner's decision); each topic / message shows who changed it last and when (`updated_by`).
+  Defaults live in `assistant.DEFAULT_TOPICS` / `TEXTS` (fill an empty table, "Restore default text").
+  Local Boss login: `make_test_staff --phone 09990000009 --password boss1234 --boss`.
+- Calls with Support (owner): **clients cannot ring Support** — they Request a call (topic + As soon as possible /
+  Morning / Afternoon / Evening + note; one open at a time, `CallbackRequest`). Staff Take it, call in the app
+  (staff → client WebRTC, as before) or on the phone (tel: link), then Done (reached by phone / app) or No answer
+  (back on the list). The client sees "Call requested" → "Emily will call you" and can cancel.
+- Usernames (owner's rule, like Telegram + look-alikes): unique ignoring case, dots and underscores
+  (`ChatProfile.handle_key`, unique in the database), so @maria.santos blocks @mariasantos / @maria_santos; names
+  containing support / loanportal / official / admin / staff / moderator are reserved. The setup page checks live
+  (`/chat/api/handle/`) and offers free names with numbers (`services.suggest_free`: @maria1, @maria.santos7 …).
+- Page change inside the chat (owner: "it's still sliding"): from one `/chat/` page to another there is **no slide**;
+  base.html adds the view-transition type `rise` (old page fades out .18 s, new page fades in and rises 14 px, .4 s)
+  for every page change that starts on a chat page, including tabs on the same page (Followers / Following) and
+  forms that come back to the same page.
+  Entering or leaving the chat area still slides forward / back like the rest of the app.
+- Motion in chat (owner's pick "like News + keep slide"): the page slide from base.html stays; inside chat pages
+  cards / rows marked `data-rise` fade in and rise one by one as they scroll into view (`CH.reveal`, same 0.4 s
+  `translateY(12px)` + easing as the Explore page), new messages rise in, and loading spots show the Explore pulse
+  placeholders (`CH.skel`). Rows refreshed by polling do not re-animate.
+- Back buttons that can be reached from several pages (profile, verify, people, chat profile edit, new group) carry
+  `data-back`: they go back in history when you came from another page of the site (no Profile ⇄ Verify loop), else
+  to their href. The face-scan camera adds a history entry, so the phone's back button closes it.
+- Desktop (owner: "like Telegram on a computer"): from 900px wide every chat page (not the call page or first setup) has the chat
+  list on the left (`templates/chat/_side.html`, `{% chat_side %}` tag; rows only built on the server when the `ch_wide=1`
+  cookie says the browser is wide) and the page on the right over the chat wallpaper (`static/chat/wallpaper.svg`, our own
+  pattern of FA icons on a soft blue→cream gradient; the room uses it on phones too). The list keeps its scroll, search and tab
+  between pages, stays still during page changes (view-transition name `ch-side`, only when both pages have it), and Chrome /
+  Edge fetch a chat ahead when the mouse rests on it (speculation rules). A prefetched room must **not** mark messages read
+  (`Sec-Purpose: prefetch`): the page marks them read with its first poll (`seen=`).
+- Message tools (Telegram): reply (quote, tap to jump; double-click / hover arrow on a computer, swipe left on a phone), edit own
+  text or caption for 48 h ("edited"), delete for everyone (own messages; group owner anyone's; admins plain members'), forward
+  to up to 10 chats ("Forwarded from …", photos/files shared, not re-uploaded; a file is deleted only when no copy uses it),
+  search in the chat (Ctrl+F), emoji panel, right-click menu, drag & drop or paste a photo / document, unread line, jump-down
+  button with a counter, "typing…" (sent with the 3 s poll, `Membership.typing_at`, 6 s), ↑ edits your last message,
+  Alt+↑/↓ switches chats. In the **Support chat clients cannot edit or delete** (the company keeps the record; owner
+  confirmed). Forwarded copies cannot be edited (a fake "Forwarded from Support Team" would be a scam tool).
+- Photos (owner): picking, pasting or dropping a photo opens a "Send photo" window (preview + caption; what was typed
+  becomes the caption); photo and caption show in one bubble. Tapping a person's picture or name in a chat opens their
+  profile; the Support Team's opens the customer service card (Call us / Call me back). Group info has one Edit button:
+  the pencil at the top right (owner's pick), shown to whoever may change group info; the tiles are Chat / Mute / Add / Leave.
+  Pin works in every chat (owner): both people in a private chat, the client in Support, groups by the "Pin messages" rule. On a computer, chat-to-chat switches have **no animation** (owner: a fast click must open the chat at once;
+  a running view transition ignores clicks); the list never swaps rows while one is pressed.
+  Deleted messages become kind `DELETED` (content and files wiped); edits and deletes reach open chats through `changed_at`
+  and the poll's `since` (server time, URL-encoded).
+- Text formatting (owner): bold / italic / underline like Telegram: Ctrl+B / Ctrl+I / Ctrl+U (Cmd on a Mac) on a computer
+  (also in the photo caption and the staff reply box), select words → "B I U" buttons on a phone; stored as `**bold**`,
+  `__italic__`, `++underline++`, stripped by `services.plain()` in the chat list, quotes, pinned bar and search. Links (http(s):// and www.) open in a new tab and are blue (`#2563EB`; light
+  blue `#93C5FD` on navy bubbles). The page escapes everything first, so typed HTML stays plain text.
+- Right-click (computer) / hold ~0.5 s (phone) menus (owner, like Telegram; `CH.hold` + `CH.menu` + `CH.confirm` in
+  `chat/_base.html`): a chat in the list → Pin to top (max 5, `Membership.pinned_at`) / Mark as read or unread
+  (`marked_unread`, cleared when the chat opens) / Mute / Delete chat (private chats only, for me: `hidden_upto`, the chat
+  comes back with the next message; the other person keeps everything) or Leave group; Support has no delete. A group
+  member (also the ⋯ button) → View profile / Promote to admin or Remove admin (owner) / Restrict user (admins on plain
+  members: read only, `Membership.restricted`) / Remove from group. A hold never also opens the row.
+  In a group the message menu (right-click / tap / hold a message) adds the same member actions for its sender under a line
+  (View profile, Promote / Remove admin, Restrict, Remove); they post to `group_action` as JSON so the chat stays open.
+- Icons come from `chat/icons.py` (generated from @fortawesome/fontawesome-free@6.4.0) via `{% icon "name" %}`.
+- Inputs on chat pages are scoped with `#chRoot` so base.html's dark-mode input colours do not win.
+- Local demo data: `python manage.py seed_chat_demo` (DEBUG only): clients 09170000001–5 / demo1234, staff 09990000000 / staff1234.
+  `python manage.py make_test_staff [--phone … --password …]` creates or resets a staff login (DEBUG only, clears the device lock).
+- Tests: `python manage.py test chat`.
+
 ## Client guides / onboarding (see templates/register.html)
 - Glass guide card (`rgba(6,26,79,.85)` + `backdrop-filter: blur(24px)`), step label + dots,
   "Skip guide" / "Next".
@@ -116,6 +265,13 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
 - Compare against the mockup side by side and send the owner screenshots.
 
 ## Known open items (tell the owner, do not fix silently)
+- ID card photos and other uploads are on Cloudinary with public URLs (anyone with the link can open them). Face scans
+  avoid this by living in the database; moving ID photos to private/authenticated delivery is still open.
+- Chat attachments stay on Cloudinary (public, unguessable URLs) until the owner creates the DigitalOcean Space and sets
+  the `CHAT_S3_*` variables; files sent before the switch stay on Cloudinary (kept forever unless the Boss sets a keep time).
+- Chat: no block / report / delete-message yet; a group owner can add anyone by @handle without asking them. Calls
+  have no TURN server (some mobile networks will fail to connect). Polling every few seconds per open client page is
+  fine for a test but should move to websockets (Django Channels + Redis) before many users are online.
 - The GitHub repo is public and contains secrets: Render DB URL in
   `accounts/migrations/0048_restore_render_data.py`, admin passwords in
   `accounts/management/commands/bootstrap_admin.py` (runs on every deploy), production data

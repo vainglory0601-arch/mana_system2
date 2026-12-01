@@ -1,0 +1,109 @@
+{% extends "chat/_base.html" %}
+{% load chat_icons %}
+{% block chat_title %}{{ card.name }}{% endblock %}
+
+{% block chat_css %}
+<style>
+.pf-top{padding-bottom:96px;text-align:center;}
+.pf-av{position:relative;width:112px;margin:12px auto 0;}
+.pf-av .ch-av{--s:112px;box-shadow:0 0 0 4px rgba(255,255,255,.12),0 18px 40px -12px rgba(0,0,0,.5);}
+.pf-av .ch-on{border-color:#0A2470!important;}
+.pf-top h1{margin:14px 0 2px;font-size:24px;line-height:30px;font-weight:800;color:#fff;letter-spacing:-.02em;}
+.pf-top h1 .ch-vf{height:20px;vertical-align:-1px;}
+.pf-vtag{display:inline-block;margin:0 0 4px;font-size:11.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#FCE27A;}
+.pf-lockp{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:8px;font-size:12px;color:rgba(234,241,253,.7);}
+.pf-lockp svg{height:11px;}
+.pf-vcard{display:flex;align-items:center;gap:12px;margin:14px 16px 0;padding:14px 16px;}
+.pf-vcard .vf-i{width:44px;height:44px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:18px;color:#0A2470;background:linear-gradient(to top right,#E9B52A,#FCE27A);}
+.pf-vcard .vf-i.is-wait{color:var(--ch-primary);background:var(--ch-tint);}
+.pf-vcard div{flex:1;min-width:0;}
+.pf-vcard b{display:block;font-size:14.5px;color:var(--ch-ink);}
+.pf-vcard small{display:block;margin-top:2px;font-size:12.5px;color:var(--ch-mut2);}
+.pf-top .pf-h{font-size:13.5px;color:rgba(234,241,253,.72);}
+.pf-top .pf-st{display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:5px 12px;border-radius:999px;font-size:11.5px;font-weight:700;
+  color:rgba(234,241,253,.85);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);}
+.pf-top .pf-st i{width:8px;height:8px;border-radius:50%;background:#9ca3af;}
+.pf-top .pf-st.is-on i{background:#22c55e;}
+.pf-card{margin:-70px 16px 0;padding:18px 16px;}
+.pf-acts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;}
+.pf-act{display:flex;flex-direction:column;align-items:center;gap:8px;padding:6px 0;border:0;background:none;font-size:12.5px;font-weight:700;color:var(--ch-ink2);}
+.pf-act span:first-child{width:52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--ch-primary);background:var(--ch-tint);transition:transform .15s;}
+.pf-act:active span:first-child{transform:scale(.92);}
+.pf-act.is-gold span:first-child,.pf-act[aria-pressed=false] span:first-child{color:#0A2470;background:linear-gradient(to top right,#E9B52A,#FCE27A);}
+.pf-act[aria-pressed=true] span:first-child{color:var(--ch-primary);background:var(--ch-tint);}
+.pf-act .pf-on,.pf-act[aria-pressed=true] .pf-off{display:none;}
+.pf-act[aria-pressed=true] .pf-on{display:block;}
+.pf-act form{display:contents;}
+.pf-stats{display:grid;grid-template-columns:1fr 1fr;margin-top:16px;padding-top:14px;border-top:1px solid var(--ch-line);text-align:center;}
+.pf-stats b{display:block;font-size:20px;font-weight:800;color:var(--ch-ink);}
+.pf-stats span{font-size:12px;font-weight:600;color:var(--ch-mut2);}
+.pf-stats > div + div{border-left:1px solid var(--ch-line);}
+.pf-info{margin:14px 16px 0;padding:16px 18px;}
+.pf-info dt{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ch-mut2);}
+.pf-info dd{margin:4px 0 0;font-size:14.5px;line-height:21px;color:var(--ch-ink);white-space:pre-wrap;}
+.pf-info dd + dt{margin-top:14px;}
+.pf-groups{margin:0 12px;padding:6px;}
+.pf-note svg{display:inline-block;margin:0 5px -1px 0;}
+.pf-note{margin:14px 20px 0;font-size:12px;line-height:17px;text-align:center;color:var(--ch-mut2);}
+</style>
+{% endblock %}
+
+{% block chat_body %}
+<header class="ch-top pf-top">
+  <div class="ch-bar">
+    <a class="ch-ib" href="{% url 'chat_inbox' %}" data-back aria-label="Back">{% icon "back" %}</a>
+    <span class="ch-bar-t">{% if mine %}My profile{% else %}Profile{% endif %}</span>
+    {% if mine %}<a class="ch-ib" href="{% url 'chat_me' %}" aria-label="Edit profile">{% icon "pen" %}</a>{% else %}<span class="ch-ib is-ghost"></span>{% endif %}
+  </div>
+  <div class="pf-av"><span class="ch-av {% if card.photo %}is-photo{% else %}t{{ card.tone }}{% endif %}" {% if card.photo %}style="background-image:url('{{ card.photo }}')"{% endif %} aria-hidden="true">{{ card.initials }}{% if card.online %}<span class="ch-on"></span>{% endif %}</span></div>
+  <h1>{{ card.name }}{% if card.verified %} {% icon "circle-check" "ch-vf" %}{% endif %}</h1>{% if card.verified %}<div class="pf-vtag">Verified real person</div>{% endif %}
+  <div class="pf-h">@{{ card.handle }}</div>{% if card.photo_locked %}<div class="pf-lockp">{% icon "lock" %}Follow each other to see {{ card.name }}’s photo</div>{% endif %}
+  <div class="pf-st{% if card.online %} is-on{% endif %}"><i></i>{% if card.online %}Online now{% elif card.last_seen %}Last seen {{ card.last_seen|timesince }} ago{% else %}Offline{% endif %}{% if card.follows_me %} · Follows you{% endif %}</div>
+</header>
+
+<div class="ch-card pf-card" data-rise>
+  {% if mine %}
+  <a class="ch-btn is-gold is-full" href="{% url 'chat_me' %}">{% icon "pen" %}Edit chat profile</a>
+  {% else %}
+  <div class="pf-acts">
+    <form method="post" action="{% url 'chat_start_direct' card.handle %}">{% csrf_token %}<input type="hidden" name="call" value="1">
+      <button type="submit" class="pf-act"><span>{% icon "phone" %}</span><span>Call</span></button></form>
+    <form method="post" action="{% url 'chat_start_direct' card.handle %}">{% csrf_token %}
+      <button type="submit" class="pf-act"><span>{% icon "comment-dots" %}</span><span>Message</span></button></form>
+    <button type="button" class="pf-act" data-follow="{{ card.handle }}" data-name="{{ card.name }}" aria-pressed="{% if card.i_follow %}true{% else %}false{% endif %}">
+      <span><span class="pf-off">{% icon "user-plus" %}</span><span class="pf-on">{% icon "user-check" %}</span></span><span data-label>{% if card.i_follow %}Following{% else %}Follow{% endif %}</span>
+    </button>
+  </div>
+  {% endif %}
+  <div class="pf-stats">
+    <div><b data-followers>{{ stats.followers }}</b><span>Followers</span></div>
+    <div><b>{{ stats.following }}</b><span>Following</span></div>
+  </div>
+</div>
+
+{% if mine %}
+<a data-rise class="ch-card pf-vcard" href="{% url 'chat_verify' %}">
+  {% with st=request.user.chat_profile.verify_status %}
+  <span class="vf-i{% if st != 'VERIFIED' %} is-wait{% endif %}">{% if st == 'VERIFIED' %}{% icon "circle-check" %}{% elif st == 'PENDING' %}{% icon "hourglass" %}{% else %}{% icon "user-shield" %}{% endif %}</span>
+  <div><b>{% if st == 'VERIFIED' %}You’re verified{% elif st == 'PENDING' %}Verification under review ⏳{% elif st == 'REJECTED' %}Verification not approved{% else %}Get the Verified badge{% endif %}</b>
+  <small>{% if st == 'VERIFIED' %}Members see the ✓ next to your name{% elif st == 'PENDING' %}We’ll message you in Support when it’s done{% elif st == 'REJECTED' %}Tap to see why and try again{% else %}A quick face scan shows you’re a real person{% endif %}</small></div>
+  {% endwith %}{% icon "right" %}
+</a>
+{% endif %}
+<dl class="ch-card pf-info" data-rise>
+  <dt>About</dt><dd>{% if card.bio %}{{ card.bio }}{% else %}<span style="color:var(--ch-mut)">No bio yet.</span>{% endif %}</dd>
+  <dt>Username</dt><dd>@{{ card.handle }}</dd>
+</dl>
+
+{% if shared %}
+<div class="ch-pad"><p class="ch-sec"><span>Groups in common</span></p></div>
+<div class="ch-card pf-groups">
+  {% for g in shared %}
+  <a data-rise class="ch-row" href="{% url 'chat_room' g.id %}"><span class="ch-av is-group t{{ g.tone }}" style="--s:42px">{% icon "users" %}</span><span class="ch-row-m"><span class="ch-row-t"><b>{{ g.title }}</b></span></span>{% icon "right" %}</a>
+  {% endfor %}
+</div>
+{% endif %}
+{% if not mine %}<p class="pf-note">{% icon "lock" "pf-lock" %}Members never see each other's phone number or loan details. Never send money or codes to someone you met in chat.</p>{% endif %}
+{% endblock %}
+
+{% block chat_js %}{% include "chat/_follow_js.html" %}{% endblock %}

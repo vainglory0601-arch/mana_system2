@@ -1,0 +1,1 @@
+{% load chat_icons %}<span class="ch-av is-group {% if g.photo %}is-photo{% else %}t{{ g.tone }}{% endif %}" style="--s:{{ size|default:48 }}px;{% if g.photo %}background-image:url('{{ g.photo }}');{% endif %}" aria-hidden="true">{% if not g.photo %}{% icon "users" %}{% endif %}</span>

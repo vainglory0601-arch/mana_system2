@@ -1,0 +1,24 @@
+{% extends "staff_base.html" %}
+{% load chat_icons %}
+{% block title %}No permission{% endblock %}
+{% block legacy_css %}{% endblock %}
+{% block page_title %}{{ area }}{% endblock %}
+{% block page_sub %}Your account is not allowed to use this page{% endblock %}
+{% block extra_css %}
+<style>
+.np{max-width:480px;margin:40px auto;padding:32px 28px;text-align:center;border-radius:22px;background:var(--sx-card);border:1px solid var(--sx-line);box-shadow:var(--sx-shadow);}
+.np-i{width:72px;height:72px;margin:0 auto 16px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:28px;color:#b91c1c;background:#fef2f2;}
+.np-i svg{display:block;width:auto;height:1em;fill:currentColor;}
+.np h2{margin:0 0 8px;font-size:20px;color:var(--sx-ink);}
+.np p{margin:0 0 20px;font-size:14px;line-height:21px;color:var(--sx-mut);}
+.np a{display:inline-flex;align-items:center;height:42px;padding:0 18px;border-radius:12px;font-weight:700;color:#fff!important;text-decoration:none!important;background:linear-gradient(135deg,#0A2470,#061A4F);}
+</style>
+{% endblock %}
+{% block page %}
+<div class="np" role="alert">
+  <div class="np-i">{% icon "lock" %}</div>
+  <h2>You don't have permission to use the {{ area }}</h2>
+  <p>Only staff accounts the Boss has allowed can open it. If you need it for your work, please ask the Boss to turn it on for your account.</p>
+  <a href="{% url 'staff_dashboard' %}">Back to Overview</a>
+</div>
+{% endblock %}
