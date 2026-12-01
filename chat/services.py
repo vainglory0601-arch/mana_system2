@@ -170,9 +170,10 @@ def is_online(p):
 def touch(user):
     """Update last_seen at most every 30 s (cheap enough for polling)."""
     p = profile_of(user)
-    if p and (not p.last_seen or timezone.now() - p.last_seen > timedelta(seconds=30)):
+    if p and (not p.last_seen or timezone.now() - p.last_seen > timedelta(seconds=30) or p.delete_warned_at):
         p.last_seen = timezone.now()
-        p.save(update_fields=["last_seen"])
+        p.delete_warned_at = None          # back online: the "away too long" warning no longer applies
+        p.save(update_fields=["last_seen", "delete_warned_at"])
 
 
 def _url(f):
@@ -242,7 +243,7 @@ def header_of(conv, me):
     other = other_member(conv, me)
     pd = person(other, me) if other else None
     if not pd:
-        return {"name": "Deleted user", "initials": "?", "tone": 0, "photo": "", "sub": "", "other": None}
+        return {"name": DELETED_NAME, "initials": "?", "tone": 0, "photo": "", "sub": "", "other": None, "deleted": True}
     return {"name": pd["name"], "photo": pd["photo"], "initials": pd["initials"], "tone": pd["tone"], "verified": pd["verified"],
             "handle": pd["handle"], "online": pd["online"], "other": other,
             "sub": "Online" if pd["online"] else "@" + pd["handle"]}
@@ -396,11 +397,11 @@ def serialize(m, me, staff_view=False):
         elif m.from_staff:
             d["sender"] = {"name": (m.agent_name + " · Support") if m.agent_name else SUPPORT_NAME, "official": True,
                            "initials": "", "tone": 0, "photo": ""}
-        elif m.sender_id:
-            p = profile_of(m.sender)
-            if p:
-                d["sender"] = {"name": p.display_name, "handle": p.handle, "photo": photo_of(p, me),
-                               "verified": p.is_verified, **avatar_of(p.display_name, f"u{m.sender_id}")}
+        elif p := (profile_of(m.sender) if m.sender_id else None):
+            d["sender"] = {"name": p.display_name, "handle": p.handle, "photo": photo_of(p, me),
+                           "verified": p.is_verified, **avatar_of(p.display_name, f"u{m.sender_id}")}
+        elif m.kind not in (Message.SYSTEM, Message.CALL):
+            d["sender"] = {"name": DELETED_NAME, "deleted": True, "initials": "?", "tone": 0, "photo": ""}
     return d
 
 
@@ -631,6 +632,8 @@ def can(conv, mem, what):
     """May this member do `what` (send / media / add / pin / info)? Owner and admins always may.
     Direct and Support chats: anyone in the chat may send messages and media and pin messages."""
     if conv.kind != Conversation.GROUP:     # like Telegram: both people may pin in a private chat (and Support)
+        if conv.kind == Conversation.DIRECT and what in ("send", "media") and conv.memberships.count() < 2:
+            return False                   # the other person's chat account was deleted
         return what in ("send", "media", "pin") and mem is not None
     if mem is None:
         return False
@@ -657,9 +660,46 @@ def slow_label(secs):
     return {0: "Off", 10: "10 seconds", 30: "30 seconds", 60: "1 minute", 300: "5 minutes"}.get(secs, f"{secs} s")
 
 
+DELETED_NAME = "Deleted Account"
+
+
 def name_of(user):
     p = profile_of(user)
-    return p.display_name if p else "Someone"
+    return p.display_name if p else DELETED_NAME
+
+
+def delete_chat_account(user, note=""):
+    """Like Telegram: remove a client's chat account. Their name, @username, chat photo, follows and badge go; they leave
+    their groups and private chats (the other people keep the messages, shown as "Deleted Account"). Their website
+    account, loans and money are never touched, and the Support chat stays for the company's record."""
+    from .models import FaceScan, JoinRequest
+    p = profile_of(user)
+    if p is None:
+        return False
+    for mem in (Membership.objects.filter(user=user).exclude(conversation__kind=Conversation.SUPPORT)
+                .select_related("conversation")):
+        conv = mem.conversation
+        if conv.kind == Conversation.GROUP:
+            leave_group(conv, mem)
+        else:
+            mem.delete()
+            if conv.key:                   # a later chat between the same two people starts fresh
+                Conversation.objects.filter(pk=conv.pk).update(key=f"x{conv.pk}"[:40])
+            bump(conv.pk)
+    Message.objects.filter(sender=user).exclude(conversation__kind=Conversation.SUPPORT).update(sender=None)
+    Follow.objects.filter(Q(follower=user) | Q(following=user)).delete()
+    JoinRequest.objects.filter(user=user).delete()
+    FaceScan.objects.filter(user=user).delete()
+    if p.photo:
+        try:
+            p.photo.delete(save=False)
+        except Exception:
+            pass
+    p.delete()
+    sup = Conversation.objects.filter(key=f"s:{user.pk}").first()
+    if sup and note:
+        post(sup, None, Message.SYSTEM, note)
+    return True
 
 
 def new_invite(conv):

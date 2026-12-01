@@ -156,7 +156,15 @@ def setup(request):
     return render(request, "chat/setup.html", {
         "prof": prof, "name": name, "handle": handle, "bio": bio, "errors": errors, "next": nxt, "suggestions": suggestions,
         "editing": prof is not None, "avatar": S.avatar_of(name or "?", f"u{request.user.pk}"),
+        "away": _away_rule(),
     })
+
+
+def _away_rule():
+    """'3 months' when chat accounts of clients who stay away are deleted, else '' (shown on the profile page)."""
+    from . import housekeeping as H
+    days = H.state().inactive_days
+    return H.away_label(days) if days else ""
 
 
 @require_GET

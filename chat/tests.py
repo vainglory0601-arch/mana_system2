@@ -790,7 +790,7 @@ class ReviewFixTests(TestCase):
         gone.delete()
         self.client.force_login(self.a)
         r = self.client.get(reverse("chat_api_search", args=[g.pk]), {"q": "past"})
-        self.assertEqual(r.json()["results"][0]["who"], "Someone")
+        self.assertEqual(r.json()["results"][0]["who"], "Deleted Account")
         r = self.client.post(reverse("chat_api_forward", args=[g.pk]), {"message": m.pk, "to": [self.d.pk]})
         self.assertTrue(r.json()["ok"])
 
@@ -1405,3 +1405,107 @@ class StorageAndCleanupTests(TestCase):
             # older files keep opening from where they were saved
             self.assertNotIn("digitaloceanspaces", hs.url("chat_files/old.pdf"))
         ST._s3 = None
+
+
+class AwayAccountTests(TestCase):
+    """Owner (Dec 2026): like Telegram, a client away for 3 months loses the CHAT account only (warned 7 days before);
+    website account, loans and the Support chat stay."""
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.a = client_user("09170000001", "Ana Cruz", "ana")
+        self.b = client_user("09170000002", "Ben Reyes", "ben")
+        self.c = client_user("09170000003", "Cara Lim", "cara")
+        self.d = S.direct_conversation(self.a, self.b)
+        S.post(self.d, self.a, Message.TEXT, "hi Ben")
+        self.g = S.create_group(self.a, "Friends", [self.b, self.c])
+        S.post(self.g, self.a, Message.TEXT, "hello group")
+        self.sup = S.support_conversation(self.a)
+        S.post(self.sup, self.a, Message.TEXT, "my question")
+        Follow.objects.create(follower=self.a, following=self.b)
+        Follow.objects.create(follower=self.b, following=self.a)
+
+    def away(self, user, days):
+        t = timezone.now() - timedelta(days=days)
+        ChatProfile.objects.filter(user=user).update(last_seen=t, created_at=t)
+        User.objects.filter(pk=user.pk).update(last_login=t)
+
+    def test_warn_then_delete_chat_account_only(self):
+        from chat import housekeeping as H
+        from chat.models import Housekeeping
+        self.away(self.a, 60)
+        self.assertEqual(H.delete_away_accounts(), (0, 0))
+        self.away(self.a, 85)                                         # 83+ days: warned, not deleted
+        self.assertEqual(H.delete_away_accounts(), (1, 0))
+        warn = Message.objects.filter(conversation=self.sup, is_bot=True).order_by("-id").first()
+        self.assertIn("will be deleted on", warn.body)
+        self.assertIn("NOT affected", warn.body)
+        self.assertEqual(H.delete_away_accounts(), (0, 0))            # warned only once
+        self.away(self.a, 95)                                          # 3 months, but warned only just now: wait 7 days
+        self.assertEqual(H.delete_away_accounts(), (0, 0))
+        ChatProfile.objects.filter(user=self.a).update(delete_warned_at=timezone.now() - timedelta(days=8))
+        self.assertEqual(H.delete_away_accounts(), (0, 1))
+        self.a.refresh_from_db()
+        self.assertTrue(self.a.is_active)                              # website account untouched
+        self.assertIsNone(S.profile_of(self.a))
+        self.assertFalse(ChatProfile.objects.filter(handle="ana").exists())
+        self.assertFalse(Follow.objects.filter(follower=self.a).exists() or Follow.objects.filter(following=self.a).exists())
+        # left groups and private chats; others keep the messages as "Deleted Account"
+        self.assertFalse(Membership.objects.filter(user=self.a).exclude(conversation=self.sup).exists())
+        self.assertEqual(Membership.objects.get(conversation=self.g, user=self.b).role, Membership.OWNER)
+        hi = Message.objects.get(body="hi Ben")
+        self.assertIsNone(hi.sender_id)
+        self.assertEqual(S.serialize(hi, self.b)["sender"]["name"], "Deleted Account")
+        self.assertEqual(S.header_of(self.d, self.b)["name"], "Deleted Account")
+        mem_b = Membership.objects.get(conversation=self.d, user=self.b)
+        self.assertFalse(S.can(self.d, mem_b, "send"))
+        self.client.force_login(self.b)
+        self.assertEqual(self.client.post(reverse("chat_api_send", args=[self.d.pk]), {"body": "hello?"}).status_code, 403)
+        # Support chat kept for the company, with a note
+        self.assertTrue(Membership.objects.filter(conversation=self.sup, user=self.a).exists())
+        self.assertTrue(Message.objects.filter(conversation=self.sup, body="my question", sender=self.a).exists())
+        self.assertTrue(Message.objects.filter(conversation=self.sup, kind=Message.SYSTEM, body__contains="Chat account deleted").exists())
+        self.assertEqual(Housekeeping.objects.get(pk=1).accounts_deleted, 1)
+        # the client comes back: a new chat account, and a fresh private chat with Ben
+        ChatProfile.objects.create(user=self.a, display_name="Ana New", handle="ana2")
+        new = S.direct_conversation(self.a, self.b)
+        self.assertNotEqual(new.pk, self.d.pk)
+        self.assertFalse(new.messages.exists())
+
+    def test_coming_back_online_cancels_the_warning(self):
+        from chat import housekeeping as H
+        self.away(self.a, 85)
+        H.delete_away_accounts()
+        self.assertIsNotNone(ChatProfile.objects.get(user=self.a).delete_warned_at)
+        self.client.force_login(self.a)
+        self.client.get(reverse("chat_api_pulse"))                     # any client page's background check
+        self.assertIsNone(ChatProfile.objects.get(user=self.a).delete_warned_at)
+        # away again much later: a fresh warning first, never a deletion straight away
+        self.away(self.a, 200)
+        ChatProfile.objects.filter(user=self.a).update(delete_warned_at=timezone.now() - timedelta(days=300))
+        self.assertEqual(H.delete_away_accounts(), (1, 0))
+        self.assertIsNotNone(S.profile_of(User.objects.get(pk=self.a.pk)))
+
+    def test_recent_login_counts_as_online_and_never_setting(self):
+        from chat import housekeeping as H
+        from chat.models import Housekeeping
+        self.away(self.a, 200)
+        User.objects.filter(pk=self.a.pk).update(last_login=timezone.now() - timedelta(days=2))
+        self.assertEqual(H.delete_away_accounts(), (0, 0))
+        User.objects.filter(pk=self.a.pk).update(last_login=None)
+        H.state()
+        Housekeeping.objects.filter(pk=1).update(inactive_days=0)
+        self.assertEqual(H.delete_away_accounts(), (0, 0))
+
+    def test_storage_page_setting_and_profile_notice(self):
+        from chat.models import Housekeeping
+        boss = User.objects.create_user(phone="09990000009", password="pw", is_staff=True, is_superuser=True)
+        self.client.force_login(boss)
+        self.client.cookies["staff_sessionid"] = self.client.cookies["sessionid"].value
+        r = self.client.get(reverse("staff_storage"))
+        self.assertContains(r, "3 months")
+        r = self.client.post(reverse("staff_storage"), {"action": "away", "inactive_days": "180"}, follow=True)
+        self.assertEqual(Housekeeping.objects.get(pk=1).inactive_days, 180)
+        self.assertContains(r, "6 months")
+        self.client.force_login(self.a)
+        self.assertContains(self.client.get(reverse("chat_me")), "not online for 6 months")

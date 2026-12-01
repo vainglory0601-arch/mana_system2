@@ -697,6 +697,19 @@ def storage(request):
                 messages.success(request, f"Saved: client chats — {allowed[c].lower()}, Support — {allowed[s].lower()}.")
             else:
                 messages.error(request, "Choose a keep time from the list.")
+        elif request.POST.get("action") == "away":
+            allowed = dict(H.Housekeeping.INACTIVE_CHOICES)
+            try:
+                d = int(request.POST.get("inactive_days", -1))
+            except ValueError:
+                d = -1
+            if d in allowed:
+                row.inactive_days = d
+                row.save(update_fields=["inactive_days"])
+                messages.success(request, "Saved: chat accounts are never deleted." if not d else
+                                 f"Saved: chat accounts away for {allowed[d]} are deleted (warned {H.WARN_DAYS} days before).")
+            else:
+                messages.error(request, "Choose a time from the list.")
         elif request.POST.get("action") == "alert":
             try:
                 row.alert_gb = max(1, min(100000, int(request.POST.get("alert_gb") or row.alert_gb)))
@@ -715,5 +728,5 @@ def storage(request):
     return render(request, "staff/chat_storage.html", {
         "u": u, "row": row, "where": where, "s3": s3_enabled(), "used": used, "pct": min(100, round(used * 100 / limit)) if limit else 0,
         "warn": used >= limit * 0.8, "rules": {"media": H.DAILY_MEDIA, "files": H.DAILY_FILES},
-        "keep_choices": H.Housekeeping.KEEP_CHOICES,
+        "keep_choices": H.Housekeeping.KEEP_CHOICES, "away_choices": H.Housekeeping.INACTIVE_CHOICES, "warn_days": H.WARN_DAYS,
     })

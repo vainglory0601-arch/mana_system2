@@ -400,7 +400,7 @@ html #chRoot .rm-callnote{min-height:64px;height:auto;margin-bottom:14px;padding
   <button type="button" id="rmCtxX" aria-label="Cancel">{% icon "x" %}</button>
 </div>
 {% if not can_send %}
-<div class="rm-ro">{% icon "lock" %}{% if restricted %}An admin restricted you: you can read messages only.{% else %}Only admins can send messages in this group.{% endif %}</div>
+<div class="rm-ro">{% icon "lock" %}{% if head.deleted %}This chat account was deleted, so you can't send messages here.{% elif restricted %}An admin restricted you: you can read messages only.{% else %}Only admins can send messages in this group.{% endif %}</div>
 {% endif %}
 <form class="rm-bar" id="rmForm" autocomplete="off" {% if not can_send %}hidden{% endif %}>
   {% if can_media or conv.kind == 'SUPPORT' %}<button type="button" class="rm-att" id="rmPlus" aria-label="Photo, file, sticker and more" aria-haspopup="dialog">{% icon "plus" %}</button>{% endif %}
@@ -554,7 +554,7 @@ html #chRoot .rm-callnote{min-height:64px;height:auto;margin-bottom:14px;padding
     if(m.kind==='LOCATION') return '📍 Location';
     return m.body||'';
   }
-  function whoOf(m){ return m.mine?'You':(m.from_staff?'Support Team':((m.sender&&m.sender.name)||'Someone')); }
+  function whoOf(m){ return m.mine?'You':(m.from_staff?'Support Team':((m.sender&&m.sender.name)||'Deleted Account')); }
 
   var playing=null, playingMid=null, player=null, setPlay=function(){};
   var msgs=[], seen={}, lastId=0, firstId=0, readUpto=D.read_upto||0, photo=null, sending=false;

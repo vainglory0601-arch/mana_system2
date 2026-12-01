@@ -26,6 +26,7 @@ class ChatProfile(models.Model):
     photo = models.ImageField(upload_to="chat_photos/", blank=True, null=True)
     last_seen = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    delete_warned_at = models.DateTimeField(null=True, blank=True)   # told "your chat account will be deleted" (away too long)
 
     NONE, PENDING, VERIFIED, REJECTED = "NONE", "PENDING", "VERIFIED", "REJECTED"
     VERIFY_CHOICES = [(NONE, "Not verified"), (PENDING, "Under review"), (VERIFIED, "Verified"), (REJECTED, "Not approved")]
@@ -311,6 +312,10 @@ class Housekeeping(models.Model):
                     (183, "6 months")]
     client_days = models.PositiveIntegerField(default=0, choices=KEEP_CHOICES)
     support_days = models.PositiveIntegerField(default=0, choices=KEEP_CHOICES)
+    # chat accounts of clients away this long are deleted, like Telegram (owner: 3 months; 0 = never)
+    INACTIVE_CHOICES = [(90, "3 months"), (180, "6 months"), (365, "1 year"), (0, "Never")]
+    inactive_days = models.PositiveIntegerField(default=90, choices=INACTIVE_CHOICES)
+    accounts_deleted = models.PositiveIntegerField(default=0)
     last_run = models.DateTimeField(null=True, blank=True)
     expired_total = models.PositiveIntegerField(default=0)
     alert_gb = models.PositiveIntegerField(default=80)

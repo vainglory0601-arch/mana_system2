@@ -70,6 +70,7 @@ html #chRoot .su-at .ch-in{padding-left:34px;}
       <textarea class="ch-in" name="bio" id="suBio" maxlength="140" rows="3" placeholder="Optional">{{ bio }}</textarea>
     </label>
     <p class="su-note">{% icon "lock" %}<span>Other members see your name, username and “About you”. Your photo is shown only to people who <b>follow each other</b> with you. Never your phone number, loan or account details.</span></p>
+    {% if away %}<p class="su-note">{% icon "clock" %}<span>If you are not online for {{ away }}, your chat account is deleted (we message you a week before). Your loan account and money are never affected.</span></p>{% endif %}
   </div>
   <div class="su-foot" data-rise><button class="ch-btn is-gold is-full" type="submit">{% icon "circle-check" %}{% if editing %}Save changes{% else %}Start chatting{% endif %}</button></div>
 </form>

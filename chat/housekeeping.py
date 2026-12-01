@@ -10,17 +10,18 @@ it from the Storage page or with `python manage.py chat_cleanup`.
 """
 from datetime import timedelta
 
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, F, Q, Sum
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
 from django.utils import timezone
 
-from .models import Conversation, Housekeeping, Message
+from .models import ChatProfile, Conversation, Housekeeping, Message
 
 EVERY = timedelta(minutes=30)
 DAILY_MEDIA, DAILY_FILES = 50, 20
 MEDIA_KINDS = (Message.IMAGE, Message.AUDIO, Message.FILE)
 PHOTO_GUESS = 150 * 1024   # photos saved before sizes were recorded
+WARN_DAYS = 7              # the client is told this many days before an away-too-long chat account is deleted
 
 
 def state():
@@ -62,9 +63,56 @@ def drop_empty_chats():
     return count
 
 
+def away_label(days):
+    return dict(Housekeeping.INACTIVE_CHOICES).get(days, f"{days} days")
+
+
+def _away_since(cut):
+    """Chat accounts of clients not seen on the site since `cut` (chat pages, any client page's background check, or login)."""
+    return (ChatProfile.objects.filter(user__is_staff=False, user__is_superuser=False)
+            .filter(Q(last_seen__lt=cut) | Q(last_seen__isnull=True, created_at__lt=cut))
+            .filter(Q(user__last_login__isnull=True) | Q(user__last_login__lt=cut)))
+
+
+def delete_away_accounts(limit=50):
+    """Like Telegram: a client away for the Boss's chosen time (owner: 3 months) loses the chat account; a message in their
+    Support chat warns them WARN_DAYS before. Coming back online clears the warning. Returns (warned, deleted)."""
+    from . import services as S
+    from . import support as SUP
+    days = state().inactive_days
+    if not days:
+        return 0, 0
+    now = timezone.now()
+    # a warning older than the client's last visit no longer counts (they came back, then went away again)
+    (ChatProfile.objects.filter(delete_warned_at__isnull=False)
+     .filter(Q(last_seen__gt=F("delete_warned_at")) | Q(user__last_login__gt=F("delete_warned_at")))
+     .update(delete_warned_at=None))
+    warned = 0
+    for p in _away_since(now - timedelta(days=days - WARN_DAYS)).filter(delete_warned_at__isnull=True).select_related("user")[:limit]:
+        day = timezone.localtime(now + timedelta(days=WARN_DAYS))
+        on = f"{day:%B} {day.day}"
+        first = (p.display_name or "").split(" ")[0] or "there"
+        conv = S.support_conversation(p.user)
+        SUP._bot(conv, f"Hi {first}! You haven't been online for {away_label(days)}. To keep the chat tidy, your chat account "
+                       f"(your chat name, @{p.handle}, chat photo, and your private and group chats) will be deleted on {on}.\n"
+                       f"Your loan account, your money and this Support chat are NOT affected.\n"
+                       f"To keep your chat account, just open the app before then.")
+        ChatProfile.objects.filter(pk=p.pk).update(delete_warned_at=now)
+        warned += 1
+    deleted = 0
+    for p in (_away_since(now - timedelta(days=days)).filter(delete_warned_at__lte=now - timedelta(days=WARN_DAYS))
+              .select_related("user")[:limit]):
+        if S.delete_chat_account(p.user, note=f"Chat account deleted after {away_label(days)} away. Loan account not affected."):
+            deleted += 1
+    if deleted:
+        Housekeeping.objects.filter(pk=1).update(accounts_deleted=F("accounts_deleted") + deleted)
+    return warned, deleted
+
+
 def run(limit=300):
     from . import services as S
     n = expire_old_media(limit)
+    delete_away_accounts()
     drop_empty_chats()
     S.purge_old_scans()
     Housekeeping.objects.filter(pk=1).update(last_run=timezone.now())
