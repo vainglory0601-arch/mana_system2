@@ -101,9 +101,11 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   `CHAT_S3_ENDPOINT` (e.g. `https://sgp1.digitaloceanspaces.com`), `CHAT_S3_REGION` (`sgp1`), `CHAT_S3_BUCKET`,
   `CHAT_S3_KEY`, `CHAT_S3_SECRET`, new chat photos / voice / files go to that **private** Space (names start with `s3/`,
   opened only by signed links valid 12 h, the same link reused 4 h); older files keep opening from Cloudinary / local.
-  Never put the keys in code. `chat/housekeeping.py`: photos, voice and files are removed after **6 months** in client
-  chats and **2 years** in Support (text stays, bubble says "… no longer available", `media_expired`; a forwarded copy
-  keeps the shared file); runs by itself every 30 min from the pulse APIs (`maybe_run`), or `manage.py chat_cleanup`.
+  Never put the keys in code. Chat photos, voice and files are **kept forever by default** (owner: clients scroll back
+  like Telegram). The Boss can choose a keep time on the Storage page (`Housekeeping.client_days` / `support_days`,
+  0 = forever; 6 months … 5 years); only then `chat/housekeeping.py` removes older media (text stays, bubble says
+  "… no longer available", `media_expired`; a forwarded copy keeps the shared file), every 30 min from the pulse APIs
+  (`maybe_run`) or `manage.py chat_cleanup`. Never shorten the keep time without the owner asking.
   Deleting a message row for good deletes its files (post_delete). Daily limits per client: 50 photos + voice, 20
   documents (429). Boss-only **Storage** page `/staff/storage/` (usage, where files are, run clean-up, warning size
   `Housekeeping.alert_gb`; the menu shows "!" at 80 % of it).
@@ -258,7 +260,7 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
 - ID card photos and other uploads are on Cloudinary with public URLs (anyone with the link can open them). Face scans
   avoid this by living in the database; moving ID photos to private/authenticated delivery is still open.
 - Chat attachments stay on Cloudinary (public, unguessable URLs) until the owner creates the DigitalOcean Space and sets
-  the `CHAT_S3_*` variables; files sent before the switch stay on Cloudinary until the 6-month / 2-year clean-up removes them.
+  the `CHAT_S3_*` variables; files sent before the switch stay on Cloudinary (kept forever unless the Boss sets a keep time).
 - Chat: no block / report / delete-message yet; a group owner can add anyone by @handle without asking them. Calls
   have no TURN server (some mobile networks will fail to connect). Polling every few seconds per open client page is
   fine for a test but should move to websockets (Django Channels + Redis) before many users are online.

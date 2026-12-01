@@ -685,6 +685,18 @@ def storage(request):
         if request.POST.get("action") == "cleanup":
             n = H.run(limit=5000)
             messages.success(request, f"Clean-up done: removed the files of {n} old message(s).")
+        elif request.POST.get("action") == "keep":
+            allowed = dict(H.Housekeeping.KEEP_CHOICES)
+            try:
+                c, s = int(request.POST.get("client_days", -1)), int(request.POST.get("support_days", -1))
+            except ValueError:
+                c = s = -1
+            if c in allowed and s in allowed:
+                row.client_days, row.support_days = c, s
+                row.save(update_fields=["client_days", "support_days"])
+                messages.success(request, f"Saved: client chats — {allowed[c].lower()}, Support — {allowed[s].lower()}.")
+            else:
+                messages.error(request, "Choose a keep time from the list.")
         elif request.POST.get("action") == "alert":
             try:
                 row.alert_gb = max(1, min(100000, int(request.POST.get("alert_gb") or row.alert_gb)))
@@ -702,6 +714,6 @@ def storage(request):
              "Cloudinary (public links)" if "cloudinary" in settings.STORAGES["default"]["BACKEND"] else "This computer's folder")
     return render(request, "staff/chat_storage.html", {
         "u": u, "row": row, "where": where, "s3": s3_enabled(), "used": used, "pct": min(100, round(used * 100 / limit)) if limit else 0,
-        "warn": used >= limit * 0.8, "rules": {"client": H.CLIENT_DAYS, "support": H.SUPPORT_DAYS,
-                                               "media": H.DAILY_MEDIA, "files": H.DAILY_FILES},
+        "warn": used >= limit * 0.8, "rules": {"media": H.DAILY_MEDIA, "files": H.DAILY_FILES},
+        "keep_choices": H.Housekeeping.KEEP_CHOICES,
     })

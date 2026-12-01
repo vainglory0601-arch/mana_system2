@@ -1,7 +1,8 @@
 """Keeping chat storage small and cheap (owner's rules, Dec 2026):
 
-- Photos, voice messages and files are removed after 6 months in client chats and 2 years in Support chats
-  (the text stays; the bubble says "Photo no longer available"). A file shared by a newer copy (forward) is kept.
+- Photos, voice messages and files are **kept forever** by default (owner: clients scroll back like on Telegram).
+  The Boss can pick a keep time on the Storage page, separately for client chats and Support chats; older media is
+  then removed (the text stays; the bubble says "Photo no longer available"). A file shared by a newer copy is kept.
 - When messages are deleted for good (a group deleted, a chat with nobody left), their files go too.
 - Per person per day: at most 50 photos + voice messages and 20 documents.
 The clean-up runs by itself at most every 30 minutes, started by the pages' background checks; the Boss can also run
@@ -16,8 +17,6 @@ from django.utils import timezone
 
 from .models import Conversation, Housekeeping, Message
 
-CLIENT_DAYS = 183          # 6 months
-SUPPORT_DAYS = 730         # 2 years
 EVERY = timedelta(minutes=30)
 DAILY_MEDIA, DAILY_FILES = 50, 20
 MEDIA_KINDS = (Message.IMAGE, Message.AUDIO, Message.FILE)
@@ -33,8 +32,14 @@ def expire_old_media(limit=300):
     """Remove the files of old messages (keep the text). Returns how many messages were cleaned."""
     from . import services as S
     now = timezone.now()
-    old = (Q(conversation__kind=Conversation.SUPPORT, created_at__lt=now - timedelta(days=SUPPORT_DAYS))
-           | (~Q(conversation__kind=Conversation.SUPPORT) & Q(created_at__lt=now - timedelta(days=CLIENT_DAYS))))
+    row = state()
+    old = Q(pk__in=[])
+    if row.support_days:
+        old |= Q(conversation__kind=Conversation.SUPPORT, created_at__lt=now - timedelta(days=row.support_days))
+    if row.client_days:
+        old |= ~Q(conversation__kind=Conversation.SUPPORT) & Q(created_at__lt=now - timedelta(days=row.client_days))
+    if not (row.support_days or row.client_days):
+        return 0                        # keep forever
     rows = list(Message.objects.filter(old, media_expired=False, kind__in=MEDIA_KINDS).order_by("id")[:limit])
     convs = set()
     for m in rows:

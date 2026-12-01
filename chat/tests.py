@@ -1282,6 +1282,12 @@ class StorageAndCleanupTests(TestCase):
         old = timezone.now() - timedelta(days=200)
         Message.objects.filter(pk__in=[p1, p2]).update(created_at=old)
         Message.objects.filter(pk=p1).update(body="caption")
+        self.assertEqual(H.expire_old_media(), 0)                          # default: keep forever (owner)
+        Message.objects.filter(pk__in=[p1, p2]).update(created_at=timezone.now() - timedelta(days=4000))
+        self.assertEqual(H.expire_old_media(), 0)
+        Message.objects.filter(pk__in=[p1, p2]).update(created_at=old)
+        from chat.models import Housekeeping
+        Housekeeping.objects.filter(pk=1).update(client_days=183, support_days=730)
         self.assertEqual(H.expire_old_media(), 1)                          # Support photo is kept for 2 years
         m = Message.objects.get(pk=p1)
         self.assertTrue(m.media_expired)
@@ -1299,6 +1305,9 @@ class StorageAndCleanupTests(TestCase):
     def test_forwarded_copy_keeps_file_when_original_expires(self):
         from chat import housekeeping as H
         from django.core.files.storage import default_storage
+        from chat.models import Housekeeping
+        H.state()
+        Housekeeping.objects.filter(pk=1).update(client_days=183)
         p = self.photo(self.d).json()["message"]["id"]
         S.forward(Message.objects.get(pk=p), self.a, self.sup)
         copy = Message.objects.filter(conversation=self.sup, kind=Message.IMAGE).get()
@@ -1355,7 +1364,14 @@ class StorageAndCleanupTests(TestCase):
             r = self.client.get(reverse("staff_storage"))
             self.assertEqual(r.status_code, code)
         self.assertContains(r, "Photos")
-        self.assertContains(r, "6 months")
+        self.assertContains(r, "keep forever")
+        self.assertNotContains(r, "Run clean-up now")
+        r = self.client.post(reverse("staff_storage"), {"action": "keep", "client_days": "999", "support_days": "0"}, follow=True)
+        self.assertContains(r, "Choose a keep time")
+        r = self.client.post(reverse("staff_storage"), {"action": "keep", "client_days": "365", "support_days": "0"}, follow=True)
+        from chat.models import Housekeeping
+        self.assertEqual((Housekeeping.objects.get(pk=1).client_days, Housekeeping.objects.get(pk=1).support_days), (365, 0))
+        self.assertContains(r, "Run clean-up now")
         r = self.client.post(reverse("staff_storage"), {"action": "alert", "alert_gb": "1"})
         from chat.models import Housekeeping
         self.assertEqual(Housekeeping.objects.get(pk=1).alert_gb, 1)

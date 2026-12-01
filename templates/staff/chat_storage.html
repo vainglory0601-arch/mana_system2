@@ -27,6 +27,9 @@
 .stg-sec ul{margin:0;padding-left:18px;font-size:13.5px;line-height:22px;color:var(--sx-ink);}
 .stg-sec form{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px;}
 .stg-sec .sc-in{width:120px;}
+.stg-keep label{display:grid;gap:4px;font-size:12.5px;font-weight:800;color:var(--sx-mut);}
+.stg-keep select.sc-in{width:190px;}
+.stg-keep{align-items:flex-end!important;}
 .stg-tag{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:800;}
 .stg-tag.ok{color:#166534;background:#dcfce7;}.stg-tag.no{color:#9C6508;background:#FEF6DD;}
 </style>
@@ -50,11 +53,18 @@
     <h3>How storage is kept small</h3>
     <ul>
       <li>Photos are saved at 1280 px with a small preview for the chat; voice messages are MP3 (about 4 KB a second).</li>
-      <li>Photos, voice messages and documents are removed after <b>6 months</b> in client chats and <b>2 years</b> in Support chats. The text stays. Removed so far: {{ u.expired|intcomma }}.</li>
+      <li>Photos, voice messages and documents: client chats — <b>{{ row.get_client_days_display|lower }}</b>, Support chats — <b>{{ row.get_support_days_display|lower }}</b>. Text messages are always kept.{% if u.expired %} Removed so far: {{ u.expired|intcomma }}.{% endif %}</li>
       <li>Each person can send up to {{ rules.media }} photos + voice messages and {{ rules.files }} documents a day.</li>
-      <li>Clean-up runs by itself every 30 minutes. Last run: {% if row.last_run %}{{ row.last_run|date:"M d, H:i" }}{% else %}not yet{% endif %}.</li>
+      {% if row.client_days or row.support_days %}<li>Clean-up runs by itself every 30 minutes. Last run: {% if row.last_run %}{{ row.last_run|date:"M d, H:i" }}{% else %}not yet{% endif %}.</li>{% endif %}
     </ul>
-    <form method="post">{% csrf_token %}<button class="sc-btn" name="action" value="cleanup">{% icon "trash" %}Run clean-up now</button></form>
+    <form method="post" class="stg-keep">{% csrf_token %}
+      <label>Client chats &amp; groups
+        <select class="sc-in" name="client_days">{% for v, t in keep_choices %}<option value="{{ v }}"{% if v == row.client_days %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+      <label>Support chats
+        <select class="sc-in" name="support_days">{% for v, t in keep_choices %}<option value="{{ v }}"{% if v == row.support_days %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+      <button class="sc-btn is-gold" name="action" value="keep" onclick="var f=this.form,c=f.client_days.value,s=f.support_days.value;if((c!='0'&&c!='{{ row.client_days }}')||(s!='0'&&s!='{{ row.support_days }}'))return confirm('Older photos, voice messages and documents will be deleted for good and cannot be brought back. Continue?');">Save keep time</button>
+    </form>
+    {% if row.client_days or row.support_days %}<form method="post">{% csrf_token %}<button class="sc-btn" name="action" value="cleanup">{% icon "trash" %}Run clean-up now</button></form>{% endif %}
     <form method="post">{% csrf_token %}<label for="stgAlert" style="font-size:13.5px;font-weight:700;color:var(--sx-ink)">Warn me at</label>
       <input class="sc-in" id="stgAlert" type="number" name="alert_gb" min="1" value="{{ row.alert_gb }}"> GB
       <button class="sc-btn is-gold" name="action" value="alert">Save</button></form>

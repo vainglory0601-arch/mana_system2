@@ -305,7 +305,12 @@ class AssistantText(models.Model):
 
 
 class Housekeeping(models.Model):
-    """One row: when the media clean-up last ran, and the storage size at which the Boss wants a warning."""
+    """One row: when the media clean-up last ran, how long chat media is kept (0 = forever, the owner's choice) and the
+    storage size at which the Boss wants a warning."""
+    KEEP_CHOICES = [(0, "Keep forever"), (1825, "5 years"), (1095, "3 years"), (730, "2 years"), (365, "1 year"),
+                    (183, "6 months")]
+    client_days = models.PositiveIntegerField(default=0, choices=KEEP_CHOICES)
+    support_days = models.PositiveIntegerField(default=0, choices=KEEP_CHOICES)
     last_run = models.DateTimeField(null=True, blank=True)
     expired_total = models.PositiveIntegerField(default=0)
     alert_gb = models.PositiveIntegerField(default=80)
