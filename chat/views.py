@@ -79,6 +79,18 @@ def _clean_image(f):
     return out
 
 
+def _photo_and_preview(f):
+    """The photo (1280 px WebP) and a small preview for the chat bubble (480 px, ~30 KB): the chat downloads the
+    preview, the full photo only opens when tapped. Returns (photo, preview, bytes of both)."""
+    from accounts.views import normalize_upload_image
+    photo = _clean_image(f)
+    photo.seek(0)
+    thumb = normalize_upload_image(_Sized(photo), max_side=480, quality=68)
+    thumb.name = photo.name.replace(".webp", "-s.webp")
+    photo.seek(0)
+    return photo, thumb, photo.size + thumb.size
+
+
 class _Sized:
     """normalize_upload_image refuses files over 2.5 MB; the page already shrinks photos and
     we resize here too, so pass the size check through and keep the 8 MB cap above."""
@@ -184,6 +196,8 @@ def api_inbox(request):
 @api
 def api_pulse(request):
     """Polled on every client page: unread count + an incoming call to show the banner."""
+    from .housekeeping import maybe_run
+    maybe_run()                                     # old photos / voice / files: removed when due (cheap check)
     data = {"ok": True, "unread": S.unread_total(request.user), "call": None}
     c = S.open_call_of(request.user)
     if c and c.status == Call.RINGING and c.callee_id == request.user.pk:
@@ -332,6 +346,10 @@ def api_send(request, conv_id):
         return JsonResponse({"ok": False, "error": text}, status=403)
     if (img or kind in (Message.AUDIO, Message.FILE, Message.STICKER)) and not S.can(conv, mem, "media"):
         return JsonResponse({"ok": False, "error": "Only admins can send photos, files, voice messages or stickers here."}, status=403)
+    from .housekeeping import daily_limit_error
+    limit = daily_limit_error(request.user, Message.IMAGE if img else kind)
+    if limit:
+        return JsonResponse({"ok": False, "error": limit}, status=429)
     wait = S.slow_wait(conv, mem)
     if wait:
         return JsonResponse({"ok": False, "error": f"Slow mode is on. You can send again in {wait} s.", "wait": wait}, status=429)
@@ -348,7 +366,8 @@ def api_send(request, conv_id):
         return JsonResponse({"ok": True, "message": S.serialize(_with_reply(m, reply), request.user)})
     if img:
         try:
-            m = S.post(conv, request.user, Message.IMAGE, body[:S.MAX_BODY], image=_clean_image(img))
+            photo, thumb, size = _photo_and_preview(img)
+            m = S.post(conv, request.user, Message.IMAGE, body[:S.MAX_BODY], image=photo, thumb=thumb, image_size=size)
         except Exception:
             return JsonResponse({"ok": False, "error": "Could not send that photo."}, status=400)
     else:
@@ -424,6 +443,11 @@ def api_forward(request, conv_id):
         if S.slow_wait(target, mem):
             errors.append(f"{name}: slow mode is on.")
             continue
+        from .housekeeping import daily_limit_error
+        limit = daily_limit_error(request.user, m.kind)
+        if limit:
+            errors.append(limit)
+            break
         try:
             S.forward(m, request.user, target)
             sent.append(target.pk)
@@ -476,9 +500,9 @@ def _send_rich(conv, user, kind, request):
     if not f:
         raise ValueError("Nothing to send.")
     if kind == Message.AUDIO:
-        secs = S.check_voice(f)
+        secs, ext = S.check_voice(f)
         size = f.size
-        f.name = f"{uuid.uuid4().hex}.wav"
+        f.name = f"{uuid.uuid4().hex}.{ext}"
         return S.post(conv, user, Message.AUDIO, file=f, file_name="Voice message", file_size=size, duration=secs)
     name, ext = S.check_file(f)
     size = f.size

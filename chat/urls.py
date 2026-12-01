@@ -55,6 +55,7 @@ urlpatterns = [
     path("staff/chat/callback/<int:req_id>/done/", staff_views.callback_done, name="staff_chat_callback_done"),
     path("staff/chat/callback/<int:req_id>/take/", staff_views.callback_take, name="staff_chat_callback_take"),
     path("staff/chat/me/", staff_views.desk_me, name="staff_desk_me"),
+    path("staff/storage/", staff_views.storage, name="staff_storage"),
     path("staff/chat/assistant/new/", staff_views.assistant_topic, name="staff_assistant_new"),
     path("staff/chat/assistant/texts/", staff_views.assistant_texts, name="staff_assistant_texts"),
     path("staff/chat/assistant/<slug:key>/", staff_views.assistant_topic, name="staff_assistant_topic"),

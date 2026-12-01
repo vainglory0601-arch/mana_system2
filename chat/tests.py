@@ -1233,3 +1233,159 @@ class StaffPermissionTests(TestCase):
         self.assertTrue(form.is_valid())
         form.apply_chat_access(form.save())
         self.assertFalse(User.objects.get(pk=user.pk).has_perm("chat.use_support_desk"))
+
+
+class StorageAndCleanupTests(TestCase):
+    """Dec 2026 cost plan: photo previews, MP3 voice, old media clean-up, daily limits, Boss storage page, S3 switch."""
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.a = client_user("09170000001", "Ana Cruz", "ana")
+        self.b = client_user("09170000002", "Ben Reyes", "ben")
+        self.d = S.direct_conversation(self.a, self.b)
+        self.sup = S.support_conversation(self.a)
+        self.client.force_login(self.a)
+
+    def send(self, conv, **data):
+        return self.client.post(reverse("chat_api_send", args=[conv.pk]), data)
+
+    def photo(self, conv):
+        return self.send(conv, kind="IMAGE", image=_jpeg(size=(2000, 1500)))
+
+    def test_photo_gets_small_preview_and_size(self):
+        m = self.photo(self.d).json()["message"]
+        row = Message.objects.get(pk=m["id"])
+        self.assertTrue(row.thumb and row.image and row.image_size > 0)
+        self.assertNotEqual(m["thumb"], m["image"])
+        from PIL import Image
+        with row.thumb.open() as f:
+            self.assertLessEqual(max(Image.open(f).size), 480)
+        with row.image.open() as f:
+            self.assertLessEqual(max(Image.open(f).size), 1280)
+
+    def test_mp3_voice_is_accepted(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        # MPEG-2 layer III, 32 kbps, 16 kHz frame header; 3 s at 32 kbps = 12,000 bytes
+        mp3 = bytes([0xFF, 0xF3, 0x40, 0xC4]) + b"\x00" * 11996
+        m = self.send(self.d, kind="AUDIO", file=SimpleUploadedFile("v.mp3", mp3, content_type="audio/mpeg")).json()["message"]
+        self.assertEqual((m["kind"], m["duration"]), ("AUDIO", 3))
+        self.assertTrue(m["file"].endswith(".mp3"))
+        bad = bytes([0xFF, 0xF3, 0xF0, 0xC4]) + b"\x00" * 100        # bitrate index 15 = invalid
+        self.assertEqual(self.send(self.d, kind="AUDIO", file=SimpleUploadedFile("v.mp3", bad)).status_code, 400)
+
+    def test_old_media_expires_text_stays(self):
+        from chat import housekeeping as H
+        self.send(self.d, body="hello")
+        p1 = self.photo(self.d).json()["message"]["id"]
+        p2 = self.photo(self.sup).json()["message"]["id"]
+        name = Message.objects.get(pk=p1).image.name
+        old = timezone.now() - timedelta(days=200)
+        Message.objects.filter(pk__in=[p1, p2]).update(created_at=old)
+        Message.objects.filter(pk=p1).update(body="caption")
+        self.assertEqual(H.expire_old_media(), 1)                          # Support photo is kept for 2 years
+        m = Message.objects.get(pk=p1)
+        self.assertTrue(m.media_expired)
+        self.assertFalse(m.image or m.thumb)
+        self.assertEqual(m.body, "caption")
+        from django.core.files.storage import default_storage
+        self.assertFalse(default_storage.exists(name))
+        data = S.serialize(m, self.a)
+        self.assertTrue(data["expired"])
+        Message.objects.filter(pk=p2).update(created_at=timezone.now() - timedelta(days=800))
+        self.assertEqual(H.expire_old_media(), 1)
+        # forwarding an expired photo is refused
+        self.assertEqual(H.expire_old_media(), 0)
+
+    def test_forwarded_copy_keeps_file_when_original_expires(self):
+        from chat import housekeeping as H
+        from django.core.files.storage import default_storage
+        p = self.photo(self.d).json()["message"]["id"]
+        S.forward(Message.objects.get(pk=p), self.a, self.sup)
+        copy = Message.objects.filter(conversation=self.sup, kind=Message.IMAGE).get()
+        Message.objects.filter(pk=p).update(created_at=timezone.now() - timedelta(days=200))
+        H.expire_old_media()
+        self.assertTrue(default_storage.exists(copy.image.name))
+        self.assertTrue(default_storage.exists(copy.thumb.name))
+
+    def test_deleting_messages_for_good_removes_files(self):
+        from django.core.files.storage import default_storage
+        p = self.photo(self.d).json()["message"]["id"]
+        m = Message.objects.get(pk=p)
+        names = [m.image.name, m.thumb.name]
+        m.delete()
+        for n in names:
+            self.assertFalse(default_storage.exists(n))
+
+    def test_daily_limits(self):
+        from chat import housekeeping as H
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        Message.objects.bulk_create([Message(conversation=self.d, sender=self.a, kind=Message.FILE, file_name="x.pdf")
+                                     for _ in range(H.DAILY_FILES)])
+        ok = SimpleUploadedFile("a.pdf", b"%PDF-1.4 hi", content_type="application/pdf")
+        r = self.send(self.d, kind="FILE", file=ok)
+        self.assertEqual(r.status_code, 429)
+        self.assertIn("documents a day", r.json()["error"])
+        self.assertTrue(self.send(self.d, body="text is never limited").json()["ok"])
+        Message.objects.bulk_create([Message(conversation=self.d, sender=self.a, kind=Message.AUDIO, duration=2)
+                                     for _ in range(H.DAILY_MEDIA)])
+        self.assertIn("photos and voice", self.photo(self.d).json()["error"])
+        # yesterday's uploads do not count
+        Message.objects.filter(sender=self.a).update(created_at=timezone.now() - timedelta(days=1, hours=1))
+        self.assertTrue(self.photo(self.d).json()["ok"])
+
+    def test_maybe_run_only_every_30_minutes(self):
+        from chat import housekeeping as H
+        from chat.models import Housekeeping
+        H.maybe_run()
+        first = Housekeeping.objects.get(pk=1).last_run
+        self.assertIsNotNone(first)
+        H.maybe_run()
+        self.assertEqual(Housekeeping.objects.get(pk=1).last_run, first)
+        Housekeeping.objects.filter(pk=1).update(last_run=timezone.now() - timedelta(minutes=31))
+        self.client.get(reverse("chat_api_pulse"))
+        self.assertGreater(Housekeeping.objects.get(pk=1).last_run, first)
+
+    def test_storage_page_is_boss_only(self):
+        staff = desk_staff(User.objects.create_user(phone="09990000001", password="pw", is_staff=True))
+        boss = User.objects.create_user(phone="09990000009", password="pw", is_staff=True, is_superuser=True)
+        self.photo(self.d)
+        for u, code in ((staff, 403), (boss, 200)):
+            self.client.force_login(u)
+            self.client.cookies["staff_sessionid"] = self.client.cookies["sessionid"].value
+            r = self.client.get(reverse("staff_storage"))
+            self.assertEqual(r.status_code, code)
+        self.assertContains(r, "Photos")
+        self.assertContains(r, "6 months")
+        r = self.client.post(reverse("staff_storage"), {"action": "alert", "alert_gb": "1"})
+        from chat.models import Housekeeping
+        self.assertEqual(Housekeeping.objects.get(pk=1).alert_gb, 1)
+        r = self.client.post(reverse("staff_storage"), {"action": "cleanup"}, follow=True)
+        self.assertContains(r, "Clean-up done")
+        r = self.client.get(reverse("staff_chat"))
+        self.assertContains(r, reverse("staff_storage"))
+        self.client.force_login(staff)
+        self.client.cookies["staff_sessionid"] = self.client.cookies["sessionid"].value
+        self.assertNotContains(self.client.get(reverse("staff_chat")), reverse("staff_storage"))
+
+    def test_s3_switch_routes_new_files_and_signs_links(self):
+        from unittest import mock
+        from django.core.files.base import ContentFile
+        from chat import storage as ST
+        env = {"CHAT_S3_ENDPOINT": "https://sgp1.digitaloceanspaces.com", "CHAT_S3_REGION": "sgp1",
+               "CHAT_S3_BUCKET": "loan-chat", "CHAT_S3_KEY": "KEY", "CHAT_S3_SECRET": "SECRET"}
+        self.assertFalse(ST.s3_enabled())
+        with mock.patch.dict("os.environ", env):
+            ST._s3 = None
+            self.assertTrue(ST.s3_enabled())
+            hs = ST.attachment_storage()
+            with mock.patch("storages.backends.s3.S3Storage.save", return_value="chat_files/a.pdf") as save:
+                self.assertEqual(hs.save("chat_files/a.pdf", ContentFile(b"x")), "s3/chat_files/a.pdf")
+                save.assert_called_once()
+            link = hs.url("s3/chat_files/a.pdf")
+            self.assertIn("loan-chat.sgp1.digitaloceanspaces.com/chat_files/a.pdf", link)
+            self.assertIn("X-Amz-Signature", link)
+            self.assertIn("X-Amz-Expires=43200", link)
+            self.assertEqual(hs.url("s3/chat_files/a.pdf"), link)          # reused from the cache
+            # older files keep opening from where they were saved
+            self.assertNotIn("digitaloceanspaces", hs.url("chat_files/old.pdf"))
+        ST._s3 = None

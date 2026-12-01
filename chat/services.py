@@ -381,7 +381,8 @@ def serialize(m, me, staff_view=False):
     if m.kind == Message.DELETED:
         return {"id": m.id, "kind": m.kind}
     mine = (m.from_staff if staff_view else (m.sender_id == me.pk and not m.from_staff))
-    d = {"id": m.id, "kind": m.kind, "body": m.body, "image": _url(m.image), "mine": mine,
+    d = {"id": m.id, "kind": m.kind, "body": m.body, "image": _url(m.image), "thumb": _url(m.thumb) or _url(m.image),
+         "expired": m.media_expired, "mine": mine,
          "at": timezone.localtime(m.created_at).isoformat(), "from_staff": m.from_staff, "sender": None,
          "sid": None if m.from_staff else m.sender_id,   # Support replies never show which staff member wrote them
          "edited": bool(m.edited_at), "fwd": m.fwd_name, "bot": m.is_bot, "buttons": m.buttons if m.is_bot else [],
@@ -580,22 +581,34 @@ def check_file(f):
     return clean, ext
 
 
+MP3_KBPS = {3: [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],          # MPEG-1 layer III
+            2: [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],               # MPEG-2
+            0: [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]}               # MPEG-2.5
+
+
 def check_voice(f):
-    """A WAV recording from the page: returns its length in seconds or raises ValueError."""
+    """A recording from the page: MP3 (about 4 KB a second; the page encodes it) or, from older pages / browsers
+    without the encoder, WAV. Returns (seconds, file extension) or raises ValueError."""
     import struct
     if f.size > 6 * 1024 * 1024:
         raise ValueError("Voice message is too long.")
     head = f.read(44)
     f.seek(0)
-    if len(head) < 44 or head[:4] != b"RIFF" or head[8:12] != b"WAVE":
+    if len(head) >= 44 and head[:4] == b"RIFF" and head[8:12] == b"WAVE":
+        byte_rate = struct.unpack("<I", head[28:32])[0]
+        if not byte_rate:
+            raise ValueError("Voice message could not be read.")
+        secs, ext = round((f.size - 44) / byte_rate), "wav"
+    elif len(head) >= 4 and head[0] == 0xFF and head[1] & 0xE0 == 0xE0 and (head[1] >> 1) & 3 == 1:   # MP3 frame, layer III
+        kbps = MP3_KBPS.get((head[1] >> 3) & 3, [0] * 15)[head[2] >> 4] if head[2] >> 4 < 15 else 0
+        if not kbps:
+            raise ValueError("Voice message could not be read.")
+        secs, ext = round(f.size * 8 / (kbps * 1000)), "mp3"
+    else:
         raise ValueError("Voice message could not be read.")
-    byte_rate = struct.unpack("<I", head[28:32])[0]
-    if not byte_rate:
-        raise ValueError("Voice message could not be read.")
-    secs = round((f.size - 44) / byte_rate)
     if secs < 1 or secs > MAX_VOICE_SECONDS + 5:
         raise ValueError("Voice messages can be 1 second to 2 minutes long.")
-    return secs
+    return secs, ext
 
 
 def parse_location(raw):
@@ -779,7 +792,7 @@ def _drop_file(field):
     name = field.name if field else ""
     if not name:
         return
-    if Message.objects.filter(Q(image=name) | Q(file=name)).exists():
+    if Message.objects.filter(Q(image=name) | Q(thumb=name) | Q(file=name)).exists():
         return
     try:
         field.storage.delete(name)
@@ -789,12 +802,13 @@ def _drop_file(field):
 
 def delete_message(m):
     conv = m.conversation
-    image, file = m.image, m.file
-    m.kind, m.body, m.image, m.file = Message.DELETED, "", None, None
+    image, thumb, file = m.image, m.thumb, m.file
+    m.kind, m.body, m.image, m.thumb, m.file = Message.DELETED, "", None, None, None
     m.file_name, m.file_size, m.duration, m.fwd_name, m.reply_to = "", 0, 0, "", None
     m.changed_at = timezone.now()
     m.save()
     _drop_file(image)
+    _drop_file(thumb)
     _drop_file(file)
     if conv.pinned_id == m.pk:
         Conversation.objects.filter(pk=conv.pk).update(pinned=None)
@@ -805,10 +819,13 @@ def forward(m, user, target):
     """Copy a message into another chat with "Forwarded from <name>" (photos and files are shared, not re-uploaded)."""
     if m.kind not in FORWARDABLE:
         raise ValueError("This message cannot be forwarded.")
+    if m.media_expired:
+        raise ValueError("This photo or file is no longer available.")
     if m.kind == Message.LOCATION and target.kind != Conversation.SUPPORT:
         raise ValueError("A location can only be sent to our Support team.")
     who = m.fwd_name or (SUPPORT_NAME if m.from_staff else name_of(m.sender))
-    return post(target, user, m.kind, m.body, image=m.image.name or None, fwd_name=who[:80],
+    return post(target, user, m.kind, m.body, image=m.image.name or None, thumb=m.thumb.name or None,
+                image_size=m.image_size, fwd_name=who[:80],
                 file=m.file.name or None, file_name=m.file_name, file_size=m.file_size, duration=m.duration)
 
 

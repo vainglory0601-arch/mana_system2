@@ -91,11 +91,22 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   as a heartbeat. Ring timeout 45 s = missed; a side silent for 25 s ends the call; SDP is wiped when a call ends and
   a call log line is posted in the chat. Only Google STUN is configured: calls between some mobile networks need a
   TURN server (open item below).
-- Message kinds: text, photo, **voice message** (recorded in the page as 16 kHz mono WAV so it plays on every phone,
-  1 s – 2 min), **file** (PDF / Word / Excel / PowerPoint only, 10 MB, extension + first-bytes check, stored under a
-  random name, original name shown), **sticker** (`services.STICKERS`, drawn in navy / gold), **location** (Support
-  chat only, Google Maps link, no map service needed). Voice and files use `chat/storage.attachment_storage` (Cloudinary
-  "raw" storage on the live site: the default Cloudinary storage takes images only).
+- Message kinds: text, photo, **voice message** (recorded in the page as 16 kHz mono **MP3**, 32 kbps ≈ 4 KB/s, with the
+  vendored lamejs 1.2.1 `static/chat/vendor/lame.min.js` (LGPL, licence file next to it), loaded on first mic press;
+  WAV fallback; `services.check_voice` reads both, 1 s – 2 min), **file** (PDF / Word / Excel / PowerPoint only, 10 MB,
+  extension + first-bytes check, stored under a random name, original name shown), **sticker** (`services.STICKERS`, drawn
+  in navy / gold), **location** (Support chat only, Google Maps link, no map service needed). Photos are saved at 1280 px
+  WebP plus a 480 px preview (`Message.thumb`, shown in bubbles; tap opens the full photo) and `image_size`.
+- Storage and cost plan (owner, Dec 2026; site runs on DigitalOcean): `chat/storage.HybridStorage`. When the server has
+  `CHAT_S3_ENDPOINT` (e.g. `https://sgp1.digitaloceanspaces.com`), `CHAT_S3_REGION` (`sgp1`), `CHAT_S3_BUCKET`,
+  `CHAT_S3_KEY`, `CHAT_S3_SECRET`, new chat photos / voice / files go to that **private** Space (names start with `s3/`,
+  opened only by signed links valid 12 h, the same link reused 4 h); older files keep opening from Cloudinary / local.
+  Never put the keys in code. `chat/housekeeping.py`: photos, voice and files are removed after **6 months** in client
+  chats and **2 years** in Support (text stays, bubble says "… no longer available", `media_expired`; a forwarded copy
+  keeps the shared file); runs by itself every 30 min from the pulse APIs (`maybe_run`), or `manage.py chat_cleanup`.
+  Deleting a message row for good deletes its files (post_delete). Daily limits per client: 50 photos + voice, 20
+  documents (429). Boss-only **Storage** page `/staff/storage/` (usage, where files are, run clean-up, warning size
+  `Housekeeping.alert_gb`; the menu shows "!" at 80 % of it).
 - Support desk (owner, like OKX / Binance; `chat/support.py`): the client's Support chat starts with the **Assistant**
   (owner chose **no AI**: button answers + keyword matching of typed questions, free). It answers loan status / apply /
   withdraw / repayments / interest & fees / account from the client's own data and the one-source limits and rate, shows
@@ -246,7 +257,8 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
 ## Known open items (tell the owner, do not fix silently)
 - ID card photos and other uploads are on Cloudinary with public URLs (anyone with the link can open them). Face scans
   avoid this by living in the database; moving ID photos to private/authenticated delivery is still open.
-- Chat attachments (voice messages, files) are on Cloudinary raw storage with public, unguessable URLs, like photos.
+- Chat attachments stay on Cloudinary (public, unguessable URLs) until the owner creates the DigitalOcean Space and sets
+  the `CHAT_S3_*` variables; files sent before the switch stay on Cloudinary until the 6-month / 2-year clean-up removes them.
 - Chat: no block / report / delete-message yet; a group owner can add anyone by @handle without asking them. Calls
   have no TURN server (some mobile networks will fail to connect). Polling every few seconds per open client page is
   fine for a test but should move to websockets (Django Channels + Redis) before many users are online.

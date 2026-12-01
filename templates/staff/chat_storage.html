@@ -1,0 +1,63 @@
+{% extends "staff_base.html" %}
+{% load chat_icons humanize %}
+{% block title %}Storage{% endblock %}
+{% block legacy_css %}{% endblock %}
+{% block page_title %}Storage{% endblock %}
+{% block page_sub %}How much the chat stores, and how it is kept small{% endblock %}
+{% block extra_css %}
+{% include "staff/_chat_css.html" %}
+<style>
+.stg{display:grid;gap:16px;max-width:1100px;}
+.stg-warn{margin:0;padding:12px 16px;border-radius:14px;font-size:14px;font-weight:600;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;}
+.stg-msg{margin:0;padding:10px 14px;border-radius:12px;font-size:13.5px;font-weight:700;color:#166534;background:#dcfce7;}
+.stg-msg.is-err{color:#b91c1c;background:#fef2f2;}
+.stg-top{padding:18px 20px;display:grid;gap:12px;}
+.stg-top b{font-size:22px;color:var(--sx-ink);}
+.stg-top small{color:var(--sx-mut);font-size:13px;}
+.stg-bar{height:12px;border-radius:999px;background:var(--sx-line2);overflow:hidden;}
+.stg-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#0A2470,#2563EB);}
+.stg-bar i.is-warn{background:linear-gradient(90deg,#f59e0b,#dc2626);}
+.stg-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;}
+.stg-card{padding:16px;}
+.stg-card span{display:block;font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--sx-mut);}
+.stg-card b{display:block;margin-top:6px;font-size:20px;color:var(--sx-ink);}
+.stg-card small{display:block;margin-top:2px;font-size:12.5px;color:var(--sx-mut);}
+.stg-sec{padding:18px 20px;}
+.stg-sec h3{margin:0 0 10px;font-size:15px;color:var(--sx-ink);}
+.stg-sec ul{margin:0;padding-left:18px;font-size:13.5px;line-height:22px;color:var(--sx-ink);}
+.stg-sec form{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px;}
+.stg-sec .sc-in{width:120px;}
+.stg-tag{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:800;}
+.stg-tag.ok{color:#166534;background:#dcfce7;}.stg-tag.no{color:#9C6508;background:#FEF6DD;}
+</style>
+{% endblock %}
+{% block page %}
+<div class="sc stg">
+  {% for m in messages %}<p class="stg-msg{% if m.level_tag == 'error' %} is-err{% endif %}" role="status">{{ m }}</p>{% endfor %}
+  {% if warn %}<p class="stg-warn">⚠️ Storage is near your warning size ({{ row.alert_gb }} GB). Consider a bigger plan, or a shorter keep time for old media.</p>{% endif %}
+  <div class="sc-card stg-top">
+    <div><b>{{ used|filesizeformat }}</b> <small>used of your {{ row.alert_gb }} GB warning size · {{ pct }}%</small></div>
+    <div class="stg-bar" role="img" aria-label="{{ pct }}% of the warning size"><i class="{% if warn %}is-warn{% endif %}" style="width:{{ pct }}%"></i></div>
+    <small>Files are stored in: <b style="font-size:13px">{{ where }}</b> {% if s3 %}<span class="stg-tag ok">private</span>{% else %}<span class="stg-tag no">switch to DigitalOcean Spaces to save money and keep files private</span>{% endif %}</small>
+  </div>
+  <div class="stg-grid">
+    <div class="sc-card stg-card"><span>Messages</span><b>{{ u.total.messages|intcomma }}</b><small>+{{ u.month.messages|intcomma }} this month · database {% if u.db_bytes %}{{ u.db_bytes|filesizeformat }}{% else %}–{% endif %}</small></div>
+    <div class="sc-card stg-card"><span>Photos</span><b>{{ u.total.photos.0|intcomma }} · {{ u.total.photos.1|filesizeformat }}</b><small>+{{ u.month.photos.1|filesizeformat }} this month</small></div>
+    <div class="sc-card stg-card"><span>Voice messages</span><b>{{ u.total.voice.0|intcomma }} · {{ u.total.voice.1|filesizeformat }}</b><small>+{{ u.month.voice.1|filesizeformat }} this month</small></div>
+    <div class="sc-card stg-card"><span>Documents</span><b>{{ u.total.files.0|intcomma }} · {{ u.total.files.1|filesizeformat }}</b><small>+{{ u.month.files.1|filesizeformat }} this month</small></div>
+  </div>
+  <div class="sc-card stg-sec">
+    <h3>How storage is kept small</h3>
+    <ul>
+      <li>Photos are saved at 1280 px with a small preview for the chat; voice messages are MP3 (about 4 KB a second).</li>
+      <li>Photos, voice messages and documents are removed after <b>6 months</b> in client chats and <b>2 years</b> in Support chats. The text stays. Removed so far: {{ u.expired|intcomma }}.</li>
+      <li>Each person can send up to {{ rules.media }} photos + voice messages and {{ rules.files }} documents a day.</li>
+      <li>Clean-up runs by itself every 30 minutes. Last run: {% if row.last_run %}{{ row.last_run|date:"M d, H:i" }}{% else %}not yet{% endif %}.</li>
+    </ul>
+    <form method="post">{% csrf_token %}<button class="sc-btn" name="action" value="cleanup">{% icon "trash" %}Run clean-up now</button></form>
+    <form method="post">{% csrf_token %}<label for="stgAlert" style="font-size:13.5px;font-weight:700;color:var(--sx-ink)">Warn me at</label>
+      <input class="sc-in" id="stgAlert" type="number" name="alert_gb" min="1" value="{{ row.alert_gb }}"> GB
+      <button class="sc-btn is-gold" name="action" value="alert">Save</button></form>
+  </div>
+</div>
+{% endblock %}

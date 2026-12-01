@@ -403,6 +403,8 @@ def api_pulse(request):
         _client, h = _call_head(c.conversation)
         calls.append({"id": c.pk, "name": h["name"], "phone": h["phone"], "url": reverse("staff_chat_call", args=[c.pk])})
     SUP.seen(request.user)
+    from .housekeeping import maybe_run
+    maybe_run()
     waiting = list(SupportTicket.objects.filter(status=SupportTicket.WAITING).select_related("client__chat_profile")
                    .order_by("-created_at")[:1])
     newest = None
@@ -655,3 +657,51 @@ def assistant_move(request, key):
     elif i is not None and action == "toggle":
         FaqTopic.objects.filter(pk=rows[i].pk).update(active=not rows[i].active)
     return redirect(reverse("staff_chat") + "?tab=assistant")
+
+
+# ── storage (Boss only): how much the chat stores, the clean-up, and a warning size ─────────────────────────
+def storage_alert():
+    """True when chat files + database passed the Boss's warning size (checked at most once an hour)."""
+    from django.core.cache import cache
+    from . import housekeeping as H
+    hit = cache.get("chat:storage_alert")
+    if hit is None:
+        u = H.usage()
+        used = u["total"]["media_bytes"] + (u["db_bytes"] or 0)
+        hit = used >= H.state().alert_gb * 1024 ** 3 * 0.8
+        cache.set("chat:storage_alert", hit, 3600)
+    return hit
+
+
+@staff
+def storage(request):
+    from django.core.cache import cache
+    from . import housekeeping as H
+    from .storage import s3_enabled
+    if not request.user.is_superuser:
+        return render(request, "staff/no_permission.html", {"area": "Storage page"}, status=403)
+    row = H.state()
+    if request.method == "POST":
+        if request.POST.get("action") == "cleanup":
+            n = H.run(limit=5000)
+            messages.success(request, f"Clean-up done: removed the files of {n} old message(s).")
+        elif request.POST.get("action") == "alert":
+            try:
+                row.alert_gb = max(1, min(100000, int(request.POST.get("alert_gb") or row.alert_gb)))
+                row.save(update_fields=["alert_gb"])
+                messages.success(request, f"You'll be warned at {row.alert_gb} GB.")
+            except ValueError:
+                messages.error(request, "Type a number of GB.")
+        cache.delete("chat:storage_alert")
+        return redirect("staff_storage")
+    u = H.usage()
+    used = u["total"]["media_bytes"] + (u["db_bytes"] or 0)
+    limit = row.alert_gb * 1024 ** 3
+    from django.conf import settings
+    where = ("DigitalOcean Spaces / S3 (private, signed links)" if s3_enabled() else
+             "Cloudinary (public links)" if "cloudinary" in settings.STORAGES["default"]["BACKEND"] else "This computer's folder")
+    return render(request, "staff/chat_storage.html", {
+        "u": u, "row": row, "where": where, "s3": s3_enabled(), "used": used, "pct": min(100, round(used * 100 / limit)) if limit else 0,
+        "warn": used >= limit * 0.8, "rules": {"client": H.CLIENT_DAYS, "support": H.SUPPORT_DAYS,
+                                               "media": H.DAILY_MEDIA, "files": H.DAILY_FILES},
+    })

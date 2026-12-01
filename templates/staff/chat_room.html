@@ -193,8 +193,10 @@ a.scr-file{display:block;text-decoration:none!important;}
       h+='<div class="scr-m'+(m.mine?' is-mine':'')+(m.bot?' is-bot':'')+'"><div class="scr-col">';
       if(m.fwd) h+='<span class="scr-fwd">Forwarded from '+esc(m.fwd)+'</span>';
       if(m.reply) h+='<span class="scr-q"><b>'+esc(m.reply.who||'Message')+'</b>'+esc(m.reply.text)+'</span>';
-      if(m.image) h+='<a class="scr-img" href="'+esc(m.image)+'" target="_blank" rel="noopener"><img src="'+esc(m.image)+'" alt="Photo" loading="lazy"></a>';
-      if(m.kind==='AUDIO') h+='<div class="scr-b">🎤 Voice message · '+Math.floor(m.duration/60)+':'+String(m.duration%60).padStart(2,'0')+'<audio controls preload="none" src="'+esc(m.file)+'"></audio></div>';
+      if(m.expired){ h+='<div class="scr-b" style="color:#6b7280;font-style:italic">'+(m.kind==='IMAGE'?'🖼️ Photo':m.kind==='AUDIO'?'🎤 Voice message':'📎 File')+' no longer available (removed after the keep time)</div>'; }
+      else if(m.image) h+='<a class="scr-img" href="'+esc(m.image)+'" target="_blank" rel="noopener"><img src="'+esc(m.thumb||m.image)+'" alt="Photo" loading="lazy"></a>';
+      if(m.expired){ if(m.body) h+='<div class="scr-b">'+fmt(m.body)+'</div>'; }
+      else if(m.kind==='AUDIO') h+='<div class="scr-b">🎤 Voice message · '+Math.floor(m.duration/60)+':'+String(m.duration%60).padStart(2,'0')+'<audio controls preload="none" src="'+esc(m.file)+'"></audio></div>';
       else if(m.kind==='FILE') h+='<a class="scr-b scr-file" href="'+esc(m.file)+'" target="_blank" rel="noopener">📎 '+esc(m.file_name)+' <small>('+Math.max(1,Math.round(m.file_size/1024))+' KB)</small></a>';
       else if(m.kind==='STICKER'){ var st=STK[m.body]||['🙂',m.body]; h+='<div class="scr-stk"><span>'+st[0]+'</span>'+esc(st[1])+'</div>'; }
       else if(m.kind==='LOCATION'){ var p=String(m.body).split(','); h+='<a class="scr-b scr-file" href="https://www.google.com/maps?q='+encodeURIComponent(p[0]+','+p[1])+'" target="_blank" rel="noopener">📍 Location shared (±'+(+p[2]||0)+' m) · open map</a>'; }

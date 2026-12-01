@@ -13,7 +13,7 @@ Privacy rules (see CLAUDE.md "Chat"):
 from django.conf import settings
 from django.db import models
 
-from .storage import attachment_storage
+from .storage import attachment_storage, image_storage
 
 
 class ChatProfile(models.Model):
@@ -147,8 +147,11 @@ class Message(models.Model):
                                related_name="+")
     kind = models.CharField(max_length=10, choices=KIND_CHOICES, default=TEXT)
     body = models.TextField(blank=True, default="")
-    image = models.ImageField(upload_to="chat_images/", blank=True, null=True)
-    # voice message (WAV) or document; the stored name is random, the original name is kept for display
+    image = models.ImageField(upload_to="chat_images/", storage=image_storage, blank=True, null=True)
+    thumb = models.ImageField(upload_to="chat_thumbs/", storage=image_storage, blank=True, null=True)  # small preview for the bubble
+    image_size = models.PositiveIntegerField(default=0)        # bytes of image + thumb (storage page)
+    media_expired = models.BooleanField(default=False)          # photo / voice / file removed after 6 months (2 years in Support)
+    # voice message (MP3, older ones WAV) or document; the stored name is random, the original name is kept for display
     file = models.FileField(upload_to="chat_files/", storage=attachment_storage, blank=True, null=True)
     file_name = models.CharField(max_length=120, blank=True, default="")
     file_size = models.PositiveIntegerField(default=0)
@@ -299,3 +302,10 @@ class AssistantText(models.Model):
     text = models.TextField()
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+
+class Housekeeping(models.Model):
+    """One row: when the media clean-up last ran, and the storage size at which the Boss wants a warning."""
+    last_run = models.DateTimeField(null=True, blank=True)
+    expired_total = models.PositiveIntegerField(default=0)
+    alert_gb = models.PositiveIntegerField(default=80)
