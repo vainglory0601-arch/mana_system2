@@ -106,6 +106,9 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   0 = forever; 6 months … 5 years); only then `chat/housekeeping.py` removes older media (text stays, bubble says
   "… no longer available", `media_expired`; a forwarded copy keeps the shared file), every 30 min from the pulse APIs
   (`maybe_run`) or `manage.py chat_cleanup`. Never shorten the keep time without the owner asking.
+  Deleting a message row for good deletes its files (post_delete). Daily limits per client: 50 photos + voice, 20
+  documents (429). Boss-only **Storage** page `/staff/storage/` (usage, where files are, run clean-up, warning size
+  `Housekeeping.alert_gb`; the menu shows "!" at 80 % of it).
 - Away accounts (owner, like Telegram): a client not seen for **3 months** (`Housekeeping.inactive_days`, Boss can pick
   3 / 6 / 12 months / Never on the Storage page; "seen" = chat `last_seen`, set by every client page's pulse, or
   `last_login`) loses the **chat account only** (`services.delete_chat_account`): profile, @username, photo, follows,
@@ -114,9 +117,6 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   website account, loans, money and the **Support chat** are never touched (a system line notes the deletion). The
   Assistant warns in the Support chat `WARN_DAYS` = 7 days before (`ChatProfile.delete_warned_at`, cleared when they
   come back); nobody is deleted without a warning at least 7 days old. The chat profile page shows the rule.
-  Deleting a message row for good deletes its files (post_delete). Daily limits per client: 50 photos + voice, 20
-  documents (429). Boss-only **Storage** page `/staff/storage/` (usage, where files are, run clean-up, warning size
-  `Housekeeping.alert_gb`; the menu shows "!" at 80 % of it).
 - Support desk (owner, like OKX / Binance; `chat/support.py`): the client's Support chat starts with the **Assistant**
   (owner chose **no AI**: button answers + keyword matching of typed questions, free). It answers loan status / apply /
   withdraw / repayments / interest & fees / account from the client's own data and the one-source limits and rate, shows
