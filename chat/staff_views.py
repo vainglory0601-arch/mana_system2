@@ -108,9 +108,9 @@ def inbox(request):
         ctx["replies"] = SavedReply.objects.order_by("shortcut")
     elif tab == "assistant":
         A.ensure_defaults()
-        ctx.update(topics=FaqTopic.objects.select_related("updated_by").all(), can_edit=request.user.is_superuser,
-                   texts=[{"key": k, "label": l, "text": A.text(k), "changed": AssistantText.objects.filter(key=k).exists()}
-                          for k, l, _d in A.TEXTS])
+        rows = {r.key: r for r in AssistantText.objects.select_related("updated_by__agent_profile")}
+        ctx.update(topics=FaqTopic.objects.select_related("updated_by__agent_profile").all(), can_edit=request.user.has_perm(DESK_PERM),
+                   texts=[{"key": k, "label": l, "text": A.text(k), "row": rows.get(k)} for k, l, _d in A.TEXTS])
     else:
         ctx["tab"] = "all"
         q = (request.GET.get("q") or "").strip()[:40]
@@ -528,8 +528,10 @@ def callback_take(request, req_id):
 
 # ── the assistant's topics and messages (Support desk → Assistant tab; only the Boss can change them) ──────
 def _boss_only(request):
-    if not request.user.is_superuser:
-        messages.error(request, "Only the Boss account can change the assistant.")
+    """Owner's rule: everyone the Boss allowed on the Support desk may edit the assistant (each change keeps who
+    made it and when). The desk decorator already checked that permission; this stays as the one place to change it."""
+    if not request.user.has_perm(DESK_PERM):
+        messages.error(request, "You don't have permission to change the assistant.")
         return redirect(reverse("staff_chat") + "?tab=assistant")
     return None
 
@@ -609,7 +611,7 @@ def assistant_topic(request, key=None):
         links.append({"n": n, "label": getattr(topic, f"link{n}_label"), "page": url if url in pages else ("custom" if url else ""),
                       "url": "" if url in pages else url})
     return render(request, "staff/chat_assistant_edit.html", {
-        "topic": topic, "sits": sits, "links": links, "pages": A.PAGES, "errors": errors, "can_edit": request.user.is_superuser,
+        "topic": topic, "sits": sits, "links": links, "pages": A.PAGES, "errors": errors, "can_edit": request.user.has_perm(DESK_PERM),
         "auto_links": topic.key in A.AUTO_LINKS, "builtin": topic.key in A.DEFAULT_TOPIC,
         "placeholders": A.PLACEHOLDERS, "sample": A.SAMPLE, "after": A.after(),
     })

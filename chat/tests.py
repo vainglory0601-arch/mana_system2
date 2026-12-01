@@ -1159,10 +1159,22 @@ class EditableAssistantTests(TestCase):
         self.assertIn("payment method", m.body)
         self.assertIn([reverse("payment_method"), "🏦 Payment method"], m.buttons)
 
-    def test_staff_can_read_but_not_change(self):
-        self.as_(self.staff)
-        self.assertContains(self.client.get(reverse("staff_chat") + "?tab=assistant"), "Only the Boss account can make changes")
-        self.client.post(reverse("staff_assistant_topic", args=["apply"]), {"label": "hacked", "answer": "Send a fee to GCash"})
+    def test_desk_staff_can_edit_and_their_name_is_kept(self):
+        from chat.models import AgentProfile, AssistantText, FaqTopic
+        AgentProfile.objects.create(user=self.staff, name="Danny")
+        self.as_(self.staff)                                        # has the Support desk permission
+        self.client.post(reverse("staff_assistant_topic", args=["apply"]), {
+            "label": "📝 Apply now", "answer": "Apply in 3 steps.", "order": 20, "in_menu": "on", "active": "on"})
+        t = FaqTopic.objects.get(key="apply")
+        self.assertEqual((t.label, t.updated_by_id), ("📝 Apply now", self.staff.pk))
+        self.client.post(reverse("staff_assistant_texts"), {"welcome": "Hi {first_name}!"})
+        self.assertEqual(AssistantText.objects.get(key="welcome").updated_by_id, self.staff.pk)
+        self.assertContains(self.client.get(reverse("staff_chat") + "?tab=assistant"), "edited by")
+
+    def test_staff_without_desk_permission_cannot_change(self):
+        plain = User.objects.create_user(phone="09990000007", password="pw", is_staff=True)
+        self.as_(plain)
+        self.client.post(reverse("staff_assistant_topic", args=["apply"]), {"label": "hacked", "answer": "x"})
         self.client.post(reverse("staff_assistant_texts"), {"welcome": "hacked"})
         from chat.models import AssistantText, FaqTopic
         self.assertNotEqual(FaqTopic.objects.get(key="apply").label, "hacked")

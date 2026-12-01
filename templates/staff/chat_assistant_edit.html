@@ -45,7 +45,8 @@
   <form class="sc-card ae-form" method="post" id="aeForm">{% csrf_token %}
     <a href="{% url 'staff_chat' %}?tab=assistant" style="font-size:13px;font-weight:700">← All topics</a>
     {% for e in errors %}<p class="ae-err">{{ e }}</p>{% endfor %}
-    {% if not can_edit %}<p class="ae-warn">Only the Boss account can change the assistant. You can read it here.</p>{% endif %}
+    {% if not can_edit %}<p class="ae-warn">You don't have permission to change the assistant. You can read it here.</p>{% endif %}
+    {% if topic.updated_by %}<p style="margin:0;font-size:13px;color:var(--sx-mut)">Last changed by <b>{{ topic.updated_by.agent_profile.name|default:topic.updated_by.phone }}</b> on {{ topic.updated_at|date:"M d, Y H:i" }}</p>{% endif %}
 
     <label class="ae-f"><span>Button</span><input class="sc-in" name="label" id="aeLabel" value="{{ topic.label }}" maxlength="40" required placeholder="e.g. 🏦 Bank details">
       <small>What clients tap. An emoji at the start helps them find it.</small></label>

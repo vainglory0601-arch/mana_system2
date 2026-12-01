@@ -122,7 +122,8 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   + own), up to 2 link buttons (site page from a list, a /path or https:// only), ACTION = Talk to a person / Request a
   call. {placeholders} (first_name, balance, min, max, rate, loan_amount, monthly, last_status, position …) are filled
   from the client's own data; the editor shows a live preview. The other messages (welcome, not understood, queue,
-  rating, button names) are editable too; an empty box = default. **Only the Boss (superuser) can change it**; staff read.
+  rating, button names) are editable too; an empty box = default. **Everyone with Support desk access can change it**
+  (owner's decision); each topic / message shows who changed it last and when (`updated_by`).
   Defaults live in `assistant.DEFAULT_TOPICS` / `TEXTS` (fill an empty table, "Restore default text").
   Local Boss login: `make_test_staff --phone 09990000009 --password boss1234 --boss`.
 - Calls with Support (owner): **clients cannot ring Support** — they Request a call (topic + As soon as possible /

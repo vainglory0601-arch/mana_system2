@@ -181,7 +181,7 @@ a.sd-row:hover{background:var(--sx-hover);}
 
   {% elif tab == 'assistant' %}
   <p class="sd-note">The assistant answers clients first. Change its buttons, answers and messages here: clients see the change from
-    their next message. {% if not can_edit %}<b>Only the Boss account can make changes.</b>{% endif %}</p>
+    their next message. Every change shows who made it and when.</p>
   <div class="sc-card sd-list">
     <div class="sd-row sd-head"><span class="sd-m"><b>Topics</b><p>Buttons in the main menu, in this order. Typed questions are matched with each topic's words.</p></span>
       {% if can_edit %}<a class="sc-btn is-gold" href="{% url 'staff_assistant_new' %}" style="height:38px">{% icon "plus" %}Add topic</a>{% endif %}</div>
@@ -189,7 +189,7 @@ a.sd-row:hover{background:var(--sx-hover);}
     <div class="sd-row{% if not t.active %} is-off{% endif %}">
       <span class="sd-m"><b>{{ t.label }}{% if not t.active %}<small>off</small>{% elif not t.in_menu %}<small>not in the menu</small>{% endif %}</b>
         <p>{% if t.kind == 'SMART' %}Smart answer: changes with the client's own data{% elif t.kind == 'ACTION' %}Action button{% else %}{{ t.answer|truncatechars:110 }}{% endif %}
-        {% if t.updated_by %} · edited {{ t.updated_at|date:"M d" }}{% endif %}</p></span>
+        {% if t.updated_by %} · edited by <b style="display:inline;font-size:inherit">{{ t.updated_by.agent_profile.name|default:t.updated_by.phone }}</b> {{ t.updated_at|date:"M d, H:i" }}{% endif %}</p></span>
       <span class="sd-r">
         {% if can_edit %}
         <form method="post" action="{% url 'staff_assistant_move' t.key %}">{% csrf_token %}
@@ -207,7 +207,7 @@ a.sd-row:hover{background:var(--sx-hover);}
     <p class="sd-texts-p">Other things the assistant says. You can use {first_name} in the welcome and {position} in the waiting messages.
       Leave a box empty to go back to the default text.</p>
     {% for t in texts %}
-    <label class="sd-text"><span>{{ t.label }}{% if t.changed %} <i>changed</i>{% endif %}</span>
+    <label class="sd-text"><span>{{ t.label }}{% if t.row %} <i>changed by {{ t.row.updated_by.agent_profile.name|default:t.row.updated_by.phone|default:"–" }} · {{ t.row.updated_at|date:"M d" }}</i>{% endif %}</span>
       <textarea class="sc-in" name="{{ t.key }}" rows="2" maxlength="1000" {% if not can_edit %}readonly{% endif %}>{{ t.text }}</textarea></label>
     {% endfor %}
     {% if can_edit %}<button class="sc-btn is-gold" type="submit">Save messages</button>{% endif %}
