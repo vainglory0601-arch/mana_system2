@@ -489,3 +489,91 @@ class SystemSetting(models.Model):
     def device_lock_on(cls) -> bool:
         setting, _ = cls.objects.get_or_create(pk=1, defaults={'reference_number': '89745'})
         return bool(setting.device_lock_enabled)
+
+# ── Home page company details (owner, Dec 2026): edited in /admin → Company details; one row ─────────────────────
+def _https_only(value):
+    from django.core.exceptions import ValidationError
+    if value and not value.lower().startswith("https://"):
+        raise ValidationError("Use a link that starts with https://")
+
+
+class CompanyInfo(models.Model):
+    """What the home page says about the company. Empty fields are simply not shown."""
+    company_name = models.CharField(
+        "Company name", max_length=80, blank=True,
+        help_text="Shown at the top of the home page. Empty = “Loan Portal”.")
+    headline = models.CharField("Headline", max_length=90, default="Loans for Overseas Filipinos")
+    intro = models.TextField(
+        "Short introduction", max_length=300,
+        default="Apply online in a few minutes. Our team reviews every application and keeps you updated in the app.")
+    about = models.TextField("About the company", max_length=1200, blank=True,
+                             help_text="A few sentences about who you are. Shown next to the company details.")
+    address = models.TextField("Office address", max_length=255, blank=True,
+                               help_text="Street, building, city. Also used for the map.")
+    location = models.CharField("Location", max_length=120, blank=True,
+                                help_text="Short form, e.g. “Makati City, Metro Manila, Philippines”.")
+    sec_number = models.CharField(
+        "SEC registration no.", max_length=40, blank=True,
+        help_text="Only enter the number the SEC lists for this exact company name on its list of lending / financing "
+                  "companies. Showing a number that is not yours is against the law.")
+    phone = models.CharField("Phone", max_length=40, blank=True)
+    email = models.EmailField("Email", blank=True)
+    office_hours = models.CharField("Office hours", max_length=80, blank=True, help_text="e.g. “Mon – Fri, 9:00 AM – 6:00 PM”.")
+    map_link = models.URLField("Google Maps link", blank=True, validators=[_https_only],
+                               help_text="Optional: the “Share → Copy link” of your office in Google Maps. Empty = built from the address.")
+    show_map = models.BooleanField("Show a map on the home page", default=True,
+                                   help_text="A small Google map of the office address.")
+    office_photo = models.ImageField("Office photo", upload_to="company/", blank=True, null=True,
+                                     help_text="A photo of the office or building. It floats next to the company details.")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Company details"
+        verbose_name_plural = "Company details"
+
+    def __str__(self):
+        return "Company details"
+
+    @property
+    def name(self):
+        return self.company_name.strip() or "Loan Portal"
+
+    @property
+    def map_url(self):
+        from urllib.parse import quote
+        if self.map_link:
+            return self.map_link
+        return f"https://www.google.com/maps/search/?api=1&query={quote(self.address)}" if self.address.strip() else ""
+
+    @property
+    def map_embed(self):
+        from urllib.parse import quote
+        q = " ".join(self.address.split())
+        return f"https://www.google.com/maps?q={quote(q)}&output=embed" if (self.show_map and q) else ""
+
+    @property
+    def has_details(self):
+        return any([self.about, self.address, self.location, self.sec_number, self.phone, self.email, self.office_hours,
+                    self.office_photo])
+
+    def save(self, *args, **kwargs):
+        # a new office photo: at most 1600 px wide, WebP (smaller and faster on phones)
+        f = self.office_photo
+        if f and not getattr(f, "_committed", True):
+            try:
+                from PIL import ImageOps
+                img = ImageOps.exif_transpose(Image.open(f))       # phone photos: keep them the right way up
+                img = img.convert("RGB") if img.mode != "RGB" else img
+                img.thumbnail((1600, 1600))
+                buf = BytesIO()
+                img.save(buf, "WEBP", quality=80)
+                import uuid
+                self.office_photo.save(f"office-{uuid.uuid4().hex[:10]}.webp", ContentFile(buf.getvalue()), save=False)
+            except Exception:
+                pass
+        super().save(*args, **kwargs)
+
+
+def company_info():
+    """The one CompanyInfo row (an unsaved one with the defaults when the Boss has not filled it in yet)."""
+    return CompanyInfo.objects.first() or CompanyInfo()

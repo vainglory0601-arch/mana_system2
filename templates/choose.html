@@ -1,355 +1,280 @@
 {% extends "base.html" %}
-{% load static %}
-{% block title %}Loan Portal — Loans for Overseas Filipinos{% endblock %}
+{% load static chat_icons %}
+{% block title %}{{ co.name }} — {{ co.headline }}{% endblock %}
 
 {% block extra_css %}
 {{ block.super }}
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
 <style>
-html body,html body *,html body button,html body input,
-html body select,html body textarea,html body a{
-  font-family:'Plus Jakarta Sans',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif!important;
-}
+/* ════════════════════════════════════════════
+   HOME (owner, Dec 2026): clean page — pictures, short text, company details from /admin → Company details.
+   Navy + gold, same look in light and dark theme. Phone first; two columns from 900px.
+   Icons: Font Awesome Free 6.4.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free
+════════════════════════════════════════════ */
+html body,html body *{font-family:'Plus Jakarta Sans',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif!important;}
+#pageRoot.wrap{max-width:100%!important;width:100%!important;padding:0!important;display:block!important;}
+html,html[data-theme]{background:#fff;}
+html body,html[data-theme] body{padding-bottom:0!important;overflow-x:hidden!important;overflow-x:clip!important;
+  background:#fff!important;color:#374151!important;-webkit-font-smoothing:antialiased;}
 </style>
 {% endblock %}
 
 {% block content %}
 <style>
-/* ════════════════════════════════════════════
-   Loan Portal HOME — Midnight Navy
-   Phone first; a wider two-column hero on desktop. Same look in light and dark theme.
-════════════════════════════════════════════ */
-:root{
-  --hm-dark:#040E2B;--hm-primary:#061A4F;--hm-green:#0A2470;--hm-sage:#EAF1FD;--hm-accent:#E9B52A;
-  --hm-ink:#111827;--hm-ink2:#374151;--hm-mut:#9ca3af;--hm-mut2:#6b7280;--hm-line:#f3f4f6;--hm-line2:#e5e7eb;
-  --hm-float:0 20px 40px -10px rgba(0,0,0,.12);--hm-ease:cubic-bezier(.22,1,.36,1);
-}
-#pageRoot.wrap{max-width:100%!important;width:100%!important;padding:0!important;display:block!important;}
-html,html[data-theme]{background:#f9fafb;}
-html body,html[data-theme] body{padding-bottom:0!important;overflow-x:hidden!important;overflow-x:clip!important;background:#f9fafb!important;color:#1f2937!important;-webkit-font-smoothing:antialiased;}
-.hm a,.hm button,.hm summary{-webkit-tap-highlight-color:transparent;}
-.hm svg{display:block;width:auto;height:1em;fill:currentColor;flex-shrink:0;}
-.hm{position:relative;}
-.hm-wrap{width:100%;max-width:1120px;margin:0 auto;padding:0 20px;}
+.hp{--navy:#0A2470;--navy2:#061A4F;--navy3:#040E2B;--gold:#E9B52A;--gold2:#C98D12;--goldt:#9C6508;--tint:#EAF1FD;
+  --ink:#111827;--ink2:#374151;--mut:#6b7280;--line:#e5e7eb;--ease:cubic-bezier(.22,1,.36,1);position:relative;}
+.hp a,.hp button{-webkit-tap-highlight-color:transparent;}
+.hp svg{display:block;width:1em;height:1em;fill:currentColor;flex-shrink:0;}
+.hp-wrap{width:100%;max-width:1120px;margin:0 auto;padding:0 20px;}
+.hp img{max-width:100%;}
 
-/* ── top bar ── */
-.hm-nav{position:absolute;top:0;left:0;right:0;z-index:5;padding:18px 0;}
-.hm-nav .hm-wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;}
-.hm-brand{display:flex;align-items:center;gap:10px;min-width:0;color:#fff!important;text-decoration:none!important;}
-.hm-brand img{width:38px;height:38px;border-radius:12px;object-fit:cover;background:rgba(255,255,255,.1);flex-shrink:0;}
-.hm-brand b{font-size:15px;line-height:18px;font-weight:800;letter-spacing:-.01em;white-space:nowrap;}
-.hm-brand b em{font-style:normal;color:#FCE27A;}
-.hm-nav-links{display:none;gap:4px;}
-.hm-nav-links a{padding:8px 12px;border-radius:999px;font-size:13.5px;font-weight:600;color:rgba(234,241,253,.8)!important;text-decoration:none!important;transition:background-color .15s,color .15s;}
-.hm-nav-links a:hover{color:#fff!important;background:rgba(255,255,255,.08);}
-.hm-signin{flex-shrink:0;padding:9px 16px;border-radius:999px;font-size:13px;font-weight:700;color:#fff!important;text-decoration:none!important;transition:background-color .15s;}
-.hm-signin:hover{background:rgba(255,255,255,.12);}
-.hm-glass{background:rgba(255,255,255,.06);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.12);}
+/* top bar */
+.hp-top{position:relative;z-index:3;padding:16px 0;}
+.hp-top .hp-wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;}
+.hp-brand{display:flex;align-items:center;gap:10px;min-width:0;color:var(--ink)!important;text-decoration:none!important;}
+.hp-brand img{width:38px;height:38px;border-radius:12px;flex-shrink:0;}
+.hp-brand b{font-size:15.5px;line-height:19px;font-weight:800;letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.hp-signin{flex-shrink:0;display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:999px;font-size:13.5px;font-weight:700;
+  color:var(--navy)!important;background:#fff;border:1px solid var(--line);text-decoration:none!important;transition:border-color .15s,background-color .15s;}
+.hp-signin:hover{border-color:#c7d2fe;background:var(--tint);}
+.hp-signin svg{font-size:13px;}
 
-/* ── hero ── */
-.hm-hero{position:relative;overflow:hidden;padding:96px 0 32px;border-radius:0 0 2.5rem 2.5rem;background:linear-gradient(to bottom,var(--hm-dark),var(--hm-primary));}
-.hm-glow{position:absolute;border-radius:50%;pointer-events:none;}
-.hm-glow-a{top:0;right:0;width:360px;height:360px;background:rgba(255,255,255,.05);filter:blur(70px);transform:translate(30%,-30%);}
-.hm-glow-b{bottom:0;left:0;width:260px;height:260px;background:rgba(233,181,42,.12);filter:blur(50px);transform:translate(-25%,25%);}
-.hm-hero-in{position:relative;z-index:1;}
-.hm-eyebrow{display:inline-flex;align-items:center;gap:8px;margin:0 0 14px;padding:6px 12px;border-radius:999px;font-size:11.5px;line-height:16px;font-weight:700;letter-spacing:.04em;color:#fff;}
-.hm-eyebrow svg{font-size:11px;color:#FCE27A;}
-.hm-hero h1{margin:0 0 12px;font-size:clamp(32px,9vw,52px);line-height:1.08;font-weight:800;letter-spacing:-.03em;color:#fff;}
-.hm-hero h1 em{font-style:normal;color:#FCE27A;}
-.hm-lead{margin:0 0 22px;max-width:520px;font-size:15px;line-height:24px;font-weight:500;color:rgba(234,241,253,.8);}
-.hm-ctas{display:flex;flex-wrap:wrap;gap:10px;}
-.hm-btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;height:52px;padding:0 24px;border-radius:999px;font-size:15px;font-weight:700;text-decoration:none!important;cursor:pointer;border:0;transition:background-color .15s,transform .15s;}
-.hm-btn:active{transform:scale(.97);}
-.hm-btn svg{font-size:13px;}
-.hm-btn-orange{color:#0A2470!important;background:var(--hm-accent);box-shadow:0 12px 24px -8px rgba(233,181,42,.6);}
-.hm-btn-orange:hover{background:#C98D12;}
-.hm-btn-glass{color:#fff!important;}
-.hm-btn-glass:hover{background:rgba(255,255,255,.12);}
-.hm-btn-green{color:#fff!important;background:var(--hm-green);box-shadow:0 10px 15px -3px rgba(11,42,134,.25);}
-.hm-btn-green:hover{background:#061A4F;}
-.hm-promise{display:flex;align-items:center;gap:10px;margin-top:22px;font-size:13px;line-height:19px;font-weight:600;color:rgba(234,241,253,.85);}
-.hm-promise span{width:30px;height:30px;flex-shrink:0;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:13px;color:#86efac;background:rgba(134,239,172,.12);}
+/* hero */
+.hp-hero{position:relative;padding:8px 0 40px;overflow:hidden;}
+.hp-hero::before{content:"";position:absolute;inset:0 0 auto 0;height:100%;z-index:-1;pointer-events:none;
+  background:radial-gradient(70% 60% at 85% 20%,rgba(37,99,235,.10),transparent 70%),radial-gradient(50% 50% at 0% 90%,rgba(233,181,42,.12),transparent 70%),
+  linear-gradient(180deg,#F5F8FF 0%,#fff 100%);}
+.hp-hero-in{display:grid;gap:8px;align-items:center;}
+.hp-kicker{display:inline-flex;align-items:center;gap:8px;margin:12px 0 14px;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;
+  color:var(--navy);background:var(--tint);}
+.hp-kicker svg{font-size:12px;color:var(--gold2);}
+.hp h1{margin:0 0 12px;font-size:clamp(30px,8.4vw,52px);line-height:1.08;font-weight:800;letter-spacing:-.03em;color:var(--ink);}
+.hp-lead{margin:0 0 22px;max-width:520px;font-size:15.5px;line-height:25px;font-weight:500;color:var(--mut);}
+.hp-ctas{display:flex;flex-wrap:wrap;gap:10px;}
+.hp-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:52px;padding:0 24px;border-radius:999px;
+  font-size:15px;font-weight:800;text-decoration:none!important;overflow:hidden;transition:transform .15s var(--ease),background-color .15s,border-color .15s;}
+.hp-btn:active{transform:scale(.97);}
+.hp-btn svg{font-size:15px;}
+.hp-btn-gold{color:var(--navy)!important;background:var(--gold);box-shadow:0 10px 24px -10px rgba(201,141,18,.7);}
+.hp-btn-gold:hover{background:#F2C43F;}
+.hp-btn-line{color:var(--navy)!important;background:#fff;border:1.5px solid #c7d2fe;}
+.hp-btn-line:hover{background:var(--tint);}
+.hp-btn-gold::after{content:"";position:absolute;top:0;left:-60%;width:40%;height:100%;transform:skewX(-20deg) translateX(0);
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);animation:hpShine 1.2s .6s var(--ease) 1 both;}
+@keyframes hpShine{to{transform:skewX(-20deg) translateX(420%);}}
+.hp-facts{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 0;padding:0;list-style:none;}
+.hp-facts li{display:inline-flex;align-items:center;gap:7px;padding:8px 12px;border-radius:12px;font-size:12.5px;font-weight:700;color:var(--ink2);
+  background:#fff;border:1px solid var(--line);}
+.hp-facts svg{font-size:12px;color:var(--navy);}
+.hp-art{margin:0;display:flex;justify-content:center;}
+.hp-art img{display:block;width:100%;height:auto;}
+.hp-hero .hp-art img{max-width:440px;aspect-ratio:6/5;}
 
-/* ── calculator ── */
-.hm-calc{position:relative;z-index:2;margin-top:28px;padding:22px;border-radius:2rem;background:#fff;border:1px solid var(--hm-line);box-shadow:var(--hm-float);}
-.hm-calc-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px;}
-.hm-calc-h h2{margin:0;font-size:17px;line-height:23px;font-weight:800;color:var(--hm-ink);}
-.hm-calc-h small{padding:4px 10px;border-radius:999px;font-size:11px;font-weight:800;color:var(--hm-green);background:var(--hm-sage);white-space:nowrap;}
-.hm-lbl{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:0 2px 8px;font-size:12px;line-height:16px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--hm-mut2);}
-.hm-amt{font-size:28px;line-height:34px;font-weight:800;letter-spacing:-.02em;color:var(--hm-ink);text-transform:none;letter-spacing:-.02em;font-variant-numeric:tabular-nums;}
-/* #id + !important: base.html paints range inputs in dark mode */
-#hmRange{-webkit-appearance:none!important;appearance:none!important;display:block;width:100%;height:28px;margin:4px 0 2px;padding:0!important;background:transparent!important;border:0!important;box-shadow:none!important;cursor:pointer;--p:0%;}
-#hmRange:focus{outline:none;}
-#hmRange::-webkit-slider-runnable-track{height:8px;border-radius:999px;background:linear-gradient(to right,var(--hm-green) var(--p),var(--hm-line2) var(--p));}
-#hmRange::-moz-range-track{height:8px;border-radius:999px;background:var(--hm-line2);}
-#hmRange::-moz-range-progress{height:8px;border-radius:999px;background:var(--hm-green);}
-#hmRange::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-9px;border-radius:50%;background:#fff;border:3px solid var(--hm-green);box-shadow:0 4px 10px rgba(11,42,134,.3);}
-#hmRange::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:#fff;border:3px solid var(--hm-green);box-shadow:0 4px 10px rgba(11,42,134,.3);}
-#hmRange:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 4px rgba(11,42,134,.25);}
-.hm-ends{display:flex;justify-content:space-between;margin:0 2px 16px;font-size:11px;font-weight:700;color:var(--hm-mut);}
-.hm-terms{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:16px;}
-.hm-term{height:40px;border-radius:12px;border:1px solid var(--hm-line2);background:#fff;cursor:pointer;font-size:13px;font-weight:700;color:var(--hm-ink2);transition:background-color .15s,border-color .15s,color .15s,transform .15s;}
-.hm-term:active{transform:scale(.95);}
-.hm-term[aria-pressed="true"]{color:#fff;background:var(--hm-green);border-color:var(--hm-green);}
-.hm-term:focus-visible{outline:2px solid var(--hm-green);outline-offset:2px;}
-.hm-out{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
-.hm-out div{padding:12px 14px;border-radius:16px;background:#f9fafb;border:1px solid var(--hm-line);}
-.hm-out div.is-main{background:var(--hm-sage);border-color:#D3E2FA;}
-.hm-out span{display:block;font-size:10.5px;line-height:15px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--hm-mut2);}
-.hm-out b{display:block;margin-top:2px;font-size:18px;line-height:24px;font-weight:800;color:var(--hm-ink);font-variant-numeric:tabular-nums;white-space:nowrap;}
-.hm-out .is-main span,.hm-out .is-main b{color:var(--hm-green);}
-.hm-calc-note{margin:12px 2px 16px;font-size:11.5px;line-height:17px;font-weight:500;color:var(--hm-mut2);}
-.hm-calc .hm-btn{width:100%;}
+/* sections */
+.hp-sec{padding:44px 0;}
+.hp-sec-in{display:grid;gap:22px;align-items:center;}
+.hp-eyebrow{margin:0 0 8px;font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--goldt);}
+.hp h2{margin:0 0 12px;font-size:clamp(24px,6.4vw,36px);line-height:1.15;font-weight:800;letter-spacing:-.02em;color:var(--ink);}
+.hp-p{margin:0 0 16px;font-size:15px;line-height:25px;color:var(--mut);white-space:pre-line;}
+.hp-checks{margin:0;padding:0;list-style:none;display:grid;gap:10px;}
+.hp-checks li{display:flex;gap:12px;align-items:flex-start;font-size:14.5px;line-height:22px;font-weight:600;color:var(--ink2);}
+.hp-checks i{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;flex-shrink:0;background:var(--tint);color:var(--navy);}
+.hp-checks svg{font-size:11px;}
+.hp-plan .hp-art img{max-width:520px;aspect-ratio:3/2;}
 
-/* ── facts ── */
-.hm-facts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:20px;}
-.hm-fact{padding:16px;border-radius:1.25rem;background:#fff;border:1px solid var(--hm-line);}
-.hm-fact span{width:36px;height:36px;margin-bottom:10px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:15px;color:var(--hm-green);background:var(--hm-sage);}
-.hm-fact b{display:block;font-size:15px;line-height:21px;font-weight:800;color:var(--hm-ink);}
-.hm-fact small{display:block;font-size:12px;line-height:17px;font-weight:500;color:var(--hm-mut2);}
+/* company */
+.hp-co{background:linear-gradient(180deg,#fff 0%,#F5F8FF 100%);}
+.hp-rows{margin:6px 0 18px;padding:0;list-style:none;display:grid;gap:10px;}
+.hp-row{display:flex;gap:14px;align-items:flex-start;padding:14px 16px;border-radius:18px;background:#fff;border:1px solid var(--line);}
+.hp-row>i{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;flex-shrink:0;color:#fff;background:linear-gradient(135deg,#2563EB,var(--navy));}
+.hp-row>i svg{font-size:15px;}
+.hp-row span{display:block;min-width:0;}
+.hp-row small{display:block;font-size:11.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#9ca3af;}
+.hp-row b{display:block;margin-top:2px;font-size:14.5px;line-height:21px;font-weight:700;color:var(--ink);overflow-wrap:anywhere;white-space:pre-line;}
+.hp-row a{color:var(--navy)!important;text-decoration:none!important;}
+.hp-row a:hover{text-decoration:underline!important;}
+.hp-visual{position:relative;width:100%;max-width:480px;margin:0 auto;}
+.hp-visual .hp-bg{display:block;width:100%;height:auto;aspect-ratio:1;}
+.hp-visual.has-photo{padding-bottom:12%;}
+.hp-visual.has-photo .hp-bg{width:92%;margin-left:auto;}
+.hp-photo{position:absolute;left:0;bottom:0;z-index:1;width:54%;margin:0;padding:8px;border-radius:24px;background:#fff;
+  box-shadow:0 30px 60px -20px rgba(6,26,79,.35);animation:hpFloat 6s ease-in-out infinite;will-change:transform;}
+.hp-photo img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:17px;}
+.hp-photo figcaption{display:flex;align-items:center;gap:7px;padding:8px 4px 2px;font-size:12.5px;line-height:17px;font-weight:700;color:var(--ink);}
+.hp-photo figcaption svg{font-size:13px;color:var(--gold2);}
+@keyframes hpFloat{0%,100%{transform:translateY(0) rotate(-1.5deg);}50%{transform:translateY(-12px) rotate(-1.5deg);}}
+.hp-map{margin-top:26px;border-radius:24px;overflow:hidden;border:1px solid var(--line);background:#e5e7eb;}
+.hp-map iframe{display:block;width:100%;height:280px;border:0;}
 
-/* ── sections ── */
-.hm-sec{padding:44px 0 0;scroll-margin-top:12px;}
-.hm-sec-h{margin:0 0 18px;}
-.hm-tag{display:inline-block;margin-bottom:8px;font-size:11px;line-height:15px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#9C6508;}
-.hm-sec-h h2{margin:0 0 6px;font-size:24px;line-height:30px;font-weight:800;letter-spacing:-.02em;color:var(--hm-ink);}
-.hm-sec-h p{margin:0;font-size:14px;line-height:22px;font-weight:500;color:var(--hm-mut2);}
-.hm-steps{list-style:none;margin:0;padding:0;display:grid;gap:10px;}
-.hm-step{display:flex;gap:14px;padding:16px;border-radius:1.25rem;background:#fff;border:1px solid var(--hm-line);}
-.hm-step-n{width:40px;height:40px;flex-shrink:0;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:800;color:#fff;background:var(--hm-green);}
-.hm-step:last-child .hm-step-n{color:#0A2470;background:var(--hm-accent);}
-.hm-step b{display:block;margin-top:1px;font-size:15px;line-height:21px;font-weight:800;color:var(--hm-ink);}
-.hm-step p{margin:2px 0 0;font-size:13px;line-height:20px;font-weight:500;color:var(--hm-mut2);}
-.hm-why{display:grid;gap:10px;}
-.hm-card{display:flex;gap:14px;padding:18px;border-radius:1.25rem;background:#fff;border:1px solid var(--hm-line);}
-.hm-card > span{width:44px;height:44px;flex-shrink:0;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--hm-green);background:var(--hm-sage);}
-.hm-card.is-key{background:var(--hm-green);border-color:var(--hm-green);}
-.hm-card.is-key > span{color:var(--hm-green);background:#fff;}
-.hm-card.is-key b{color:#fff;}
-.hm-card.is-key p{color:rgba(234,241,253,.85);}
-.hm-card b{display:block;font-size:15px;line-height:21px;font-weight:800;color:var(--hm-ink);}
-.hm-card p{margin:3px 0 0;font-size:13px;line-height:20px;font-weight:500;color:var(--hm-mut2);}
+/* final box + footer */
+.hp-end{padding:12px 0 44px;}
+.hp-box{position:relative;overflow:hidden;padding:30px 24px;border-radius:28px;text-align:center;color:#fff;
+  background:linear-gradient(160deg,var(--navy2),var(--navy) 60%,#1E40AF);}
+.hp-box::before{content:"";position:absolute;inset:0;opacity:.18;pointer-events:none;
+  background-image:radial-gradient(rgba(255,255,255,.6) 1px,transparent 1px);background-size:18px 18px;}
+.hp-box h2{position:relative;color:#fff;}
+.hp-box p{position:relative;margin:0 auto 20px;max-width:440px;font-size:14.5px;line-height:23px;color:rgba(234,241,253,.85);}
+.hp-box .hp-ctas{position:relative;justify-content:center;}
+.hp-box .hp-btn-line{color:#fff!important;background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.35);}
+.hp-foot{padding:22px 0 30px;text-align:center;border-top:1px solid var(--line);}
+.hp-foot p{margin:4px 0;font-size:12.5px;color:#9ca3af;}
+.hp-foot b{color:var(--ink2);}
 
-/* FAQ: native disclosure, content fades in */
-.hm-faq{display:flex;flex-direction:column;gap:8px;}
-.hm-q{border-radius:16px;border:1px solid var(--hm-line2);background:#fff;}
-.hm-q summary{list-style:none;display:flex;align-items:center;gap:12px;padding:15px 16px;cursor:pointer;border-radius:16px;font-size:14.5px;line-height:20px;font-weight:700;color:var(--hm-ink);}
-.hm-q summary::-webkit-details-marker{display:none;}
-.hm-q summary:focus-visible{outline:2px solid var(--hm-green);outline-offset:-2px;}
-.hm-q summary span{flex:1;}
-.hm-q summary svg{font-size:12px;color:var(--hm-mut);transition:transform .25s var(--hm-ease);}
-.hm-q[open] summary svg{transform:rotate(180deg);}
-.hm-q p{margin:0;padding:0 16px 16px;font-size:13.5px;line-height:21px;font-weight:500;color:var(--hm-ink2);}
-.hm-q[open] p{animation:hmIn .3s var(--hm-ease);}
-@keyframes hmIn{from{opacity:0;transform:translateY(-4px);}to{opacity:1;transform:none;}}
+/* fade up once when scrolled into view */
+.hp-in{opacity:0;transform:translateY(18px);transition:opacity .6s var(--ease),transform .6s var(--ease);}
+.hp-in.is-on{opacity:1;transform:none;}
+.hp-sec,.hp-end{content-visibility:auto;contain-intrinsic-size:auto 640px;}
 
-.hm-final{margin-top:44px;padding:28px 22px;border-radius:2rem;text-align:center;background:linear-gradient(to bottom,var(--hm-dark),var(--hm-primary));position:relative;overflow:hidden;}
-.hm-final h2{position:relative;margin:0 0 8px;font-size:24px;line-height:30px;font-weight:800;letter-spacing:-.02em;color:#fff;}
-.hm-final p{position:relative;margin:0 0 20px;font-size:14px;line-height:21px;font-weight:500;color:rgba(234,241,253,.8);}
-.hm-final .hm-ctas{position:relative;justify-content:center;}
-
-.hm-foot{padding:28px 0 calc(28px + env(safe-area-inset-bottom,0px));text-align:center;font-size:12px;line-height:16px;font-weight:500;color:var(--hm-mut);}
-.hm-foot p{margin:0;}
-.hm-foot p:first-child{display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:4px;}
-.hm-foot i{width:6px;height:6px;border-radius:50%;background:var(--hm-primary);}
-.hm-foot b{font-weight:700;color:#9C6508;}
-.hm-foot nav{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 14px;margin-bottom:14px;}
-.hm-foot nav a{font-size:12.5px;font-weight:600;color:var(--hm-mut2)!important;text-decoration:none!important;}
-.hm-foot nav a:hover{color:var(--hm-green)!important;}
-
-@media (min-width:640px){
-  .hm-facts{grid-template-columns:repeat(4,1fr);}
-  .hm-steps{grid-template-columns:1fr 1fr;}
-  .hm-why{grid-template-columns:1fr 1fr;}
-}
 @media (min-width:900px){
-  .hm-nav-links{display:flex;}
-  .hm-hero{padding:120px 0 120px;}
-  .hm-hero-in{display:grid;grid-template-columns:1.1fr .9fr;gap:48px;align-items:center;}
-  .hm-calc{margin-top:0;}
-  .hm-hero-wrap{max-width:1120px;}
-  .hm-facts{margin-top:-56px;position:relative;z-index:3;}
-  .hm-steps{grid-template-columns:repeat(4,1fr);}
-  .hm-step{flex-direction:column;}
-  .hm-why{grid-template-columns:repeat(3,1fr);}
-  .hm-sec{padding-top:64px;}
-  .hm-faq-wrap{max-width:760px;}
+  .hp-top{padding:22px 0;}
+  .hp-hero{padding:16px 0 56px;}
+  .hp-hero-in{grid-template-columns:1.05fr 1fr;gap:32px;}
+  .hp-hero .hp-art img{max-width:540px;}
+  .hp-sec{padding:72px 0;}
+  .hp-sec-in{grid-template-columns:1fr 1fr;gap:56px;}
+  .hp-plan .hp-art{order:-1;}
+  .hp-co .hp-sec-in{align-items:start;}
+  .hp-visual{position:sticky;top:24px;}
+  .hp-map iframe{height:340px;}
+  .hp-box{padding:48px 40px;}
 }
-@media (max-width:359px){
-  .hm-wrap{padding:0 14px;}
-  .hm-calc{padding:18px 14px;}
-  .hm-out b{font-size:16px;}
-  .hm-brand b{font-size:13.5px;}
+@media (max-width:899px){
+  .hp-hero .hp-art{margin-top:18px;}
+  .hp-hero .hp-art img{max-width:360px;}
+}
+@media (max-height:640px) and (max-width:899px){
+  .hp h1{font-size:28px;}
+  .hp-lead{font-size:14.5px;line-height:22px;margin-bottom:18px;}
 }
 @media (prefers-reduced-motion:reduce){
-  .hm-q[open] p{animation:none;}
-  .hm-q summary svg{transition:none;}
+  .hp-photo,.hp-btn-gold::after{animation:none!important;}
+  .hp-in{opacity:1;transform:none;transition:none;}
 }
 </style>
 
-<!-- Icons: Font Awesome Free 6.4.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0) Copyright 2023 Fonticons, Inc. -->
-<div class="hm">
-  <header class="hm-nav">
-    <div class="hm-wrap">
-      <a class="hm-brand" href="{% url 'choose' %}"><img src="{% static 'img/brand-tile.svg' %}" alt="" width="38" height="38"><b>Loan Portal</b></a>
-      <nav class="hm-nav-links" aria-label="Sections">
-        <a href="#calc">Calculator</a><a href="#how">How it works</a><a href="#why">Why us</a><a href="#faq">FAQ</a>
-      </nav>
+<div class="hp">
+  <header class="hp-top">
+    <div class="hp-wrap">
+      <a class="hp-brand" href="{% url 'choose' %}"><img src="{% static 'img/brand-tile.svg' %}" alt="" width="38" height="38"><b>{{ co.name }}</b></a>
       {% if is_auth %}
-      <a class="hm-signin hm-glass" href="{% url 'dashboard' %}" data-splash>My account</a>
+      <a class="hp-signin" href="{% url 'dashboard' %}" data-splash>{% icon "user" %}My account</a>
       {% else %}
-      <a class="hm-signin hm-glass" href="{% url 'login' %}" data-splash>Sign In</a>
+      <a class="hp-signin" href="{% url 'login' %}" data-splash>{% icon "right-to-bracket" %}Sign in</a>
       {% endif %}
     </div>
   </header>
 
-  <section class="hm-hero">
-    <div class="hm-glow hm-glow-a"></div>
-    <div class="hm-glow hm-glow-b"></div>
-    <div class="hm-wrap hm-hero-in">
+  <section class="hp-hero">
+    <div class="hp-wrap hp-hero-in">
       <div>
-        <p class="hm-eyebrow hm-glass"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M51.7 295.1l31.7 6.3c7.9 1.6 16-.9 21.7-6.6l15.4-15.4c11.6-11.6 31.1-8.4 38.4 6.2l9.3 18.5c4.8 9.6 14.6 15.7 25.4 15.7c15.2 0 26.1-14.6 21.7-29.2l-6-19.9c-4.6-15.4 6.9-30.9 23-30.9h2.3c13.4 0 25.9-6.7 33.3-17.8l10.7-16.1c5.6-8.5 5.3-19.6-.8-27.7l-16.1-21.5c-10.3-13.7-3.3-33.5 13.4-37.7l17-4.3c7.5-1.9 13.6-7.2 16.5-14.4l16.4-40.9C303.4 52.1 280.2 48 256 48C141.1 48 48 141.1 48 256c0 13.4 1.3 26.5 3.7 39.1zm407.7 4.6c-3-.3-6-.1-9 .8l-15.8 4.4c-6.7 1.9-13.8-.9-17.5-6.7l-2-3.1c-6-9.4-16.4-15.1-27.6-15.1s-21.6 5.7-27.6 15.1l-6.1 9.5c-1.4 2.2-3.4 4.1-5.7 5.3L312 330.1c-18.1 10.1-25.5 32.4-17 51.3l5.5 12.4c8.6 19.2 30.7 28.5 50.5 21.1l2.6-1c10-3.7 21.3-2.2 29.9 4.1l1.5 1.1c37.2-29.5 64.1-71.4 74.4-119.5zM0 256a256 256 0 1 1 512 0A256 256 0 1 1 0 256zm144.5 92.1c-2.1 8.6 3.1 17.3 11.6 19.4l32 8c8.6 2.1 17.3-3.1 19.4-11.6s-3.1-17.3-11.6-19.4l-32-8c-8.6-2.1-17.3 3.1-19.4 11.6zm92-20c-2.1 8.6 3.1 17.3 11.6 19.4s17.3-3.1 19.4-11.6l8-32c2.1-8.6-3.1-17.3-11.6-19.4s-17.3 3.1-19.4 11.6l-8 32zM343.2 113.7c-7.9-4-17.5-.7-21.5 7.2l-16 32c-4 7.9-.7 17.5 7.2 21.5s17.5 .7 21.5-7.2l16-32c4-7.9 .7-17.5-7.2-21.5z"/></svg>For Overseas Filipinos &amp; their families</p>
-        <h1>Loans made simple,<br><em>wherever you work.</em></h1>
-        <p class="hm-lead">Apply 100% online from your phone. A clear {{ loan_rate_pct }}% monthly interest, terms from 6 to 36 months, and your contract and payment schedule always in the app.</p>
-        <div class="hm-ctas">
+        <p class="hp-kicker">{% icon "location-dot" %}{% if co.location %}{{ co.location }}{% else %}Online loans{% endif %}</p>
+        <h1>{{ co.headline }}</h1>
+        <p class="hp-lead">{{ co.intro }}</p>
+        <div class="hp-ctas">
           {% if is_auth %}
-          <a class="hm-btn hm-btn-orange" href="{% url 'dashboard' %}" data-splash>Go to my account<svg viewBox="0 0 448 512" aria-hidden="true"><path d="M438.6 278.6c12.5-12.5 12.5-32.8 0-45.3l-160-160c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L338.8 224 32 224c-17.7 0-32 14.3-32 32s14.3 32 32 32l306.7 0L233.4 393.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0l160-160z"/></svg></a>
+          <a class="hp-btn hp-btn-gold" href="{% url 'dashboard' %}" data-splash>Go to my account{% icon "arrow-right" %}</a>
           {% else %}
-          <a class="hm-btn hm-btn-orange" href="{% url 'register' %}" data-splash>Apply Now<svg viewBox="0 0 448 512" aria-hidden="true"><path d="M438.6 278.6c12.5-12.5 12.5-32.8 0-45.3l-160-160c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L338.8 224 32 224c-17.7 0-32 14.3-32 32s14.3 32 32 32l306.7 0L233.4 393.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0l160-160z"/></svg></a>
-          <a class="hm-btn hm-btn-glass hm-glass" href="{% url 'login' %}" data-splash><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M217.9 105.9L340.7 228.7c7.2 7.2 11.3 17.1 11.3 27.3s-4.1 20.1-11.3 27.3L217.9 406.1c-6.4 6.4-15 9.9-24 9.9c-18.7 0-33.9-15.2-33.9-33.9l0-62.1L32 320c-17.7 0-32-14.3-32-32l0-64c0-17.7 14.3-32 32-32l128 0 0-62.1c0-18.7 15.2-33.9 33.9-33.9c9 0 17.6 3.6 24 9.9zM352 416l64 0c17.7 0 32-14.3 32-32l0-256c0-17.7-14.3-32-32-32l-64 0c-17.7 0-32-14.3-32-32s14.3-32 32-32l64 0c53 0 96 43 96 96l0 256c0 53-43 96-96 96l-64 0c-17.7 0-32-14.3-32-32s14.3-32 32-32z"/></svg>Sign In</a>
+          <a class="hp-btn hp-btn-gold" href="{% url 'register' %}" data-splash>{% icon "user-plus" %}Create account</a>
+          <a class="hp-btn hp-btn-line" href="{% url 'login' %}" data-splash>Sign in</a>
           {% endif %}
         </div>
-        <p class="hm-promise"><span><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M256 0c4.6 0 9.2 1 13.4 2.9L457.7 82.8c22 9.3 38.4 31 38.3 57.2c-.5 99.2-41.3 280.7-213.6 363.2c-16.7 8-36.1 8-52.8 0C57.3 420.7 16.5 239.2 16 140c-.1-26.2 16.3-47.9 38.3-57.2L242.7 2.9C246.8 1 251.4 0 256 0zm0 66.8V444.8C394 378 431.1 230.1 432 141.4L256 66.8l0 0z"/></svg></span>No deposit and no fee before your loan — ever.</p>
+        <ul class="hp-facts" aria-label="Loan facts">
+          <li>{% icon "peso-sign" %}₱{{ loan_limits.min_short }} – ₱{{ loan_limits.max_short }}</li>
+          <li>{% icon "percent" %}{{ loan_rate_pct }}% a month</li>
+          <li>{% icon "calendar" %}{{ terms_txt }}</li>
+        </ul>
       </div>
-
-      <section class="hm-calc" id="calc" aria-labelledby="hmCalcH">
-        <div class="hm-calc-h"><h2 id="hmCalcH">Loan calculator</h2><small>{{ loan_rate_pct }}% / month</small></div>
-        <label class="hm-lbl" for="hmRange">Amount <span class="hm-amt" id="hmAmt">₱150,000</span></label>
-        <input id="hmRange" type="range" min="{{ loan_limits.min }}" max="{{ loan_limits.max }}" step="10000" value="150000" aria-describedby="hmAmt">
-        <div class="hm-ends"><span>₱{{ loan_limits.min_txt }}</span><span>₱{{ loan_limits.max_txt }}</span></div>
-        <p class="hm-lbl">Term</p>
-        <div class="hm-terms" role="group" aria-label="Term in months">
-          <button type="button" class="hm-term" data-m="6" aria-pressed="false">6</button>
-          <button type="button" class="hm-term" data-m="12" aria-pressed="true">12</button>
-          <button type="button" class="hm-term" data-m="24" aria-pressed="false">24</button>
-          <button type="button" class="hm-term" data-m="36" aria-pressed="false">36</button>
-        </div>
-        <div class="hm-out" aria-live="polite">
-          <div class="is-main"><span>Monthly</span><b id="hmMonthly">₱{{ example.monthly_c }}</b></div>
-          <div><span>Total to repay</span><b id="hmTotal">₱{{ example.total_c }}</b></div>
-        </div>
-        <p class="hm-calc-note">This is an estimate. Final figures are confirmed by our Finance Department in your contract.</p>
-        {% if is_auth %}
-        <a class="hm-btn hm-btn-green" href="{% url 'quick_loan' %}" data-splash>Check this loan<svg viewBox="0 0 448 512" aria-hidden="true"><path d="M438.6 278.6c12.5-12.5 12.5-32.8 0-45.3l-160-160c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L338.8 224 32 224c-17.7 0-32 14.3-32 32s14.3 32 32 32l306.7 0L233.4 393.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0l160-160z"/></svg></a>
-        {% else %}
-        <a class="hm-btn hm-btn-green" href="{% url 'register' %}" data-splash>Apply for this loan<svg viewBox="0 0 448 512" aria-hidden="true"><path d="M438.6 278.6c12.5-12.5 12.5-32.8 0-45.3l-160-160c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L338.8 224 32 224c-17.7 0-32 14.3-32 32s14.3 32 32 32l306.7 0L233.4 393.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0l160-160z"/></svg></a>
-        {% endif %}
-      </section>
+      <figure class="hp-art"><img src="{% static 'img/home/credit-assessment.svg' %}" alt="" width="1200" height="1000" fetchpriority="high"></figure>
     </div>
   </section>
 
-  <div class="hm-wrap">
-    <div class="hm-facts">
-      <div class="hm-fact"><span><svg viewBox="0 0 384 512" aria-hidden="true"><path d="M64 32C46.3 32 32 46.3 32 64v64c-17.7 0-32 14.3-32 32s14.3 32 32 32l0 32c-17.7 0-32 14.3-32 32s14.3 32 32 32l0 64v96c0 17.7 14.3 32 32 32s32-14.3 32-32V384h80c68.4 0 127.7-39 156.8-96H352c17.7 0 32-14.3 32-32s-14.3-32-32-32h-.7c.5-5.3 .7-10.6 .7-16s-.2-10.7-.7-16h.7c17.7 0 32-14.3 32-32s-14.3-32-32-32H332.8C303.7 71 244.4 32 176 32H64zm190.4 96H96V96h80c30.5 0 58.2 12.2 78.4 32zM96 192H286.9c.7 5.2 1.1 10.6 1.1 16s-.4 10.8-1.1 16H96V192zm158.4 96c-20.2 19.8-47.9 32-78.4 32H96V288H254.4z"/></svg></span><b>₱{{ loan_limits.min_short }} – ₱{{ loan_limits.max_short }}</b><small>Loan amount</small></div>
-      <div class="hm-fact"><span><svg viewBox="0 0 448 512" aria-hidden="true"><path d="M128 0c17.7 0 32 14.3 32 32V64H288V32c0-17.7 14.3-32 32-32s32 14.3 32 32V64h48c26.5 0 48 21.5 48 48v48H0V112C0 85.5 21.5 64 48 64H96V32c0-17.7 14.3-32 32-32zM0 192H448V464c0 26.5-21.5 48-48 48H48c-26.5 0-48-21.5-48-48V192zm64 80v32c0 8.8 7.2 16 16 16h32c8.8 0 16-7.2 16-16V272c0-8.8-7.2-16-16-16H80c-8.8 0-16 7.2-16 16zm128 0v32c0 8.8 7.2 16 16 16h32c8.8 0 16-7.2 16-16V272c0-8.8-7.2-16-16-16H208c-8.8 0-16 7.2-16 16zm144-16c-8.8 0-16 7.2-16 16v32c0 8.8 7.2 16 16 16h32c8.8 0 16-7.2 16-16V272c0-8.8-7.2-16-16-16H336zM64 400v32c0 8.8 7.2 16 16 16h32c8.8 0 16-7.2 16-16V400c0-8.8-7.2-16-16-16H80c-8.8 0-16 7.2-16 16zm144-16c-8.8 0-16 7.2-16 16v32c0 8.8 7.2 16 16 16h32c8.8 0 16-7.2 16-16V400c0-8.8-7.2-16-16-16H208zm112 16v32c0 8.8 7.2 16 16 16h32c8.8 0 16-7.2 16-16V400c0-8.8-7.2-16-16-16H336c-8.8 0-16 7.2-16 16z"/></svg></span><b>6 – 36 months</b><small>Repayment term</small></div>
-      <div class="hm-fact"><span><svg viewBox="0 0 384 512" aria-hidden="true"><path d="M374.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-320 320c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0l320-320zM128 128A64 64 0 1 0 0 128a64 64 0 1 0 128 0zM384 384a64 64 0 1 0 -128 0 64 64 0 1 0 128 0z"/></svg></span><b>{{ loan_rate_pct }}% / month</b><small>Interest rate</small></div>
-      <div class="hm-fact"><span><svg viewBox="0 0 384 512" aria-hidden="true"><path d="M16 64C16 28.7 44.7 0 80 0H304c35.3 0 64 28.7 64 64V448c0 35.3-28.7 64-64 64H80c-35.3 0-64-28.7-64-64V64zM224 448a32 32 0 1 0 -64 0 32 32 0 1 0 64 0zM304 64H80V384H304V64z"/></svg></span><b>100% online</b><small>Apply from any country</small></div>
+  <section class="hp-sec hp-plan">
+    <div class="hp-wrap hp-sec-in">
+      <div class="hp-in">
+        <p class="hp-eyebrow">Clear from the start</p>
+        <h2>Plan your loan with simple numbers</h2>
+        <p class="hp-p">You see the amount, the monthly payment and the total before you send anything.</p>
+        <ul class="hp-checks">
+          <li><i>{% icon "check" %}</i>Borrow ₱{{ loan_limits.min_txt }} to ₱{{ loan_limits.max_txt }}</li>
+          <li><i>{% icon "check" %}</i>{{ loan_rate_pct }}% interest a month</li>
+          <li><i>{% icon "check" %}</i>Pay over {{ terms_list }} months</li>
+          <li><i>{% icon "check" %}</i>Apply, sign and follow your loan in the app</li>
+        </ul>
+      </div>
+      <figure class="hp-art hp-in"><img src="{% static 'img/home/financial-planner.svg' %}" alt="" width="750" height="500" loading="lazy"></figure>
     </div>
+  </section>
 
-    <section class="hm-sec" id="how">
-      <div class="hm-sec-h"><span class="hm-tag">How it works</span><h2>Apply in 4 steps</h2><p>Everything happens in the app, from your phone.</p></div>
-      <ol class="hm-steps">
-        <li class="hm-step"><span class="hm-step-n">1</span><div><b>Register</b><p>Create your account with your mobile number.</p></div></li>
-        <li class="hm-step"><span class="hm-step-n">2</span><div><b>Apply</b><p>Choose an amount and term, fill in your details and upload your ID, a selfie with your ID and your signature.</p></div></li>
-        <li class="hm-step"><span class="hm-step-n">3</span><div><b>Review</b><p>Our team reviews your application. Follow its status in Quick Loan and Notifications.</p></div></li>
-        <li class="hm-step"><span class="hm-step-n">4</span><div><b>Receive funds</b><p>Once approved, your loan is paid to the e-wallet, bank or PayPal account you added.</p></div></li>
-      </ol>
-    </section>
-
-    <section class="hm-sec" id="why">
-      <div class="hm-sec-h"><span class="hm-tag">Why us</span><h2>Clear and simple</h2><p>Built for Overseas Filipino Workers and the families they support.</p></div>
-      <div class="hm-why">
-        <div class="hm-card is-key"><span><svg viewBox="0 0 576 512" aria-hidden="true"><path d="M312 24V34.5c6.4 1.2 12.6 2.7 18.2 4.2c12.8 3.4 20.4 16.6 17 29.4s-16.6 20.4-29.4 17c-10.9-2.9-21.1-4.9-30.2-5c-7.3-.1-14.7 1.7-19.4 4.4c-2.1 1.3-3.1 2.4-3.5 3c-.3 .5-.7 1.2-.7 2.8c0 .3 0 .5 0 .6c.2 .2 .9 1.2 3.3 2.6c5.8 3.5 14.4 6.2 27.4 10.1l.9 .3 0 0c11.1 3.3 25.9 7.8 37.9 15.3c13.7 8.6 26.1 22.9 26.4 44.9c.3 22.5-11.4 38.9-26.7 48.5c-6.7 4.1-13.9 7-21.3 8.8V232c0 13.3-10.7 24-24 24s-24-10.7-24-24V220.6c-9.5-2.3-18.2-5.3-25.6-7.8c-2.1-.7-4.1-1.4-6-2c-12.6-4.2-19.4-17.8-15.2-30.4s17.8-19.4 30.4-15.2c2.6 .9 5 1.7 7.3 2.5c13.6 4.6 23.4 7.9 33.9 8.3c8 .3 15.1-1.6 19.2-4.1c1.9-1.2 2.8-2.2 3.2-2.9c.4-.6 .9-1.8 .8-4.1l0-.2c0-1 0-2.1-4-4.6c-5.7-3.6-14.3-6.4-27.1-10.3l-1.9-.6c-10.8-3.2-25-7.5-36.4-14.4c-13.5-8.1-26.5-22-26.6-44.1c-.1-22.9 12.9-38.6 27.7-47.4c6.4-3.8 13.3-6.4 20.2-8.2V24c0-13.3 10.7-24 24-24s24 10.7 24 24zM568.2 336.3c13.1 17.8 9.3 42.8-8.5 55.9L433.1 485.5c-23.4 17.2-51.6 26.5-80.7 26.5H192 32c-17.7 0-32-14.3-32-32V416c0-17.7 14.3-32 32-32H68.8l44.9-36c22.7-18.2 50.9-28 80-28H272h16 64c17.7 0 32 14.3 32 32s-14.3 32-32 32H288 272c-8.8 0-16 7.2-16 16s7.2 16 16 16H392.6l119.7-88.2c17.8-13.1 42.8-9.3 55.9 8.5zM193.6 384l0 0-.9 0c.3 0 .6 0 .9 0z"/></svg></span><div><b>No upfront fees</b><p>Your loan is released without any deposit or upfront fee. You only repay the monthly amount in your contract.</p></div></div>
-        <div class="hm-card"><span><svg viewBox="0 0 384 512" aria-hidden="true"><path d="M64 0C28.7 0 0 28.7 0 64V448c0 35.3 28.7 64 64 64H320c35.3 0 64-28.7 64-64V160H256c-17.7 0-32-14.3-32-32V0H64zM256 0V128H384L256 0zM80 64h64c8.8 0 16 7.2 16 16s-7.2 16-16 16H80c-8.8 0-16-7.2-16-16s7.2-16 16-16zm0 64h64c8.8 0 16 7.2 16 16s-7.2 16-16 16H80c-8.8 0-16-7.2-16-16s7.2-16 16-16zm54.2 253.8c-6.1 20.3-24.8 34.2-46 34.2H80c-8.8 0-16-7.2-16-16s7.2-16 16-16h8.2c7.1 0 13.3-4.6 15.3-11.4l14.9-49.5c3.4-11.3 13.8-19.1 25.6-19.1s22.2 7.7 25.6 19.1l11.6 38.6c7.4-6.2 16.8-9.7 26.8-9.7c15.9 0 30.4 9 37.5 23.2l4.4 8.8H304c8.8 0 16 7.2 16 16s-7.2 16-16 16H240c-6.1 0-11.6-3.4-14.3-8.8l-8.8-17.7c-1.7-3.4-5.1-5.5-8.8-5.5s-7.2 2.1-8.8 5.5l-8.8 17.7c-2.9 5.9-9.2 9.4-15.7 8.8s-12.1-5.1-13.9-11.3L144 349l-9.8 32.8z"/></svg></span><div><b>Everything in writing</b><p>Your contract, monthly amount and every due date are in the app, and you can save the contract as a PDF.</p></div></div>
-        <div class="hm-card"><span><svg viewBox="0 0 640 512" aria-hidden="true"><path d="M224 256A128 128 0 1 0 224 0a128 128 0 1 0 0 256zm-45.7 48C79.8 304 0 383.8 0 482.3C0 498.7 13.3 512 29.7 512H418.3c1.8 0 3.5-.2 5.3-.5c-76.3-55.1-99.8-141-103.1-200.2c-16.1-4.8-33.1-7.3-50.7-7.3H178.3zm308.8-78.3l-120 48C358 277.4 352 286.2 352 296c0 63.3 25.9 168.8 134.8 214.2c5.9 2.5 12.6 2.5 18.5 0C614.1 464.8 640 359.3 640 296c0-9.8-6-18.6-15.1-22.3l-120-48c-5.7-2.3-12.1-2.3-17.8 0zM591.4 312c-3.9 50.7-27.2 116.7-95.4 149.7V273.8L591.4 312z"/></svg></span><div><b>Your data protected</b><p>Your personal information is handled under the Data Privacy Act of 2012 (RA 10173).</p></div></div>
-        <div class="hm-card"><span><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M51.7 295.1l31.7 6.3c7.9 1.6 16-.9 21.7-6.6l15.4-15.4c11.6-11.6 31.1-8.4 38.4 6.2l9.3 18.5c4.8 9.6 14.6 15.7 25.4 15.7c15.2 0 26.1-14.6 21.7-29.2l-6-19.9c-4.6-15.4 6.9-30.9 23-30.9h2.3c13.4 0 25.9-6.7 33.3-17.8l10.7-16.1c5.6-8.5 5.3-19.6-.8-27.7l-16.1-21.5c-10.3-13.7-3.3-33.5 13.4-37.7l17-4.3c7.5-1.9 13.6-7.2 16.5-14.4l16.4-40.9C303.4 52.1 280.2 48 256 48C141.1 48 48 141.1 48 256c0 13.4 1.3 26.5 3.7 39.1zm407.7 4.6c-3-.3-6-.1-9 .8l-15.8 4.4c-6.7 1.9-13.8-.9-17.5-6.7l-2-3.1c-6-9.4-16.4-15.1-27.6-15.1s-21.6 5.7-27.6 15.1l-6.1 9.5c-1.4 2.2-3.4 4.1-5.7 5.3L312 330.1c-18.1 10.1-25.5 32.4-17 51.3l5.5 12.4c8.6 19.2 30.7 28.5 50.5 21.1l2.6-1c10-3.7 21.3-2.2 29.9 4.1l1.5 1.1c37.2-29.5 64.1-71.4 74.4-119.5zM0 256a256 256 0 1 1 512 0A256 256 0 1 1 0 256zm144.5 92.1c-2.1 8.6 3.1 17.3 11.6 19.4l32 8c8.6 2.1 17.3-3.1 19.4-11.6s-3.1-17.3-11.6-19.4l-32-8c-8.6-2.1-17.3 3.1-19.4 11.6zm92-20c-2.1 8.6 3.1 17.3 11.6 19.4s17.3-3.1 19.4-11.6l8-32c2.1-8.6-3.1-17.3-11.6-19.4s-17.3 3.1-19.4 11.6l-8 32zM343.2 113.7c-7.9-4-17.5-.7-21.5 7.2l-16 32c-4 7.9-.7 17.5 7.2 21.5s17.5 .7 21.5-7.2l16-32c4-7.9 .7-17.5-7.2-21.5z"/></svg></span><div><b>Apply from anywhere</b><p>No branch visit: apply from any country, on any phone, at any time.</p></div></div>
-        <div class="hm-card"><span><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M256 48C141.1 48 48 141.1 48 256v40c0 13.3-10.7 24-24 24s-24-10.7-24-24V256C0 114.6 114.6 0 256 0S512 114.6 512 256V400.1c0 48.6-39.4 88-88.1 88L313.6 488c-8.3 14.3-23.8 24-41.6 24H240c-26.5 0-48-21.5-48-48s21.5-48 48-48h32c17.8 0 33.3 9.7 41.6 24l110.4 .1c22.1 0 40-17.9 40-40V256c0-114.9-93.1-208-208-208zM144 208h16c17.7 0 32 14.3 32 32V352c0 17.7-14.3 32-32 32H144c-35.3 0-64-28.7-64-64V272c0-35.3 28.7-64 64-64zm224 0c35.3 0 64 28.7 64 64v48c0 35.3-28.7 64-64 64H352c-17.7 0-32-14.3-32-32V240c0-17.7 14.3-32 32-32h16z"/></svg></span><div><b>Real support</b><p>Message our team from Contact Us in your account; we reply by email or phone.</p></div></div>
-        <div class="hm-card"><span><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M64 32C28.7 32 0 60.7 0 96V416c0 35.3 28.7 64 64 64H448c35.3 0 64-28.7 64-64V192c0-35.3-28.7-64-64-64H80c-8.8 0-16-7.2-16-16s7.2-16 16-16H448c17.7 0 32-14.3 32-32s-14.3-32-32-32H64zM416 272a32 32 0 1 1 0 64 32 32 0 1 1 0-64z"/></svg></span><div><b>Your choice of payout</b><p>GCash, Maya and other e-wallets, bank accounts or PayPal.</p></div></div>
+  {% if co.has_details %}
+  <section class="hp-sec hp-co" id="company">
+    <div class="hp-wrap">
+      <div class="hp-sec-in">
+        <div class="hp-in">
+          <p class="hp-eyebrow">Our company</p>
+          <h2>{{ co.name }}</h2>
+          {% if co.about %}<p class="hp-p">{{ co.about }}</p>{% endif %}
+          <ul class="hp-rows">
+            {% if co.address %}<li class="hp-row"><i>{% icon "building" %}</i><span><small>Office address</small><b>{{ co.address }}</b></span></li>{% endif %}
+            {% if co.location %}<li class="hp-row"><i>{% icon "location-dot" %}</i><span><small>Location</small><b>{{ co.location }}</b></span></li>{% endif %}
+            {% if co.sec_number %}<li class="hp-row"><i>{% icon "certificate" %}</i><span><small>SEC registration no.</small><b>{{ co.sec_number }}</b></span></li>{% endif %}
+            {% if co.phone %}<li class="hp-row"><i>{% icon "phone" %}</i><span><small>Phone</small><b><a href="tel:{{ co.phone|cut:' ' }}">{{ co.phone }}</a></b></span></li>{% endif %}
+            {% if co.email %}<li class="hp-row"><i>{% icon "envelope" %}</i><span><small>Email</small><b><a href="mailto:{{ co.email }}">{{ co.email }}</a></b></span></li>{% endif %}
+            {% if co.office_hours %}<li class="hp-row"><i>{% icon "clock" %}</i><span><small>Office hours</small><b>{{ co.office_hours }}</b></span></li>{% endif %}
+          </ul>
+          {% if co.map_url %}<a class="hp-btn hp-btn-line" href="{{ co.map_url }}" target="_blank" rel="noopener">{% icon "map-location-dot" %}Open in Google Maps</a>{% endif %}
+        </div>
+        <div class="hp-visual hp-in{% if co.office_photo %} has-photo{% endif %}">
+          <img class="hp-bg" src="{% static 'img/home/business-technology.svg' %}" alt="" width="1080" height="1080" loading="lazy">
+          {% if co.office_photo %}
+          <figure class="hp-photo">
+            <img src="{{ co.office_photo.url }}" alt="{{ co.name }} office" loading="lazy">
+            <figcaption>{% icon "location-dot" %}{% if co.location %}{{ co.location }}{% else %}Our office{% endif %}</figcaption>
+          </figure>
+          {% endif %}
+        </div>
       </div>
-    </section>
+      {% if co.map_embed %}
+      <div class="hp-map hp-in"><iframe src="{{ co.map_embed }}" title="Map of the {{ co.name }} office" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe></div>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
 
-    <section class="hm-sec hm-faq-wrap" id="faq">
-      <div class="hm-sec-h"><span class="hm-tag">FAQ</span><h2>Common questions</h2></div>
-      <div class="hm-faq">
-        <details class="hm-q"><summary><span>Are there any upfront fees?</span><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M233.4 406.6c12.5 12.5 32.8 12.5 45.3 0l192-192c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L256 338.7 86.6 169.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l192 192z"/></svg></summary>
-          <p>No. Your loan is released without any deposit or upfront fee, and you only repay the monthly amount shown in your contract. If anyone ever asks you for a payment, just message our Support team first and we will help.</p></details>
-        <details class="hm-q"><summary><span>How is my monthly payment calculated?</span><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M233.4 406.6c12.5 12.5 32.8 12.5 45.3 0l192-192c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L256 338.7 86.6 169.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l192 192z"/></svg></summary>
-          <p>Interest is {{ loan_rate_pct }}% of the loan amount per month. For example, ₱{{ example.amount }} over {{ example.months }} months: ₱{{ example.amount }} + ₱{{ example.interest }} interest = ₱{{ example.total }}, or ₱{{ example.monthly }} a month.</p></details>
-        <details class="hm-q"><summary><span>What do I need to apply?</span><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M233.4 406.6c12.5 12.5 32.8 12.5 45.3 0l192-192c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L256 338.7 86.6 169.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l192 192z"/></svg></summary>
-          <p>A valid ID (front and back), a selfie holding your ID, your signature, your address and a guarantor's contact. Proof of income helps but is optional.</p></details>
-        <details class="hm-q"><summary><span>How do I know my application status?</span><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M233.4 406.6c12.5 12.5 32.8 12.5 45.3 0l192-192c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L256 338.7 86.6 169.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l192 192z"/></svg></summary>
-          <p>Sign in and open Quick Loan. You also get updates in Notifications.</p></details>
-        <details class="hm-q"><summary><span>Where will I receive the money?</span><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M233.4 406.6c12.5 12.5 32.8 12.5 45.3 0l192-192c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L256 338.7 86.6 169.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l192 192z"/></svg></summary>
-          <p>To the payment method you add in the app: an e-wallet such as GCash or Maya, a bank account, or PayPal.</p></details>
-      </div>
-    </section>
-
-    <section class="hm-final">
-      <div class="hm-glow hm-glow-b"></div>
-      <h2>Ready to start?</h2>
-      <p>Create your account and apply in minutes.</p>
-      <div class="hm-ctas">
+  <section class="hp-end">
+    <div class="hp-wrap">
+      <div class="hp-box hp-in">
         {% if is_auth %}
-        <a class="hm-btn hm-btn-orange" href="{% url 'dashboard' %}" data-splash>Go to my account<svg viewBox="0 0 448 512" aria-hidden="true"><path d="M438.6 278.6c12.5-12.5 12.5-32.8 0-45.3l-160-160c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L338.8 224 32 224c-17.7 0-32 14.3-32 32s14.3 32 32 32l306.7 0L233.4 393.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0l160-160z"/></svg></a>
+        <h2>Welcome back</h2>
+        <p>Your loan, wallet and messages are in your account.</p>
+        <div class="hp-ctas"><a class="hp-btn hp-btn-gold" href="{% url 'dashboard' %}" data-splash>Go to my account{% icon "arrow-right" %}</a></div>
         {% else %}
-        <a class="hm-btn hm-btn-orange" href="{% url 'register' %}" data-splash>Apply Now<svg viewBox="0 0 448 512" aria-hidden="true"><path d="M438.6 278.6c12.5-12.5 12.5-32.8 0-45.3l-160-160c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L338.8 224 32 224c-17.7 0-32 14.3-32 32s14.3 32 32 32l306.7 0L233.4 393.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0l160-160z"/></svg></a>
-        <a class="hm-btn hm-btn-glass hm-glass" href="{% url 'login' %}" data-splash>Sign In</a>
+        <h2>Ready to start?</h2>
+        <p>Create your account in a few minutes. You can check the numbers before you apply.</p>
+        <div class="hp-ctas">
+          <a class="hp-btn hp-btn-gold" href="{% url 'register' %}" data-splash>{% icon "user-plus" %}Create account</a>
+          <a class="hp-btn hp-btn-line" href="{% url 'login' %}" data-splash>Sign in</a>
+        </div>
         {% endif %}
       </div>
-    </section>
+    </div>
+  </section>
 
-    <footer class="hm-foot">
-      <nav aria-label="Footer"><a href="#calc">Calculator</a><a href="#how">How it works</a><a href="#why">Why us</a><a href="#faq">FAQ</a>{% if not is_auth %}<a href="{% url 'login' %}">Sign In</a>{% endif %}</nav>
-      <p><i></i> Loan Portal <span>•</span> <b>v2.2.1</b></p>
-      <p>© 2026 All rights reserved</p>
-    </footer>
-  </div>
+  <footer class="hp-foot">
+    <p><b>{{ co.name }}</b> • v2.2.1</p>
+    <p>© 2026 All rights reserved</p>
+  </footer>
 </div>
 
 <script>
 (function(){
-'use strict';
-var RATE=Number('{{ loan_rate }}')||0.003;
-var range=document.getElementById('hmRange'), amtEl=document.getElementById('hmAmt');
-var mEl=document.getElementById('hmMonthly'), tEl=document.getElementById('hmTotal');
-var terms=[].slice.call(document.querySelectorAll('.hm-term')), months=12;
-var reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-var SMOOTH=reduce?'auto':'smooth';
-function peso(n,dec){ return '₱'+n.toLocaleString('en-US',{minimumFractionDigits:dec,maximumFractionDigits:dec}); }
-function calc(){
-  var a=Number(range.value), total=a+a*RATE*months;
-  /* cents first, like the server (Decimal) does */
-  amtEl.textContent=peso(a,0);
-  mEl.textContent=peso(Math.round(total/months*100)/100,2);
-  tEl.textContent=peso(Math.round(total*100)/100,2);
-  range.style.setProperty('--p',((a-range.min)/(range.max-range.min)*100)+'%');
-}
-range.addEventListener('input',calc);
-terms.forEach(function(b){
-  b.addEventListener('click',function(){
-    months=Number(b.getAttribute('data-m'));
-    terms.forEach(function(x){ x.setAttribute('aria-pressed',x===b?'true':'false'); });
-    calc();
-  });
-});
-calc();
-/* section links glide */
-[].forEach.call(document.querySelectorAll('a[href^="#"]'),function(a){
-  a.addEventListener('click',function(e){
-    var t=document.querySelector(a.getAttribute('href')); if(!t) return;
-    e.preventDefault(); t.scrollIntoView({behavior:SMOOTH,block:'start'});
-  });
-});
+  'use strict';
+  var els=[].slice.call(document.querySelectorAll('.hp-in'));
+  var reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if(reduce||!('IntersectionObserver' in window)){ els.forEach(function(e){ e.classList.add('is-on'); }); return; }
+  var io=new IntersectionObserver(function(list){
+    list.forEach(function(en){ if(en.isIntersecting){ en.target.classList.add('is-on'); io.unobserve(en.target); } });
+  },{rootMargin:'0px 0px -8% 0px',threshold:.12});
+  els.forEach(function(e){ io.observe(e); });
 })();
 </script>
 {% endblock %}
