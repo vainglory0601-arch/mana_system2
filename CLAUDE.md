@@ -58,6 +58,19 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
 - Loan terms are 6, 12, 24 or 36 months only (`accounts.models.LOAN_TERMS`). Older loans may
   still have 48/60 months: show them, but never offer or accept 48/60 for a new or changed term.
 
+## Home page (choose.html, owner, Dec 2026: "clean, just the SVGs and company details")
+- Rebuilt from scratch (old calculator / FAQ / "Why us" page removed). Light navy + gold, same look in both themes:
+  hero (credit-assessment SVG, headline, intro, **Create account** → `register` and Sign in → `login`, both `data-splash`;
+  signed in: My account → dashboard), "Plan your loan" (financial-planner SVG, facts from `loan_limits` /
+  `loan_rate_pct` / `LOAN_TERMS`), company section (business-technology SVG + the office photo floating over it,
+  detail rows, Open in Google Maps, embedded map), navy final box, footer. SVGs live in `static/img/home/` (shown as
+  `<img>`, no scripts). `/` still sends signed-in clients to the dashboard; the home is `/choose/` for them.
+- Everything about the company is edited in **/admin → Company details** (`accounts.CompanyInfo`, one row, the list
+  opens it): company name (empty = "Loan Portal"), headline, intro, about, address, location, SEC registration no.,
+  phone, email, office hours, Google Maps link (https only; empty = built from the address), show map, office photo
+  (saved as 1600 px WebP). Empty fields are not shown; the company section is hidden until something is filled in.
+  The SEC field's help text repeats the rule above: only the number the SEC lists for that exact company.
+
 ## Chat (app `chat/`, pages `templates/chat/`, staff `templates/staff/chat_*.html`) — TEST FEATURE, not live yet
 - Groups work like Telegram (owner's request): photo + description; roles Owner / Admin / Member (owner makes or
   removes admins, admins remove members, nobody removes the owner; owner leaving passes ownership to the oldest admin,
@@ -277,7 +290,7 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   `accounts/management/commands/bootstrap_admin.py` (runs on every deploy), production data
   in `data_backup.json`, uploads in `id_cards/`.
 - `/control/login/` returns 500: `control_login.html` does not exist.
-- Home page (choose.html) shows only facts the app can back up. The old page claimed a BSP licence,
+- Home page (choose.html) shows only facts the app can back up, plus what the Boss types in /admin → Company details. The old page claimed a BSP licence,
   "The Bank for Every Filipino", 50K borrowers / ₱8.2B / 98% approval, bank partnerships, and
   made-up news about real banks with their logos; none of it was verifiable, so it was left out.
   Add stats, licence numbers (SEC) or partners only when the owner supplies real ones.

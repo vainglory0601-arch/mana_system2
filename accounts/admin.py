@@ -510,3 +510,33 @@ class SystemSettingAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+# ── Home page company details (one row; the list opens it straight away) ─────────────────────────────────────────
+from .models import CompanyInfo  # noqa: E402
+
+
+@admin.register(CompanyInfo)
+class CompanyInfoAdmin(admin.ModelAdmin):
+    fieldsets = (
+        ("Home page text", {"fields": ("company_name", "headline", "intro", "about")}),
+        ("Company details", {"fields": ("address", "location", "sec_number", "phone", "email", "office_hours")}),
+        ("Map and photo", {"fields": ("map_link", "show_map", "office_photo", "photo_preview")}),
+    )
+    readonly_fields = ("photo_preview",)
+
+    @admin.display(description="Photo now")
+    def photo_preview(self, obj):
+        if obj and obj.office_photo:
+            return format_html('<img src="{}" style="max-width:260px;border-radius:14px">', obj.office_photo.url)
+        return "—"
+
+    def has_add_permission(self, request):
+        return not CompanyInfo.objects.exists()
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def changelist_view(self, request, extra_context=None):
+        row = CompanyInfo.objects.first() or CompanyInfo.objects.create()
+        return redirect("admin:accounts_companyinfo_change", row.pk)

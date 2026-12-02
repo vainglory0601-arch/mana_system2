@@ -136,28 +136,15 @@ def view_required(u):
 # ======================
 # PUBLIC VIEWS
 # ======================
-def _peso_txt(n):
-    """150000 -> "150,000", 13250.5 -> "13,250.50" (cents only when there are some)."""
-    s = f"{n:,.2f}"
-    return s[:-3] if s.endswith(".00") else s
-
-
 def choose_view(request):
-    # FAQ example "₱150,000 over 12 months", worked out with the current rate and limits,
-    # the same way the loan pages do (monthly rounded to cents)
-    lo, hi = loan_limits()
-    amount, months = min(max(Decimal("150000"), lo), hi), 12
-    interest = amount * loan_rate() * months
-    example = {
-        "amount": _peso_txt(amount), "months": months,
-        "interest": _peso_txt(interest), "total": _peso_txt(amount + interest),
-        "monthly": _peso_txt(((amount + interest) / months).quantize(Decimal("0.01"))),
-        # the calculator's first figures, before its script runs (always with cents)
-        "monthly_c": f"{((amount + interest) / months).quantize(Decimal('0.01')):,.2f}",
-        "total_c": f"{amount + interest:,.2f}",
-        "pct": format((loan_rate() * months * 100).normalize(), "f"),   # interest share, "3.6"
-    }
-    return render(request, "choose.html", {"is_auth": request.user.is_authenticated, "example": example})
+    """Home page (owner, Dec 2026): pictures, short text and the company details the Boss edits in /admin → Company details."""
+    from .models import LOAN_TERMS, company_info
+    return render(request, "choose.html", {
+        "is_auth": request.user.is_authenticated,
+        "co": company_info(),
+        "terms_txt": f"{min(LOAN_TERMS)}–{max(LOAN_TERMS)} months",
+        "terms_list": ", ".join(str(t) for t in LOAN_TERMS[:-1]) + f" or {LOAN_TERMS[-1]}",
+    })
 
 
 def login_view(request):
