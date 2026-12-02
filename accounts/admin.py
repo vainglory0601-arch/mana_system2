@@ -244,11 +244,14 @@ class StaffAccountForm(forms.ModelForm):
     verifications = forms.BooleanField(
         required=False, label="Verifications (✓ badge)",
         help_text="Can review clients' face scans and give or remove the verified badge.")
+    storage = forms.BooleanField(
+        required=False, label="Storage page",
+        help_text="Can see chat storage use and change the keep time, away-account and warning settings.")
     agent_name = forms.CharField(
         required=False, max_length=20, label="Name shown to clients",
         help_text="First name clients see in the Support chat, e.g. “Emily”. Staff with Support desk access can also change it themselves.")
 
-    PERMS = {"support_desk": "use_support_desk", "verifications": "review_verifications"}
+    PERMS = {"support_desk": "use_support_desk", "verifications": "review_verifications", "storage": "manage_storage"}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -404,6 +407,8 @@ class StaffAccountAdmin(admin.ModelAdmin):
             r.append("Support desk")
         if "review_verifications" in codes:
             r.append("Verifications")
+        if "manage_storage" in codes:
+            r.append("Storage")
         return ", ".join(r) or "—"
 
     @admin.display(description="Device")

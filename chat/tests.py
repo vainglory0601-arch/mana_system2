@@ -1228,6 +1228,14 @@ class StaffPermissionTests(TestCase):
         self.as_(user)
         self.assertEqual(self.client.get(reverse("staff_chat")).status_code, 200)
         self.assertEqual(self.client.get(reverse("staff_verify")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("staff_storage")).status_code, 403)
+        form = StaffAccountForm({"phone": acct.phone, "is_staff": "on", "is_active": "on", "storage": "on"}, instance=user)
+        self.assertTrue(form.is_valid())
+        form.apply_chat_access(form.save())
+        user = User.objects.get(pk=user.pk)
+        self.assertTrue(user.has_perm("chat.manage_storage"))
+        self.as_(user)
+        self.assertEqual(self.client.get(reverse("staff_storage")).status_code, 200)
         # the Boss sees it in the staff list and can take it away again
         form = StaffAccountForm({"phone": acct.phone, "is_staff": "on", "is_active": "on"}, instance=user)
         self.assertTrue(form.is_valid())
@@ -1377,11 +1385,18 @@ class StorageAndCleanupTests(TestCase):
         self.assertEqual(Housekeeping.objects.get(pk=1).alert_gb, 1)
         r = self.client.post(reverse("staff_storage"), {"action": "cleanup"}, follow=True)
         self.assertContains(r, "Clean-up done")
-        r = self.client.get(reverse("staff_chat"))
-        self.assertContains(r, reverse("staff_storage"))
+        self.assertNotContains(self.client.get(reverse("staff_chat")), "Storage 🔒")
         self.client.force_login(staff)
         self.client.cookies["staff_sessionid"] = self.client.cookies["sessionid"].value
-        self.assertNotContains(self.client.get(reverse("staff_chat")), reverse("staff_storage"))
+        self.assertContains(self.client.get(reverse("staff_chat")), "Storage 🔒")
+        # the Boss ticks "Storage page" for this staff account → they can open it
+        from django.contrib.auth.models import Permission
+        staff.user_permissions.add(Permission.objects.get(codename="manage_storage"))
+        staff = User.objects.get(pk=staff.pk)
+        self.client.force_login(staff)
+        self.client.cookies["staff_sessionid"] = self.client.cookies["sessionid"].value
+        self.assertEqual(self.client.get(reverse("staff_storage")).status_code, 200)
+        self.assertNotContains(self.client.get(reverse("staff_chat")), "Storage 🔒")
 
     def test_s3_switch_routes_new_files_and_signs_links(self):
         from unittest import mock
