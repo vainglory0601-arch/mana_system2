@@ -319,3 +319,7 @@ class Housekeeping(models.Model):
     last_run = models.DateTimeField(null=True, blank=True)
     expired_total = models.PositiveIntegerField(default=0)
     alert_gb = models.PositiveIntegerField(default=80)
+
+    class Meta:
+        # the Boss ticks this per staff account in /admin → Staff accounts (the Boss always has it)
+        permissions = [("manage_storage", "Can use the Storage page (chat storage settings)")]

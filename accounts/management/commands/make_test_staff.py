@@ -19,7 +19,7 @@ class Command(BaseCommand):
         parser.add_argument("--password", default="staff1234")
         parser.add_argument("--boss", action="store_true", help="make it a Boss (superuser) account, e.g. to edit the assistant")
         parser.add_argument("--basic", action="store_true",
-                            help="no Support desk / Verifications permission (to see the 'no permission' page)")
+                            help="no Support desk / Verifications / Storage permission (to see the 'no permission' page)")
 
     def handle(self, *args, phone, password, boss=False, basic=False, **opts):
         if not settings.DEBUG:
@@ -41,7 +41,7 @@ class Command(BaseCommand):
         user.pending_device = ""
         user.save()
         from django.contrib.auth.models import Permission
-        perms = Permission.objects.filter(content_type__app_label="chat", codename__in=("use_support_desk", "review_verifications"))
+        perms = Permission.objects.filter(content_type__app_label="chat", codename__in=("use_support_desk", "review_verifications", "manage_storage"))
         if basic:
             user.user_permissions.remove(*perms)
         else:
@@ -51,4 +51,4 @@ class Command(BaseCommand):
             f"  Login page: http://127.0.0.1:8000/staff/login/\n"
             f"  Phone:      {phone}\n"
             f"  Password:   {password}\n"
-            f"  Support desk + Verifications: {'no' if basic and not boss else 'yes'}"))
+            f"  Support desk + Verifications + Storage: {'no' if basic and not boss else 'yes'}"))

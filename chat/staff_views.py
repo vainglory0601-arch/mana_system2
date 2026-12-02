@@ -19,6 +19,7 @@ from .models import (AgentProfile, AssistantText, CallbackRequest, Conversation,
 
 staff = staff_member_required(login_url="/staff/login/")
 DESK_PERM, VERIFY_PERM = "chat.use_support_desk", "chat.review_verifications"
+STORAGE_PERM = "chat.manage_storage"
 
 
 def _needs(perm, area):
@@ -678,7 +679,7 @@ def storage(request):
     from django.core.cache import cache
     from . import housekeeping as H
     from .storage import s3_enabled
-    if not request.user.is_superuser:
+    if not request.user.has_perm(STORAGE_PERM):          # the Boss always has it
         return render(request, "staff/no_permission.html", {"area": "Storage page"}, status=403)
     row = H.state()
     if request.method == "POST":

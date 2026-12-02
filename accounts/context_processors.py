@@ -74,5 +74,5 @@ def staff_counts(request):
         # counts only for staff the Boss allowed on those pages (/admin → Staff accounts)
         "nav_support_chats": SimpleLazyObject(lambda: _support_unread() if request.user.has_perm("chat.use_support_desk") else 0),
         "nav_pending_scans": SimpleLazyObject(lambda: _pending_scans() if request.user.has_perm("chat.review_verifications") else 0),
-        "nav_storage_alert": SimpleLazyObject(lambda: _storage_alert() if request.user.is_superuser else False),
+        "nav_storage_alert": SimpleLazyObject(lambda: _storage_alert() if request.user.has_perm("chat.manage_storage") else False),
     }

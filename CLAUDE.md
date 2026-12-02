@@ -107,7 +107,7 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   "… no longer available", `media_expired`; a forwarded copy keeps the shared file), every 30 min from the pulse APIs
   (`maybe_run`) or `manage.py chat_cleanup`. Never shorten the keep time without the owner asking.
   Deleting a message row for good deletes its files (post_delete). Daily limits per client: 50 photos + voice, 20
-  documents (429). Boss-only **Storage** page `/staff/storage/` (usage, where files are, run clean-up, warning size
+  documents (429). **Storage** page `/staff/storage/`, only for the Boss and staff the Boss ticked "Storage page" for (usage, where files are, run clean-up, warning size
   `Housekeeping.alert_gb`; the menu shows "!" at 80 % of it).
 - Away accounts (owner, like Telegram): a client not seen for **3 months** (`Housekeeping.inactive_days`, Boss can pick
   3 / 6 / 12 months / Never on the Storage page; "seen" = chat `last_seen`, set by every client page's pulse, or
@@ -132,7 +132,7 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   The staff menu badge = clients waiting; a "New client waiting" card pops on staff pages while you are Online.
 - Staff access (owner): the **Support desk** and **Verifications** pages need a permission the Boss ticks per staff
   account in /admin → Staff accounts ("Support desk (customer service)" = `chat.use_support_desk`, "Verifications (✓ badge)"
-  = `chat.review_verifications`, plus "Name shown to clients" = `AgentProfile.name`). `staff_views.desk` / `verifier`
+  = `chat.review_verifications`, "Storage page" = `chat.manage_storage`, plus "Name shown to clients" = `AgentProfile.name`). `staff_views.desk` / `verifier`
   guard every page, action and API (others get `staff/no_permission.html` or a 403 JSON); the menu shows 🔒, no counts,
   and no call / waiting pop-ups for them. The Boss (superuser) always has both. Staff with desk access can change their
   own client-facing name on the desk. `make_test_staff` grants both unless `--basic`.
