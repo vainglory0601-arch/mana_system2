@@ -78,7 +78,10 @@ def _s3_storage():
             endpoint_url=cfg["CHAT_S3_ENDPOINT"], region_name=cfg["CHAT_S3_REGION"],
             # no ACL header: the Space keeps every file private by default, and DigitalOcean's per-bucket ("limited") keys
             # refuse uploads that set an ACL (AccessDenied) even with Read/Write/Delete
-            default_acl=None, querystring_auth=True, querystring_expire=LINK_SECONDS, file_overwrite=False,
+            default_acl=None, querystring_auth=True, querystring_expire=LINK_SECONDS,
+            # names are random already; with overwrite off every upload first asks "does it exist?", which a per-bucket key
+            # without the list right answers with 403 instead of 404 and the upload fails
+            file_overwrite=True,
             signature_version="s3v4", addressing_style="virtual")
     return _s3
 
@@ -163,7 +166,8 @@ def explain(e):
     if code == "NoSuchBucket":
         return "No bucket with this name (CHAT_S3_BUCKET). It must be the exact name, e.g. mana-system2."
     if code in ("AccessDenied", "Forbidden", "403"):
-        return ("The key is not allowed to use this bucket. In DigitalOcean the key needs Read/Write/Delete on this "
+        op = getattr(e, "operation_name", "")
+        return (f"[{op}] " if op else "") + ("The key is not allowed to use this bucket. In DigitalOcean the key needs Read/Write/Delete on this "
                 "bucket (or full access).")
     if name in ("EndpointConnectionError", "ConnectTimeoutError", "ConnectionClosedError", "ReadTimeoutError") \
             or "Could not connect" in str(e) or "Name or service not known" in str(e):
