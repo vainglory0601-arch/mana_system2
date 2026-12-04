@@ -31,6 +31,9 @@
 .rm-call span.is-missed{color:var(--ch-bad);background:#fef2f2;}
 .rm-call time{font-weight:600;color:var(--ch-mut);}
 .rm-msg{display:flex;align-items:flex-end;gap:8px;margin-top:4px;}
+/* phones: press and hold a message opens its menu, so no "Save image" / text selection pop-up from the phone itself
+   (Copy text is in the menu) */
+@media (hover:none){ .rm-msg{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;} .rm-msg img{-webkit-user-drag:none;} }
 .rm-msg.is-mine{flex-direction:row-reverse;}
 .rm-msg .ch-av{--s:30px;margin-bottom:18px;}
 .rm-msg .rm-sp{width:30px;flex-shrink:0;}
@@ -813,6 +816,31 @@ html #chRoot .rm-callnote{min-height:64px;height:auto;margin-bottom:14px;padding
     if(!e.target.closest('.rm-b,.rm-cap,.rm-stk,.rm-voice,.rm-file,.rm-loc')) return;
     var m2=msgOf(e.target); if(m2&&!m2.pending) openActions(m2);
   });
+  /* phones: press and hold ANY message (photo, voice, file, sticker too) = the same menu, like Telegram.
+     iPhones never send "contextmenu" for a long press, and a tap on a photo opens it / on a voice message plays it. */
+  (function hold(){
+    if(mouse) return;
+    var timer=0, sx=0, sy=0, heldAt=0;
+    function held(){ return Date.now()-heldAt<800; }
+    list.addEventListener('touchstart',function(e){
+      clearTimeout(timer); if(e.touches.length>1) return;
+      var row=e.target.closest('.rm-msg'); if(!row) return;
+      var t=e.touches[0]; sx=t.clientX; sy=t.clientY;
+      timer=setTimeout(function(){
+        var m=byId(row.dataset.id); if(!m||m.pending||m.failed||!actions(m).length) return;
+        heldAt=Date.now(); if(navigator.vibrate) try{ navigator.vibrate(8); }catch(x){}
+        if(window.getSelection) getSelection().removeAllRanges();
+        openActions(m);
+      },450);
+    },{passive:true});
+    list.addEventListener('touchmove',function(e){ var t=e.touches[0]; if(Math.abs(t.clientX-sx)>10||Math.abs(t.clientY-sy)>10) clearTimeout(timer); },{passive:true});
+    list.addEventListener('touchend',function(e){ clearTimeout(timer); if(held()&&e.cancelable) e.preventDefault(); });   /* no tap after the hold */
+    list.addEventListener('touchcancel',function(){ clearTimeout(timer); });
+    /* the lifted finger must not also open the photo, play the voice message or pick a menu row */
+    list.addEventListener('click',function(e){ if(held()){ e.preventDefault(); e.stopPropagation(); } },true);
+    /* Android also sends "contextmenu" for the same hold: the sheet is already open */
+    list.addEventListener('contextmenu',function(e){ if(held()){ e.preventDefault(); e.stopPropagation(); } },true);
+  })();
   (function swipe(){
     var sx=0, sy=0, col=null, dx=0, on=false;
     list.addEventListener('touchstart',function(e){ var t=e.touches[0]; col=e.target.closest('.rm-swipe'); sx=t.clientX; sy=t.clientY; dx=0; on=false; },{passive:true});

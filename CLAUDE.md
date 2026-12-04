@@ -201,7 +201,10 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   search in the chat (Ctrl+F), emoji panel, right-click menu, drag & drop or paste a photo / document, unread line, jump-down
   button with a counter, "typing…" (sent with the 3 s poll, `Membership.typing_at`, 6 s), ↑ edits your last message,
   Alt+↑/↓ switches chats. In the **Support chat clients cannot edit or delete** (the company keeps the record; owner
-  confirmed). Forwarded copies cannot be edited (a fake "Forwarded from Support Team" would be a scam tool).
+  confirmed). On phones the message menu opens with a tap on a text bubble **or a ~0.45 s hold on any message**
+  (photo, voice, file, sticker: a tap opens / plays them; iPhones never send `contextmenu`); the lifted finger's click is
+  swallowed, and the phone's own callout / text selection is off on messages (Copy text is in the menu).
+  Forwarded copies cannot be edited (a fake "Forwarded from Support Team" would be a scam tool).
 - Photos (owner): picking, pasting or dropping a photo opens a "Send photo" window (preview + caption; what was typed
   becomes the caption); photo and caption show in one bubble. Tapping a person's picture or name in a chat opens their
   profile; the Support Team's opens the customer service card (Call us / Call me back). Group info has one Edit button:
