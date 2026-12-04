@@ -52,9 +52,10 @@ def clean_handle(raw):
 RESERVED_PARTS = ("support", "loanportal", "official", "admin", "staff", "moderator", "customerservice")
 
 
-def handle_problem(handle, user=None):
+def handle_problem(handle, user=None, official=False):
     """Why this username cannot be used (None = free). Look-alikes count as taken:
-    @maria.santos, @mariasantos and @maria_santos are the same name."""
+    @maria.santos, @mariasantos and @maria_santos are the same name. Official accounts (made in /admin) may use the
+    reserved words."""
     if not HANDLE_RE.match(handle or ""):
         return "Use 3–24 characters: letters, numbers, dot or underscore."
     if handle[0] in "._" or handle[-1] in "._":
@@ -62,7 +63,7 @@ def handle_problem(handle, user=None):
     key = ChatProfile.key_of(handle)
     if len(key) < 3:
         return "Use at least 3 letters or numbers."
-    if any(part in key for part in RESERVED_PARTS):
+    if not official and any(part in key for part in RESERVED_PARTS):
         return "That username is reserved."
     clash = ChatProfile.objects.filter(handle_key=key)
     if user is not None:
@@ -117,7 +118,7 @@ _TONES = 6
 
 def avatar_of(name, seed):
     """Initials + one of 6 brand tones (stable per user / conversation)."""
-    parts = [p for p in re.split(r"\s+", (name or "").strip()) if p]
+    parts = [p for p in re.split(r"\s+", (name or "").strip()) if p and p[0].isalnum()]   # "Emily · Support" → ES
     initials = "".join(p[0] for p in parts[:2]).upper() or "?"
     tone = int(hashlib.md5(str(seed).encode()).hexdigest(), 16) % _TONES
     return {"initials": initials, "tone": tone}
@@ -133,6 +134,21 @@ def mutual_ids(viewer):
     return cache
 
 
+def name_problem(name):
+    """Clients may not take a chat name that looks like the company (the real Official badge only comes from /admin)."""
+    key = re.sub(r"[^a-z0-9]", "", (name or "").lower())
+    if any(part in key for part in RESERVED_PARTS):
+        return "That name is kept for the company’s official accounts. Please use your own name."
+    try:
+        from accounts.models import CompanyInfo
+        co = re.sub(r"[^a-z0-9]", "", (CompanyInfo.objects.values_list("company_name", flat=True).first() or "").lower())
+    except Exception:
+        co = ""
+    if len(co) >= 4 and co in key:
+        return "That name is kept for the company’s official accounts. Please use your own name."
+    return None
+
+
 def can_see_photo(viewer, owner_id):
     """A chat photo is shown to its owner, to staff, and to people who follow each other with the owner."""
     if viewer is None or not getattr(viewer, "is_authenticated", False):
@@ -143,7 +159,8 @@ def can_see_photo(viewer, owner_id):
 
 
 def photo_of(p, viewer):
-    return _url(p.photo) if p.photo and can_see_photo(viewer, p.user_id) else ""
+    """Official accounts show their photo to everyone (like the Support Team)."""
+    return _url(p.photo) if p.photo and (p.is_official or can_see_photo(viewer, p.user_id)) else ""
 
 
 def person(user, viewer=None, rel=False):
@@ -153,8 +170,8 @@ def person(user, viewer=None, rel=False):
         return None
     d = {
         "id": user.pk, "name": p.display_name, "handle": p.handle, "bio": p.bio,
-        "photo": photo_of(p, viewer), "photo_locked": bool(p.photo) and not can_see_photo(viewer, user.pk),
-        "verified": p.is_verified, "online": is_online(p), "last_seen": p.last_seen,
+        "photo": photo_of(p, viewer), "photo_locked": bool(p.photo) and not p.is_official and not can_see_photo(viewer, user.pk),
+        "verified": p.is_verified, "official": p.is_official, "online": is_online(p), "last_seen": p.last_seen,
         **avatar_of(p.display_name, f"u{user.pk}"),
     }
     if rel and viewer is not None and viewer.pk != user.pk:
@@ -245,8 +262,8 @@ def header_of(conv, me):
     if not pd:
         return {"name": DELETED_NAME, "initials": "?", "tone": 0, "photo": "", "sub": "", "other": None, "deleted": True}
     return {"name": pd["name"], "photo": pd["photo"], "initials": pd["initials"], "tone": pd["tone"], "verified": pd["verified"],
-            "handle": pd["handle"], "online": pd["online"], "other": other,
-            "sub": "Online" if pd["online"] else "@" + pd["handle"]}
+            "official": pd["official"], "handle": pd["handle"], "online": pd["online"], "other": other,
+            "sub": "Online" if pd["online"] else ("Official account" if pd["official"] else "@" + pd["handle"])}
 
 
 def inbox(me, kind=None):
@@ -399,7 +416,7 @@ def serialize(m, me, staff_view=False):
                            "initials": "", "tone": 0, "photo": ""}
         elif p := (profile_of(m.sender) if m.sender_id else None):
             d["sender"] = {"name": p.display_name, "handle": p.handle, "photo": photo_of(p, me),
-                           "verified": p.is_verified, **avatar_of(p.display_name, f"u{m.sender_id}")}
+                           "verified": p.is_verified, "official": p.is_official, **avatar_of(p.display_name, f"u{m.sender_id}")}
         elif m.kind not in (Message.SYSTEM, Message.CALL):
             d["sender"] = {"name": DELETED_NAME, "deleted": True, "initials": "?", "tone": 0, "photo": ""}
     return d

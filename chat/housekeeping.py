@@ -69,7 +69,7 @@ def away_label(days):
 
 def _away_since(cut):
     """Chat accounts of clients not seen on the site since `cut` (chat pages, any client page's background check, or login)."""
-    return (ChatProfile.objects.filter(user__is_staff=False, user__is_superuser=False)
+    return (ChatProfile.objects.filter(user__is_staff=False, user__is_superuser=False, is_official=False)   # official: never
             .filter(Q(last_seen__lt=cut) | Q(last_seen__isnull=True, created_at__lt=cut))
             .filter(Q(user__last_login__isnull=True) | Q(user__last_login__lt=cut)))
 

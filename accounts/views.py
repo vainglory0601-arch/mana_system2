@@ -147,9 +147,22 @@ def choose_view(request):
     })
 
 
+def _remember_chat_link(request):
+    """A chat link opened while signed out (e.g. an official account's contact link /chat/o/<username>/) is opened
+    again right after logging in or creating an account. Only paths inside the chat are kept."""
+    nxt = request.GET.get("next") or ""
+    if nxt.startswith("/chat/") and "//" not in nxt and "\\" not in nxt:
+        request.session["after_login"] = nxt
+
+
+def _after_login(request, default):
+    nxt = request.session.pop("after_login", "") or ""
+    return redirect(nxt) if nxt.startswith("/chat/") and "//" not in nxt else default
+
+
 def login_view(request):
     suspended = request.GET.get('suspended') == '1'
-    print(f"DEBUG suspended={suspended}, GET={request.GET}")
+    _remember_chat_link(request)
 
     if request.method == "POST":
         phone = (request.POST.get("phone") or "").strip()
@@ -166,7 +179,7 @@ def login_view(request):
                 return redirect('/login/?suspended=1')
 
             login(request, user)
-            return redirect("dashboard")
+            return _after_login(request, redirect("dashboard"))
 
         messages.error(request, "Wrong phone or password.")
 
@@ -304,7 +317,7 @@ def register_view(request):
         ])            
         
         login(request, user)
-        return redirect(reverse("dashboard") + "?ofl=1")
+        return _after_login(request, redirect(reverse("dashboard") + "?ofl=1"))
 
     return render(request, "register.html")
 

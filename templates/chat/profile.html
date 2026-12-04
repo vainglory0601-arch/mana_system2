@@ -10,6 +10,7 @@
 .pf-av .ch-on{border-color:#0A2470!important;}
 .pf-top h1{margin:14px 0 2px;font-size:24px;line-height:30px;font-weight:800;color:#fff;letter-spacing:-.02em;}
 .pf-top h1 .ch-vf{height:20px;vertical-align:-1px;}
+.pf-top h1 .ch-tag{margin-left:8px;vertical-align:4px;}
 .pf-vtag{display:inline-block;margin:0 0 4px;font-size:11.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#FCE27A;}
 .pf-lockp{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:8px;font-size:12px;color:rgba(234,241,253,.7);}
 .pf-lockp svg{height:11px;}
@@ -45,6 +46,13 @@
 .pf-groups{margin:0 12px;padding:6px;}
 .pf-note svg{display:inline-block;margin:0 5px -1px 0;}
 .pf-note{margin:14px 20px 0;font-size:12px;line-height:17px;text-align:center;color:var(--ch-mut2);}
+.pf-link{margin:14px 16px 0;padding:16px;display:grid;gap:8px;}
+.pf-link b{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--ch-ink);}
+.pf-link b svg{width:15px;height:15px;color:var(--ch-gold-hv);}
+.pf-link small{color:var(--ch-mut);font-size:12.5px;line-height:1.45;}
+.pf-link code{display:block;padding:10px 12px;border-radius:12px;background:var(--ch-tint);color:var(--ch-primary);font-size:12.5px;
+  word-break:break-all;-webkit-user-select:all;user-select:all;}
+.pf-link-b{display:flex;gap:8px;}.pf-link-b .ch-btn{flex:1;}
 </style>
 {% endblock %}
 
@@ -56,7 +64,7 @@
     {% if mine %}<a class="ch-ib" href="{% url 'chat_me' %}" aria-label="Edit profile">{% icon "pen" %}</a>{% else %}<span class="ch-ib is-ghost"></span>{% endif %}
   </div>
   <div class="pf-av"><span class="ch-av {% if card.photo %}is-photo{% else %}t{{ card.tone }}{% endif %}" {% if card.photo %}style="background-image:url('{{ card.photo }}')"{% endif %} aria-hidden="true">{{ card.initials }}{% if card.online %}<span class="ch-on"></span>{% endif %}</span></div>
-  <h1>{{ card.name }}{% if card.verified %} {% icon "circle-check" "ch-vf" %}{% endif %}</h1>{% if card.verified %}<div class="pf-vtag">Verified real person</div>{% endif %}
+  <h1>{{ card.name }}{% if card.verified %} {% icon "circle-check" "ch-vf" %}{% endif %}{% if card.official %}<span class="ch-tag">{% icon "shield" %}Official</span>{% endif %}</h1>{% if card.verified %}<div class="pf-vtag">Verified real person</div>{% endif %}{% if card.official %}<div class="pf-vtag">Official company account</div>{% endif %}
   <div class="pf-h">@{{ card.handle }}</div>{% if card.photo_locked %}<div class="pf-lockp">{% icon "lock" %}Follow each other to see {{ card.name }}’s photo</div>{% endif %}
   <div class="pf-st{% if card.online %} is-on{% endif %}"><i></i>{% if card.online %}Online now{% elif card.last_seen %}Last seen {{ card.last_seen|timesince }} ago{% else %}Offline{% endif %}{% if card.follows_me %} · Follows you{% endif %}</div>
 </header>
@@ -81,7 +89,27 @@
   </div>
 </div>
 
-{% if mine %}
+{% if mine and contact_link %}
+<div data-rise class="ch-card pf-link">
+  <b>{% icon "link" %}Your contact link</b>
+  <small>Send it to a client: one tap opens a chat with you (they log in first if needed).</small>
+  <code id="pfLink">{{ contact_link }}</code>
+  <div class="pf-link-b">
+    <button type="button" class="ch-btn is-gold" id="pfCopy">{% icon "copy" %}Copy link</button>
+    <button type="button" class="ch-btn" id="pfShare" hidden>{% icon "share" %}Share</button>
+  </div>
+</div>
+<script>
+(function(){
+  var url=document.getElementById('pfLink').textContent.trim(), c=document.getElementById('pfCopy'), sh=document.getElementById('pfShare');
+  c.addEventListener('click',function(){
+    (navigator.clipboard?navigator.clipboard.writeText(url):Promise.reject()).then(function(){ CH.toast('Link copied'); },function(){
+      var r=document.createRange(); r.selectNodeContents(document.getElementById('pfLink')); var s=getSelection(); s.removeAllRanges(); s.addRange(r); CH.toast('Press and hold to copy'); });
+  });
+  if(navigator.share){ sh.hidden=false; sh.addEventListener('click',function(){ navigator.share({title:'{{ card.name|escapejs }}',text:'Chat with {{ card.name|escapejs }}',url:url}).catch(function(){}); }); }
+})();
+</script>
+{% elif mine %}
 <a data-rise class="ch-card pf-vcard" href="{% url 'chat_verify' %}">
   {% with st=request.user.chat_profile.verify_status %}
   <span class="vf-i{% if st != 'VERIFIED' %} is-wait{% endif %}">{% if st == 'VERIFIED' %}{% icon "circle-check" %}{% elif st == 'PENDING' %}{% icon "hourglass" %}{% else %}{% icon "user-shield" %}{% endif %}</span>

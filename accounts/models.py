@@ -464,6 +464,15 @@ class StaffAccount(User):
         verbose_name_plural = "Staff accounts"
 
 
+class OfficialAccount(User):
+    """Proxy of User for /admin → "Official chat accounts": a company account that logs in like a client and chats
+    with an "Official" badge. Its chat name, @username, bio and photo live on chat.ChatProfile (is_official=True)."""
+    class Meta:
+        proxy = True
+        verbose_name = "Official chat account"
+        verbose_name_plural = "Official chat accounts"
+
+
 class SystemSetting(models.Model):
     reference_number = models.CharField(max_length=20, default='89745')
     device_lock_enabled = models.BooleanField(

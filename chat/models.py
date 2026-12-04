@@ -27,6 +27,9 @@ class ChatProfile(models.Model):
     last_seen = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     delete_warned_at = models.DateTimeField(null=True, blank=True)   # told "your chat account will be deleted" (away too long)
+    # company account made by the Boss in /admin → Official accounts: "Official" badge, photo seen by everyone,
+    # name and @username changed only in /admin, never deleted for being away, contact link /chat/o/<handle>/
+    is_official = models.BooleanField(default=False, db_index=True, editable=False)
 
     NONE, PENDING, VERIFIED, REJECTED = "NONE", "PENDING", "VERIFIED", "REJECTED"
     VERIFY_CHOICES = [(NONE, "Not verified"), (PENDING, "Under review"), (VERIFIED, "Verified"), (REJECTED, "Not approved")]
@@ -50,6 +53,11 @@ class ChatProfile(models.Model):
     @property
     def is_verified(self):
         return self.verify_status == self.VERIFIED
+
+    @property
+    def contact_path(self):
+        from django.urls import reverse
+        return reverse("chat_official_link", args=[self.handle])
 
     def __str__(self):
         return f"@{self.handle}"

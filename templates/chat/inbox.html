@@ -73,7 +73,7 @@ html #chRoot .ib-search .ch-in{height:46px;padding-left:44px;font-size:14px;}
   </div>
   <div class="ib-me">
     <span class="ch-av {% if me.photo %}is-photo{% else %}t{{ me.tone }}{% endif %}" {% if me.photo %}style="background-image:url('{{ me.photo }}')"{% endif %} aria-hidden="true">{{ me.initials }}</span>
-    <div><h1>{{ me.name }}{% if me.verified %} {% icon "circle-check" "ch-vf" %}{% endif %}</h1><p>@{{ me.handle }}{% if not me.verified %} · <a class="ib-vf" href="{% url 'chat_verify' %}">Get verified</a>{% endif %}</p></div>
+    <div><h1>{{ me.name }}{% if me.verified %} {% icon "circle-check" "ch-vf" %}{% endif %}{% if me.official %}<span class="ch-tag">{% icon "shield" %}Official</span>{% endif %}</h1><p>@{{ me.handle }}{% if not me.verified and not me.official %} · <a class="ib-vf" href="{% url 'chat_verify' %}">Get verified</a>{% endif %}</p></div>
     <a class="ib-edit" href="{% url 'chat_me' %}">Edit</a>
   </div>
 </header>

@@ -120,13 +120,18 @@ def setup(request):
     name = prof.display_name if prof else S.suggested_name(request.user)
     handle = prof.handle if prof else S.suggest_handle(name or "member", request.user.pk)
     bio = prof.bio if prof else ""
+    official = bool(prof and prof.is_official)      # officials change name / photo / about here; @username (in the contact link) only in /admin
     if request.method == "POST":
         name = " ".join((request.POST.get("display_name") or "").split())[:40]
         handle = S.clean_handle(request.POST.get("handle"))
         bio = " ".join((request.POST.get("bio") or "").split())[:140]
+        if official:
+            handle = prof.handle
         if len(name) < 2:
             errors["display_name"] = "Please enter at least 2 characters."
-        problem = S.handle_problem(handle, request.user)
+        elif not official and S.name_problem(name):
+            errors["display_name"] = S.name_problem(name)
+        problem = None if official else S.handle_problem(handle, request.user)
         if problem:
             errors["handle"] = problem
             suggestions = S.suggest_free(handle, request.user)
@@ -156,7 +161,7 @@ def setup(request):
     return render(request, "chat/setup.html", {
         "prof": prof, "name": name, "handle": handle, "bio": bio, "errors": errors, "next": nxt, "suggestions": suggestions,
         "editing": prof is not None, "avatar": S.avatar_of(name or "?", f"u{request.user.pk}"),
-        "away": _away_rule(),
+        "away": "" if official else _away_rule(), "official": official,
     })
 
 
@@ -592,7 +597,9 @@ def profile(request, handle):
         shared = [{"id": c.pk, "title": c.title or "Group", **S.avatar_of(c.title, f"g{c.pk}")}
                   for c in Conversation.objects.filter(kind=Conversation.GROUP, memberships__user=request.user)
                   .filter(memberships__user=p.user).distinct()[:10]]
-    return render(request, "chat/profile.html", {"card": card, "stats": stats, "mine": mine, "shared": shared})
+    link = request.build_absolute_uri(p.contact_path) if p.is_official else ""
+    return render(request, "chat/profile.html", {"card": card, "stats": stats, "mine": mine, "shared": shared,
+                                                 "contact_link": link})
 
 
 @require_POST
@@ -624,6 +631,16 @@ def start_direct(request, handle):
     if request.POST.get("call") == "1":
         return redirect("chat_call_start", conv.pk)
     return redirect("chat_room", conv.pk)
+
+
+@client_page
+def official_link(request, handle):
+    """Contact link of an official account (/chat/o/<username>/), sent to clients by the company: opens the private
+    chat with it (after logging in, and after making a chat profile if the client has none yet)."""
+    p = get_object_or_404(ChatProfile.objects.select_related("user"), handle=handle.lower(), is_official=True)
+    if p.user_id == request.user.pk or not p.user.is_active or not S.is_client(p.user):
+        return redirect("chat_inbox")
+    return redirect("chat_room", S.direct_conversation(request.user, p.user).pk)
 
 
 @client_page
