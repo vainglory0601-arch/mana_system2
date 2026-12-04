@@ -110,6 +110,8 @@ html #chRoot .ib-search .ch-in{height:46px;padding-left:44px;font-size:14px;}
     <a class="ib-opt" href="{% url 'chat_support' %}"><span class="ib-oi">{% icon "headset" %}</span><span><b>Message Support</b><small>Our official team, we respond as soon as possible</small></span></a>
   </div>
 </div>
+{# Chrome / Edge on phones start loading a chat the moment a finger touches its row (Safari ignores this). #}
+<script type="speculationrules">{"prefetch":[{"source":"document","where":{"selector_matches":".ib-list a.ch-row"},"eagerness":"conservative"}]}</script>
 {% endblock %}
 
 {% block main_extra %}

@@ -52,7 +52,7 @@
       sessionStorage.removeItem("ofl-splash");
       if (t && Date.now() - t < 8000 && "{{ request.method }}" !== "POST") {
         document.documentElement.classList.add("apx-splashing");
-        window.addEventListener("pagereveal", function (e) { if (e.viewTransition) e.viewTransition.skipTransition(); });
+        window.addEventListener("pagereveal", function (e) { if (e.viewTransition) { e.viewTransition.ready.catch(function(){}); e.viewTransition.skipTransition(); } });
       }
     } catch (e) {}
   })();
@@ -541,8 +541,8 @@ html:active-view-transition-type(back)::view-transition-new(root){ animation-nam
 @keyframes vt-old-right{ to{ transform: translateX(100%); } }
 @keyframes vt-new-left{ from{ transform: translateX(-28%); opacity: .55; } }
 /* chat to chat: no slide, the new page fades in and rises (News style) */
-html:active-view-transition-type(rise)::view-transition-old(root){ animation: vt-fade-out .18s ease-out both; }
-html:active-view-transition-type(rise)::view-transition-new(root){ animation: vt-rise-in .4s cubic-bezier(.22,1,.36,1) both; }
+html:active-view-transition-type(rise)::view-transition-old(root){ animation: vt-fade-out .1s ease-out both; }
+html:active-view-transition-type(rise)::view-transition-new(root){ animation: vt-rise-in .22s cubic-bezier(.22,1,.36,1) both; }
 @keyframes vt-fade-out{ to{ opacity: 0; } }
 @keyframes vt-rise-in{ from{ opacity: 0; transform: translateY(14px); } }
 .no-vt .page-enter{ animation: page-in .3s ease-out; }
