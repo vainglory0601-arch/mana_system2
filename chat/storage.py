@@ -76,7 +76,9 @@ def _s3_storage():
                                  connect_timeout=5, read_timeout=20, retries={"max_attempts": 2, "mode": "standard"}),
             bucket_name=cfg["CHAT_S3_BUCKET"], access_key=cfg["CHAT_S3_KEY"], secret_key=cfg["CHAT_S3_SECRET"],
             endpoint_url=cfg["CHAT_S3_ENDPOINT"], region_name=cfg["CHAT_S3_REGION"],
-            default_acl="private", querystring_auth=True, querystring_expire=LINK_SECONDS, file_overwrite=False,
+            # no ACL header: the Space keeps every file private by default, and DigitalOcean's per-bucket ("limited") keys
+            # refuse uploads that set an ACL (AccessDenied) even with Read/Write/Delete
+            default_acl=None, querystring_auth=True, querystring_expire=LINK_SECONDS, file_overwrite=False,
             signature_version="s3v4", addressing_style="virtual")
     return _s3
 
@@ -182,14 +184,17 @@ def check():
     from django.core.files.base import ContentFile
     if not s3_enabled():
         return False, "Not set up (the CHAT_S3_* settings are missing)."
+    step = "Upload"
     try:
         st = _s3_storage()
         name = st.save("healthcheck/test.txt", ContentFile(b"ok"))
+        step = "Read"
         with st.open(name, "rb") as f:
             f.read()
+        step = "Delete"
         st.delete(name)
     except Exception as e:
-        return False, explain(e)
+        return False, f"{step} failed. {explain(e)}"
     from django.core.cache import cache
     cache.delete("chat:s3_error")
     return True, "Connected: a test file was saved, read and deleted."
