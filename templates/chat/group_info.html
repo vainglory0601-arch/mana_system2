@@ -90,7 +90,7 @@
          data-me="{{ p.me|yesno:'1,0' }}" data-restricted="{{ p.restricted|yesno:'1,0' }}">
       <a href="{% url 'chat_profile' p.handle %}" style="display:contents">
         <span class="ch-av {% if p.photo %}is-photo{% else %}t{{ p.tone }}{% endif %}" style="--s:44px;{% if p.photo %}background-image:url('{{ p.photo }}');{% endif %}">{{ p.initials }}{% if p.online %}<span class="ch-on"></span>{% endif %}</span>
-        <span class="ch-row-m"><span class="ch-row-t"><b>{{ p.name }}{% if p.me %} (you){% endif %}</b>{% if p.verified %}{% icon "circle-check" "ch-vf" %}{% endif %}</span><span class="ch-row-p">{% if p.restricted %}read only · {% endif %}{% if p.online %}online{% else %}@{{ p.handle }}{% endif %}</span></span>
+        <span class="ch-row-m"><span class="ch-row-t"><b>{{ p.name }}{% if p.me %} (you){% endif %}</b>{% if p.verified %}{% icon "circle-check" "ch-vf" %}{% endif %}{% if p.official %}<span class="ch-tag">{% icon "shield" %}Official</span>{% endif %}</span><span class="ch-row-p">{% if p.restricted %}read only · {% endif %}{% if p.online %}online{% else %}@{{ p.handle }}{% endif %}</span></span>
       </a>
       {% if p.role == 'OWNER' %}<span class="gi-role">{% icon "crown" %}Owner</span>{% elif p.role == 'ADMIN' %}<span class="gi-role is-admin">Admin</span>{% elif p.restricted %}<span class="gi-role is-ro">{% icon "ban" %}Restricted</span>{% endif %}
       {% if not p.me and is_admin and p.role != 'OWNER' and not p.admin or not p.me and is_owner and p.role != 'OWNER' %}

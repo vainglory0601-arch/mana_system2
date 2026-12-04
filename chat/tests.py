@@ -1590,3 +1590,80 @@ class PrivateStorageSetupTests(TestCase):
         self.client.force_login(u)
         r = self.client.get(reverse("chat_inbox"), HTTP_ACCEPT_ENCODING="gzip")
         self.assertEqual(r.get("Content-Encoding"), "gzip")
+
+
+class OfficialAccountTests(TestCase):
+    """Company accounts made in /admin: Official badge, contact link, client-type login."""
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.boss = User.objects.create_superuser(phone="09990000009", password="pw-12345678")
+        self.client.force_login(self.boss)
+        self.client.cookies["admin_sessionid"] = self.client.cookies["sessionid"].value
+        r = self.client.post(reverse("admin:accounts_officialaccount_add"), {
+            "phone": "09180000000", "login_password": "office-pass-1", "is_active": "on",
+            "display_name": "Loan Portal Support", "handle": "loanportal.support", "bio": "We answer every day"})
+        self.assertEqual(r.status_code, 302, getattr(r, "context", None) and r.context["adminform"].form.errors)
+        self.off = User.objects.get(phone="09180000000")
+        self.client.logout()
+        self.ana = client_user("09170000001", "Ana Cruz", "ana")
+
+    def test_admin_creates_a_client_type_official_account(self):
+        p = self.off.chat_profile
+        self.assertTrue(p.is_official)
+        self.assertEqual((p.handle, p.display_name), ("loanportal.support", "Loan Portal Support"))
+        self.assertFalse(self.off.is_staff or self.off.is_superuser)
+        self.assertTrue(S.is_client(self.off) and self.off.check_password("office-pass-1"))
+        self.assertEqual(p.contact_path, "/chat/o/loanportal.support/")
+
+    def test_contact_link_after_login_opens_the_chat(self):
+        link = "/chat/o/loanportal.support/"
+        r = self.client.get(link)
+        self.assertEqual(r.status_code, 302)
+        self.assertIn("/login/", r["Location"])
+        self.client.get(r["Location"])                                  # the login page keeps the link
+        r = self.client.post("/login/", {"phone": "09170000001", "password": "pw-12345678"})
+        self.assertEqual(r["Location"], link)
+        r = self.client.get(link)
+        conv = Conversation.objects.get(kind=Conversation.DIRECT, memberships__user=self.ana)
+        self.assertRedirects(r, reverse("chat_room", args=[conv.pk]), fetch_redirect_response=False)
+        self.assertTrue(conv.memberships.filter(user=self.off).exists())
+        room = self.client.get(reverse("chat_room", args=[conv.pk]))
+        self.assertContains(room, "Official</span>")
+
+    def test_only_official_accounts_have_a_link(self):
+        client_user("09170000002", "Ben", "ben")
+        self.client.force_login(self.ana)
+        self.assertEqual(self.client.get("/chat/o/ben/").status_code, 404)
+
+    def test_badge_and_photo_for_everyone(self):
+        from django.core.files.base import ContentFile
+        p = self.off.chat_profile
+        p.photo.save("x.webp", ContentFile(_jpeg().read()), save=True)
+        card = S.person(self.off, self.ana)
+        self.assertTrue(card["official"])
+        self.assertTrue(card["photo"])                                  # no need to follow each other
+        self.assertFalse(card["photo_locked"])
+
+    def test_clients_cannot_look_official(self):
+        self.client.force_login(self.ana)
+        r = self.client.post(reverse("chat_setup"), {"display_name": "Official Helpdesk", "handle": "ana"})
+        self.assertContains(r, "official accounts")
+        r = self.client.post(reverse("chat_setup"), {"display_name": "Ana", "handle": "loanportal_help"})
+        self.assertContains(r, "reserved")
+
+    def test_official_name_is_changed_only_in_admin(self):
+        self.client.force_login(self.off)
+        self.client.post(reverse("chat_setup"), {"display_name": "Someone else", "handle": "someone", "bio": "new bio"})
+        p = ChatProfile.objects.get(user=self.off)
+        self.assertEqual((p.display_name, p.handle, p.bio), ("Loan Portal Support", "loanportal.support", "new bio"))
+        page = self.client.get(reverse("chat_profile", args=["loanportal.support"]))
+        self.assertContains(page, "Your contact link")
+        self.assertContains(page, "/chat/o/loanportal.support/")
+
+    def test_official_accounts_are_never_deleted_for_being_away(self):
+        from chat import housekeeping as H
+        old = timezone.now() - timedelta(days=400)
+        ChatProfile.objects.update(last_seen=old, created_at=old)
+        User.objects.update(last_login=old)
+        self.assertNotIn(self.off.chat_profile.pk, list(H._away_since(timezone.now()).values_list("pk", flat=True)))

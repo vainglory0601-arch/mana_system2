@@ -104,7 +104,7 @@
   {% for r in requests %}
   <div class="gs-req">
     <span class="ch-av {% if r.photo %}is-photo{% else %}t{{ r.tone }}{% endif %}" style="--s:40px;{% if r.photo %}background-image:url('{{ r.photo }}');{% endif %}">{{ r.initials }}</span>
-    <span class="ch-row-m"><span class="ch-row-t"><b>{{ r.name }}</b>{% if r.verified %}{% icon "circle-check" "ch-vf" %}{% endif %}</span><span class="ch-row-p">@{{ r.handle }} · {{ r.at|timesince }} ago</span></span>
+    <span class="ch-row-m"><span class="ch-row-t"><b>{{ r.name }}</b>{% if r.verified %}{% icon "circle-check" "ch-vf" %}{% endif %}{% if r.official %}<span class="ch-tag">{% icon "shield" %}Official</span>{% endif %}</span><span class="ch-row-p">@{{ r.handle }} · {{ r.at|timesince }} ago</span></span>
     <form method="post">{% csrf_token %}<input type="hidden" name="req" value="{{ r.id }}"><input type="hidden" name="anchor" value="requests"><button class="ch-btn is-sm" name="action" value="approve" type="submit">Accept</button></form>
     <form method="post">{% csrf_token %}<input type="hidden" name="req" value="{{ r.id }}"><input type="hidden" name="anchor" value="requests"><button class="ch-btn is-line is-sm" name="action" value="decline" type="submit" aria-label="Decline {{ r.name }}">{% icon "x" %}</button></form>
   </div>

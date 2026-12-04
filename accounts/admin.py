@@ -540,3 +540,143 @@ class CompanyInfoAdmin(admin.ModelAdmin):
     def changelist_view(self, request, extra_context=None):
         row = CompanyInfo.objects.first() or CompanyInfo.objects.create()
         return redirect("admin:accounts_companyinfo_change", row.pk)
+
+
+# ── Official chat accounts ────────────────────────────────────────────────────
+from .models import OfficialAccount  # noqa: E402
+
+
+class OfficialAccountForm(forms.ModelForm):
+    """A company account that logs in like a client (same login page) and chats with the "Official" badge."""
+    login_password = forms.CharField(
+        required=False, label="Password", widget=forms.TextInput(attrs={"autocomplete": "off"}),
+        help_text="Needed when you create the account. Fill it later only to change the password.")
+    display_name = forms.CharField(max_length=40, label="Chat name",
+                                   help_text="Shown to clients, e.g. “Loan Portal Support” or “Emily · Loan Officer”.")
+    handle = forms.CharField(max_length=24, label="@username",
+                             help_text="Letters, numbers, dot or underscore (3–24). It is also in the contact link.")
+    bio = forms.CharField(max_length=140, required=False, label="About", widget=forms.Textarea(attrs={"rows": 2}))
+    photo = forms.ImageField(required=False, label="Chat photo", help_text="Everyone sees the photo of an official account.")
+
+    class Meta:
+        model = OfficialAccount
+        fields = ("phone", "is_active")
+        labels = {"phone": "Login phone / username", "is_active": "Active (can log in)"}
+        help_texts = {"phone": "They log in on the normal client login page with this and the password."}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        prof = self._profile()
+        if prof:
+            self.fields["display_name"].initial = prof.display_name
+            self.fields["handle"].initial = prof.handle
+            self.fields["bio"].initial = prof.bio
+
+    def _profile(self):
+        from chat.models import ChatProfile
+        if not self.instance.pk:
+            return None
+        return ChatProfile.objects.filter(user=self.instance).first()
+
+    def clean_display_name(self):
+        name = " ".join((self.cleaned_data.get("display_name") or "").split())
+        if len(name) < 2:
+            raise forms.ValidationError("Please enter at least 2 characters.")
+        return name
+
+    def clean_handle(self):
+        from chat import services as S
+        handle = S.clean_handle(self.cleaned_data.get("handle"))
+        problem = S.handle_problem(handle, self.instance if self.instance.pk else None, official=True)
+        if problem:
+            raise forms.ValidationError(problem)
+        return handle
+
+    def clean(self):
+        data = super().clean()
+        if not self.instance.pk and not (data.get("login_password") or "").strip():
+            raise forms.ValidationError("A password is required when creating an official account.")
+        return data
+
+    def save(self, commit=True):
+        user = super().save(commit=False)
+        user.is_staff = user.is_superuser = False          # a client-type login: the normal login page, the client chat
+        user.is_control = user.is_view = False
+        pw = (self.cleaned_data.get("login_password") or "").strip()
+        if pw:
+            user.set_password(pw)
+            user.plain_password = pw
+        if commit:
+            user.save()
+            self.save_profile(user)
+        return user
+
+    def save_profile(self, user):
+        from chat.models import ChatProfile
+        from chat.views import _clean_image
+        prof = ChatProfile.objects.filter(user=user).first() or ChatProfile(user=user)
+        prof.display_name = self.cleaned_data["display_name"]
+        prof.handle = self.cleaned_data["handle"]
+        prof.bio = " ".join((self.cleaned_data.get("bio") or "").split())[:140]
+        prof.is_official = True
+        if self.cleaned_data.get("photo"):
+            prof.photo = _clean_image(self.cleaned_data["photo"])
+        prof.save()
+
+
+@admin.register(OfficialAccount)
+class OfficialAccountAdmin(admin.ModelAdmin):
+    """Boss only. Accounts made here chat with the "Official" badge and have a contact link for clients."""
+    form = OfficialAccountForm
+    list_display = ("chat_name", "username", "phone", "plain_password", "is_active", "contact_link")
+    search_fields = ("phone", "chat_profile__display_name", "chat_profile__handle")
+    readonly_fields = ("contact_link",)
+    fieldsets = (
+        ("Login (normal client login page)", {"fields": ("phone", "login_password", "is_active")}),
+        ("Chat", {"fields": ("display_name", "handle", "bio", "photo", "contact_link")}),
+    )
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(chat_profile__is_official=True).select_related("chat_profile")
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        form.save_profile(obj)
+
+    @admin.display(description="Chat name")
+    def chat_name(self, obj):
+        return obj.chat_profile.display_name
+
+    @admin.display(description="@username")
+    def username(self, obj):
+        return "@" + obj.chat_profile.handle
+
+    @admin.display(description="Contact link (send it to clients)")
+    def contact_link(self, obj):
+        from chat.models import ChatProfile
+        prof = ChatProfile.objects.filter(user=obj, is_official=True).first() if obj and obj.pk else None
+        if not prof:
+            return "Shown after you save the account."
+        path = prof.contact_path
+        return format_html(
+            '<span class="oa-link" data-path="{0}" style="font-family:monospace;word-break:break-all">{0}</span> '
+            '<button type="button" style="margin-left:6px;padding:4px 10px;border-radius:6px;border:1px solid #0A2470;'
+            'background:#0A2470;color:#fff;font-weight:700;cursor:pointer" onclick="var u=location.origin+this.previousElementSibling'
+            '.dataset.path;navigator.clipboard&&navigator.clipboard.writeText(u);this.textContent=\'Copied\';">Copy link</button>'
+            '<script>document.querySelectorAll(".oa-link").forEach(function(e){{e.textContent=location.origin+e.dataset.path;}});</script>',
+            path)
+
+    def has_module_permission(self, request):
+        return request.user.is_superuser
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_add_permission(self, request):
+        return request.user.is_superuser
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser

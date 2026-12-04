@@ -17,7 +17,7 @@
 .rm-who b .ch-tag{background:rgba(252,226,122,.18);color:var(--ch-gold-lt);}
 .rm-who small{display:block;margin-top:1px;font-size:12px;color:rgba(234,241,253,.72);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .rm-who small.is-on{color:#86efac;}
-@media (max-width:359px){ .rm-who b .ch-tag{display:none;} }
+@media (max-width:430px){ .rm-who b .ch-tag{padding:3px 6px;} .rm-who b .ch-tag .rm-tt{display:none;} }
 @media (max-width:430px){ .rm-top .ch-bar{gap:6px;} .rm-top .ch-bar-r{gap:5px;} .rm-top .ch-ib{width:38px;height:38px;font-size:14px;} .rm-who .ch-av{--s:38px;} }
 .rm-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px 14px 10px;-webkit-overflow-scrolling:touch;}
 .rm-official{display:flex;gap:10px;margin:2px 0 12px;padding:12px 14px;border-radius:16px;background:var(--ch-tint);font-size:12.5px;line-height:18px;color:#1e3a8a;}
@@ -362,7 +362,7 @@ html #chRoot .rm-callnote{min-height:64px;height:auto;margin-bottom:14px;padding
     <a class="ch-ib rm-back" href="{% url 'chat_inbox' %}" aria-label="Back to messages">{% icon "back" %}</a>
     <a class="rm-who" href="{% if conv.kind == 'SUPPORT' %}#support{% else %}{% url 'chat_group_info' conv.pk %}{% endif %}"{% if conv.kind == 'SUPPORT' %} data-support role="button" aria-haspopup="dialog"{% endif %}>
       <span class="ch-av {% if head.official %}is-official{% elif head.photo %}is-photo{% else %}t{{ head.tone }}{% endif %}{% if head.group %} is-group{% endif %}" {% if head.photo %}style="background-image:url('{{ head.photo }}')"{% endif %} aria-hidden="true">{% if head.official %}{% icon "headset" %}{% elif head.group and not head.photo %}{% icon "users" %}{% elif not head.group %}{{ head.initials }}{% endif %}</span>
-      <div><b><span class="rm-nm">{{ head.name }}</span>{% if head.verified %}{% icon "circle-check" "ch-vf" %}{% endif %}{% if head.official %}<span class="ch-tag">{% icon "shield" %}Official</span>{% endif %}</b><small id="rmSub" class="{% if head.online %}is-on{% endif %}">{{ head.sub }}</small></div>
+      <div><b><span class="rm-nm">{{ head.name }}</span>{% if head.verified %}{% icon "circle-check" "ch-vf" %}{% endif %}{% if head.official %}<span class="ch-tag" title="Official" aria-label="Official">{% icon "shield" %}<span class="rm-tt">Official</span></span>{% endif %}</b><small id="rmSub" class="{% if head.online %}is-on{% endif %}">{{ head.sub }}</small></div>
     </a>
     <div class="ch-bar-r">
       <button type="button" class="ch-ib" id="rmFindB" aria-label="Search in this chat" aria-controls="rmFind" aria-expanded="false">{% icon "search" %}</button>

@@ -5,8 +5,10 @@ from .models import Call, ChatProfile, Conversation, Follow, Message
 
 @admin.register(ChatProfile)
 class ChatProfileAdmin(admin.ModelAdmin):
-    list_display = ("handle", "display_name", "user", "last_seen", "created_at")
+    list_display = ("handle", "display_name", "user", "is_official", "last_seen", "created_at")
+    list_filter = ("is_official",)
     search_fields = ("handle", "display_name", "user__phone")
+    readonly_fields = ("is_official",)        # official accounts are made in Accounts → Official chat accounts
 
 
 @admin.register(Conversation)

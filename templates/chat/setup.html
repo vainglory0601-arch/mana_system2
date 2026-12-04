@@ -56,12 +56,12 @@ html #chRoot .su-at .ch-in{padding-left:34px;}
   <div class="ch-card su-card" data-rise>
     <label class="ch-field">
       <span>Display name</span>
-      <input class="ch-in" name="display_name" id="suName" value="{{ name }}" maxlength="40" autocomplete="nickname" placeholder="e.g. Maria" required>
+      <input class="ch-in" name="display_name" id="suName" value="{{ name }}" maxlength="40" autocomplete="nickname" placeholder="e.g. Maria" required{% if official %} readonly{% endif %}>
       {% if errors.display_name %}<p class="ch-err">{{ errors.display_name }}</p>{% endif %}
     </label>
     <label class="ch-field">
       <span>Username</span>
-      <span class="su-at"><i>@</i><input class="ch-in" name="handle" id="suHandle" value="{{ handle }}" maxlength="24" autocapitalize="none" autocomplete="off" spellcheck="false" required></span>
+      <span class="su-at"><i>@</i><input class="ch-in" name="handle" id="suHandle" value="{{ handle }}" maxlength="24" autocapitalize="none" autocomplete="off" spellcheck="false" required{% if official %} readonly{% endif %}></span>
       <p class="su-check {% if errors.handle %}is-bad{% endif %}" id="suCheck" aria-live="polite">{% if errors.handle %}{{ errors.handle }}{% else %}Friends find you by this. Letters, numbers, dot or underscore.{% endif %}</p>
       <div class="su-sugs" id="suSugs">{% for s in suggestions %}<button type="button" data-h="{{ s }}">@{{ s }}</button>{% endfor %}</div>
     </label>
@@ -70,6 +70,7 @@ html #chRoot .su-at .ch-in{padding-left:34px;}
       <textarea class="ch-in" name="bio" id="suBio" maxlength="140" rows="3" placeholder="Optional">{{ bio }}</textarea>
     </label>
     <p class="su-note">{% icon "lock" %}<span>Other members see your name, username and “About you”. Your photo is shown only to people who <b>follow each other</b> with you. Never your phone number, loan or account details.</span></p>
+    {% if official %}<p class="su-note">{% icon "shield" %}<span>This is an official account: its name and @username are changed in /admin → Official chat accounts.</span></p>{% endif %}
     {% if away %}<p class="su-note">{% icon "clock" %}<span>If you are not online for {{ away }}, your chat account is deleted (we message you a week before). Your loan account and money are never affected.</span></p>{% endif %}
   </div>
   <div class="su-foot" data-rise><button class="ch-btn is-gold is-full" type="submit">{% icon "circle-check" %}{% if editing %}Save changes{% else %}Start chatting{% endif %}</button></div>

@@ -10,6 +10,7 @@ urlpatterns = [
     path("chat/people/", views.people, name="chat_people"),
     path("chat/u/<str:handle>/", views.profile, name="chat_profile"),
     path("chat/u/<str:handle>/message/", views.start_direct, name="chat_start_direct"),
+    path("chat/o/<str:handle>/", views.official_link, name="chat_official_link"),
     path("chat/groups/new/", views.group_new, name="chat_group_new"),
     path("chat/c/<int:conv_id>/", views.room, name="chat_room"),
     path("chat/c/<int:conv_id>/info/", views.group_info, name="chat_group_info"),

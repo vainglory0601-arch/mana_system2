@@ -81,14 +81,14 @@ html #chRoot .sd-search input::placeholder{color:var(--ch-mut)!important;}
   <div class="sd-pop sd-menu" id="sdMenu" role="menu" aria-label="Menu">
     <a class="sd-me" href="{% url 'chat_me' %}" role="menuitem">
       <span class="ch-av {% if me.photo %}is-photo{% else %}t{{ me.tone }}{% endif %}" {% if me.photo %}style="background-image:url('{{ me.photo }}')"{% endif %} aria-hidden="true">{{ me.initials }}</span>
-      <span><b>{{ me.name }}{% if me.verified %} {% icon "circle-check" "ch-vf" %}{% endif %}</b><small>@{{ me.handle }}</small></span>
+      <span><b>{{ me.name }}{% if me.verified %} {% icon "circle-check" "ch-vf" %}{% endif %}{% if me.official %}<span class="ch-tag">{% icon "shield" %}Official</span>{% endif %}</b><small>@{{ me.handle }}</small></span>
     </a>
     <a class="sd-it" href="{% url 'chat_me' %}" role="menuitem">{% icon "circle-user" %}Edit my chat profile</a>
     <a class="sd-it" href="{% url 'chat_people' %}" role="menuitem">{% icon "user-group" %}People</a>
     <a class="sd-it" href="{% url 'chat_people' %}?tab=following" role="menuitem">{% icon "user-check" %}Following</a>
     <a class="sd-it" href="{% url 'chat_group_new' %}" role="menuitem">{% icon "users" %}New group</a>
     <a class="sd-it" href="{% url 'chat_support' %}" role="menuitem">{% icon "headset" %}Message Support</a>
-    {% if not me.verified %}<a class="sd-it is-gold" href="{% url 'chat_verify' %}" role="menuitem">{% icon "circle-check" %}Get verified</a>{% endif %}
+    {% if not me.verified and not me.official %}<a class="sd-it is-gold" href="{% url 'chat_verify' %}" role="menuitem">{% icon "circle-check" %}Get verified</a>{% endif %}
     <div class="sd-sep"></div>
     <a class="sd-it" href="{% url 'dashboard' %}" role="menuitem">{% icon "house" %}Back to my account</a>
   </div>

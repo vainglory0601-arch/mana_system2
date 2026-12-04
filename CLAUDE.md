@@ -171,6 +171,14 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   Morning / Afternoon / Evening + note; one open at a time, `CallbackRequest`). Staff Take it, call in the app
   (staff → client WebRTC, as before) or on the phone (tel: link), then Done (reached by phone / app) or No answer
   (back on the list). The client sees "Call requested" → "Emily will call you" and can cancel.
+- Official chat accounts (owner, Dec 2026): the Boss creates them in **/admin → Official chat accounts** (`accounts.OfficialAccount`
+  proxy, superuser only): login phone + password (they log in on the normal client login page), chat name, @username, about,
+  photo. The account is a plain client user with `ChatProfile.is_official=True` (not editable anywhere else; officials change
+  name / @username only in the admin). Everyone sees an **Official** tag (shield) after the name and their photo; they are
+  never deleted for being away. Contact link `/chat/o/<handle>/` (`chat_official_link`, shown in the admin list with Copy and on
+  the official's own chat profile with Copy / Share): opens the client's private chat with that account; signed out it goes to
+  login and comes back (`session["after_login"]`, only `/chat/` paths). Clients can no longer pick names with support /
+  official / admin … or the company name (`services.name_problem`); officials may use reserved words in their @username.
 - Usernames (owner's rule, like Telegram + look-alikes): unique ignoring case, dots and underscores
   (`ChatProfile.handle_key`, unique in the database), so @maria.santos blocks @mariasantos / @maria_santos; names
   containing support / loanportal / official / admin / staff / moderator are reserved. The setup page checks live
