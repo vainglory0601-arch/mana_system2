@@ -80,7 +80,8 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   do not count in the unread badge); owner deletes the group for everyone. Pages: group info `/chat/c/<id>/info/`,
   Edit group `/chat/c/<id>/settings/`, invite `/chat/join/<token>/`. Rules live in `services.can` / `slow_wait`.
 - Clients chat 1-to-1, in groups (max 50), and with the company in one **Support** chat per
-  client (official badge). Staff answer at `/staff/chat/`; their replies show as "Support Team" (`from_staff=True`).
+  client (green **Service** tag with a headset, `service: True` in the data; official staff accounts get the gold
+  **Official** tag with a shield instead, and their own photo / initials). Staff answer at `/staff/chat/`; their replies show as "Support Team" (`from_staff=True`).
   Follow / followers like a social app. **Voice calls only** (1-to-1, WebRTC audio, no video, no group calls).
 - Chat photo is shown only to people who **follow each other** with its owner (owner and staff always see it):
   `services.can_see_photo` / `person(user, viewer)`; others see initials and "Follow each other to see … photo".

@@ -215,7 +215,7 @@ def api_pulse(request):
     c = S.open_call_of(request.user)
     if c and c.status == Call.RINGING and c.callee_id == request.user.pk:
         if c.conversation.kind == Conversation.SUPPORT:
-            data["call"] = {"id": c.pk, "name": S.SUPPORT_NAME, "official": True, "url": reverse("chat_call", args=[c.pk]),
+            data["call"] = {"id": c.pk, "name": S.SUPPORT_NAME, "service": True, "url": reverse("chat_call", args=[c.pk]),
                             "photo": "", "initials": "", "tone": 0}
         else:
             p = S.person(c.caller, request.user)
@@ -496,7 +496,7 @@ def api_targets(request):
     """Chats to forward to (the chat list, as data)."""
     rows = S.inbox(request.user)
     return JsonResponse({"ok": True, "rows": [{k: r[k] for k in ("id", "kind", "name", "photo", "initials", "tone", "official",
-                                                                  "group", "verified")} for r in rows]})
+                                                                  "service", "group", "verified")} for r in rows]})
 
 
 def _send_rich(conv, user, kind, request):

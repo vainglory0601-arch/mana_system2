@@ -248,8 +248,8 @@ def other_member(conv, me):
 def header_of(conv, me):
     """Name / avatar / subtitle of a conversation as `me` sees it."""
     if conv.kind == Conversation.SUPPORT:
-        return {"name": SUPPORT_NAME, "official": True, "initials": "", "tone": 0, "photo": "",
-                "sub": "Official account", "other": None}
+        return {"name": SUPPORT_NAME, "service": True, "initials": "", "tone": 0, "photo": "",
+                "sub": "Customer service", "other": None}
     if conv.kind == Conversation.GROUP:
         n = conv.memberships.count()
         online = ChatProfile.objects.filter(user__chat_memberships__conversation=conv,
@@ -296,6 +296,7 @@ def inbox(me, kind=None):
         rows.append({
             "id": c.pk, "kind": c.kind, "name": h["name"], "photo": h.get("photo", ""),
             "initials": h.get("initials", ""), "tone": h.get("tone", 0), "official": h.get("official", False),
+            "service": h.get("service", False),
             "group": c.kind == Conversation.GROUP, "online": h.get("online", False), "verified": h.get("verified", False),
             "preview": preview_of(m, me) if m else "No messages yet",
             "at": m.created_at if m else c.created_at, "unread": unread.get(c.pk, 0), "muted": bool(c.my_mute),
@@ -410,9 +411,9 @@ def serialize(m, me, staff_view=False):
         d.update(file=_url(m.file), file_name=m.file_name, file_size=m.file_size, duration=m.duration)
     if m.kind != Message.SYSTEM and not mine:
         if m.is_bot:
-            d["sender"] = {"name": "Assistant", "official": True, "bot": True, "initials": "", "tone": 0, "photo": ""}
+            d["sender"] = {"name": "Assistant", "service": True, "bot": True, "initials": "", "tone": 0, "photo": ""}
         elif m.from_staff:
-            d["sender"] = {"name": (m.agent_name + " · Support") if m.agent_name else SUPPORT_NAME, "official": True,
+            d["sender"] = {"name": (m.agent_name + " · Support") if m.agent_name else SUPPORT_NAME, "service": True,
                            "initials": "", "tone": 0, "photo": ""}
         elif p := (profile_of(m.sender) if m.sender_id else None):
             d["sender"] = {"name": p.display_name, "handle": p.handle, "photo": photo_of(p, me),
