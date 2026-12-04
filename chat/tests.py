@@ -1568,3 +1568,25 @@ class PrivateStorageSetupTests(TestCase):
             ok, text = ST.check()
         self.assertFalse(ok)
         self.assertIn("CHAT_S3_SECRET", text)
+
+    def test_signed_links_are_the_same_in_every_process_and_match_boto(self):
+        import datetime
+        import os
+        from unittest import mock
+        from chat import storage as ST
+        env = dict(self.ENV, CHAT_S3_KEY="DO00KEY", CHAT_S3_SECRET="se/cr+et")
+        with mock.patch.dict(os.environ, env):
+            now = 1764900000
+            a = ST.signed_url("chat_images/a b(1).webp", now)
+            self.assertEqual(a, ST.signed_url("chat_images/a b(1).webp", now + 600))      # same 4-hour window
+            self.assertNotEqual(a, ST.signed_url("chat_images/a b(1).webp", now + ST.LINK_REUSE))
+            t = datetime.datetime.fromtimestamp(now - now % ST.LINK_REUSE, datetime.timezone.utc).replace(tzinfo=None)
+            with mock.patch("botocore.auth.get_current_datetime", return_value=t):
+                self.assertEqual(a, ST._s3_storage().url("chat_images/a b(1).webp"))
+            self.assertTrue(a.startswith("https://mana-system2.sgp1.digitaloceanspaces.com/chat_images/a%20b%281%29.webp?"))
+
+    def test_pages_are_sent_compressed(self):
+        u = client_user("09170000001", "Ana", "ana")
+        self.client.force_login(u)
+        r = self.client.get(reverse("chat_inbox"), HTTP_ACCEPT_ENCODING="gzip")
+        self.assertEqual(r.get("Content-Encoding"), "gzip")

@@ -12,9 +12,13 @@
   use Cloudinary's "raw" storage), or the local folder on a computer.
 Files saved before the switch keep their old names and keep opening from where they are ("hybrid" storage).
 """
+import hashlib
+import hmac
 import os
 import re
-from urllib.parse import urlsplit
+import time
+from datetime import datetime, timezone as dt_tz
+from urllib.parse import quote, urlsplit
 
 from django.core.files.storage import Storage, default_storage
 from django.utils.deconstruct import deconstructible
@@ -22,6 +26,7 @@ from django.utils.deconstruct import deconstructible
 S3_PREFIX = "s3/"
 LINK_SECONDS = 12 * 3600        # a signed link works for 12 h …
 LINK_REUSE = 4 * 3600           # … and the same link is handed out for 4 h, so phones can use their cache
+CACHE_CONTROL = "private, max-age=31536000, immutable"   # file names are random and never reused
 
 
 def clean_endpoint(raw, bucket=""):
@@ -82,6 +87,7 @@ def _s3_storage():
             # names are random already; with overwrite off every upload first asks "does it exist?", which a per-bucket key
             # without the list right answers with 403 instead of 404 and the upload fails
             file_overwrite=True,
+            object_parameters={"CacheControl": CACHE_CONTROL},
             signature_version="s3v4", addressing_style="virtual")
     return _s3
 
@@ -128,13 +134,7 @@ class HybridStorage(Storage):
         st, n = self._for(name)
         if st is default_storage or not (name or "").startswith(S3_PREFIX):
             return st.url(n)
-        from django.core.cache import cache
-        key = "s3url:" + name
-        link = cache.get(key)
-        if not link:
-            link = st.url(n)
-            cache.set(key, link, LINK_REUSE)
-        return link
+        return signed_url(n)
 
     def delete(self, name):
         st, n = self._for(name)
@@ -150,6 +150,34 @@ class HybridStorage(Storage):
 
     def get_available_name(self, name, max_length=None):
         return name                    # names are random (uuid) already; the real storage resolves clashes
+
+
+def _hmac(key, msg):
+    return hmac.new(key, msg.encode(), hashlib.sha256).digest()
+
+
+def signed_url(key, now=None):
+    """A private link to one file (AWS Signature V4, query string), signed locally (no network, no boto3 set-up).
+    Every server process gives the SAME link during each 4-hour window (the signing time is the start of the window),
+    so a phone that opens the chat again finds the photo in its cache instead of downloading it again.
+    A link works for 12 h from the start of its window, so at least 8 h after it was handed out."""
+    cfg = s3_settings()
+    now = int(time.time() if now is None else now)
+    t = datetime.fromtimestamp(now - now % LINK_REUSE, dt_tz.utc)
+    amz_date, day = t.strftime("%Y%m%dT%H%M%SZ"), t.strftime("%Y%m%d")
+    region, bucket = cfg["CHAT_S3_REGION"], cfg["CHAT_S3_BUCKET"]
+    base = urlsplit(cfg["CHAT_S3_ENDPOINT"])
+    host = f"{bucket}.{base.netloc}"
+    path = "/" + quote(key.lstrip("/"), safe="/-_.~")
+    scope = f"{day}/{region}/s3/aws4_request"
+    params = {"X-Amz-Algorithm": "AWS4-HMAC-SHA256", "X-Amz-Credential": f"{cfg['CHAT_S3_KEY']}/{scope}",
+              "X-Amz-Date": amz_date, "X-Amz-Expires": str(LINK_SECONDS), "X-Amz-SignedHeaders": "host"}
+    qs = "&".join(f"{quote(k, safe='-_.~')}={quote(v, safe='-_.~')}" for k, v in sorted(params.items()))
+    canonical = f"GET\n{path}\n{qs}\nhost:{host}\n\nhost\nUNSIGNED-PAYLOAD"
+    to_sign = f"AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{hashlib.sha256(canonical.encode()).hexdigest()}"
+    k = _hmac(_hmac(_hmac(_hmac(("AWS4" + cfg["CHAT_S3_SECRET"]).encode(), day), region), "s3"), "aws4_request")
+    sig = hmac.new(k, to_sign.encode(), hashlib.sha256).hexdigest()
+    return f"{base.scheme}://{host}{path}?{qs}&X-Amz-Signature={sig}"
 
 
 def explain(e):

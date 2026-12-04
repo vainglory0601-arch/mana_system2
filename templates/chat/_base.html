@@ -213,11 +213,15 @@ window.CH = (function(){
     return '<span class="'+cls+'" style="'+st+'" aria-hidden="true">'+inner+(p.online?'<span class="ch-on"></span>':'')+'</span>';
   }
   function hm(d){ return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); }
+  var DF={};      /* date formatters are made once (making one per message was slow on phones) */
+  function df(k,o){ return DF[k]||(DF[k]=new Intl.DateTimeFormat('en-US',o)); }
   function day(d){
     var t=new Date(); t.setHours(0,0,0,0); var x=new Date(d); x.setHours(0,0,0,0);
     var n=Math.round((t-x)/864e5);
     if(n===0) return 'Today'; if(n===1) return 'Yesterday';
-    return x.toLocaleDateString('en-US',n<7?{weekday:'long'}:{month:'short',day:'numeric',year:(x.getFullYear()===t.getFullYear()?undefined:'numeric')});
+    if(n<7) return df('w',{weekday:'long'}).format(x);
+    return x.getFullYear()===t.getFullYear() ? df('md',{month:'short',day:'numeric'}).format(x)
+                                              : df('mdy',{month:'short',day:'numeric',year:'numeric'}).format(x);
   }
   var tt; function toast(msg){ var el=document.getElementById('chToast'); el.textContent=msg; el.classList.add('is-on'); clearTimeout(tt); tt=setTimeout(function(){el.classList.remove('is-on');},2600); }
   /* repeat while the page is visible; pause in the background */

@@ -94,6 +94,8 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   **Never** expose the phone number, loan data, `profile_photo` or the ID selfie to other clients. Only clients who
   created a chat profile can be found, and only by searching (no public member list). Staff/control/view users are
   never searchable and cannot use the client chat.
+- Speed: pages are sent gzip-compressed (`GZipMiddleware`; a chat room is ~240 KB raw, ~60 KB sent); the inbox has
+  speculation rules (`conservative`: Chrome / Edge load a chat when the finger touches its row).
 - Live updates are HTTP polling (no websockets on this host): an open chat (client and staff) checks every **1 s** with
   `st=<Conversation.stamp>`; the server answers `{"same": true}` at once (4 queries, no messages loaded) unless the stamp
   moved. `services.bump()` / `post()` move it on every change (message, edit, delete, read, typing, pin, member change);
@@ -113,7 +115,9 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
 - Storage and cost plan (owner, Dec 2026; site runs on DigitalOcean): `chat/storage.HybridStorage`. When the server has
   `CHAT_S3_ENDPOINT` (e.g. `https://sgp1.digitaloceanspaces.com`), `CHAT_S3_REGION` (`sgp1`), `CHAT_S3_BUCKET`,
   `CHAT_S3_KEY`, `CHAT_S3_SECRET`, new chat photos / voice / files go to that **private** Space (names start with `s3/`,
-  opened only by signed links valid 12 h, the same link reused 4 h); older files keep opening from Cloudinary / local.
+  opened only by signed links valid 12 h, signed locally by `storage.signed_url` with the signing time set to the start of
+  the 4-hour window, so every server process gives the same link and phones reuse their cached photo; uploads carry
+  `Cache-Control: private, max-age=1 year, immutable`); older files keep opening from Cloudinary / local.
   The endpoint is cleaned (a pasted bucket address `https://<bucket>.sgp1…` loses the bucket part; region taken from it);
   if an upload to the Space fails, the file goes to the old storage instead (never a lost photo) and the Storage page shows
   a red box with the reason in plain words (test upload every 2 min, "Check connection again"); logs say `[chat storage]`.
@@ -172,7 +176,8 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   containing support / loanportal / official / admin / staff / moderator are reserved. The setup page checks live
   (`/chat/api/handle/`) and offers free names with numbers (`services.suggest_free`: @maria1, @maria.santos7 …).
 - Page change inside the chat (owner: "it's still sliding"): from one `/chat/` page to another there is **no slide**;
-  base.html adds the view-transition type `rise` (old page fades out .18 s, new page fades in and rises 14 px, .4 s)
+  base.html adds the view-transition type `rise` (old page fades out .1 s, new page fades in and rises 14 px, .22 s;
+  owner: opening a chat must feel instant)
   for every page change that starts on a chat page, including tabs on the same page (Followers / Following) and
   forms that come back to the same page.
   Entering or leaving the chat area still slides forward / back like the rest of the app.
@@ -196,7 +201,10 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   search in the chat (Ctrl+F), emoji panel, right-click menu, drag & drop or paste a photo / document, unread line, jump-down
   button with a counter, "typing…" (sent with the 3 s poll, `Membership.typing_at`, 6 s), ↑ edits your last message,
   Alt+↑/↓ switches chats. In the **Support chat clients cannot edit or delete** (the company keeps the record; owner
-  confirmed). Forwarded copies cannot be edited (a fake "Forwarded from Support Team" would be a scam tool).
+  confirmed). On phones the message menu opens with a tap on a text bubble **or a ~0.45 s hold on any message**
+  (photo, voice, file, sticker: a tap opens / plays them; iPhones never send `contextmenu`); the lifted finger's click is
+  swallowed, and the phone's own callout / text selection is off on messages (Copy text is in the menu).
+  Forwarded copies cannot be edited (a fake "Forwarded from Support Team" would be a scam tool).
 - Photos (owner): picking, pasting or dropping a photo opens a "Send photo" window (preview + caption; what was typed
   becomes the caption); photo and caption show in one bubble. Tapping a person's picture or name in a chat opens their
   profile; the Support Team's opens the customer service card (Call us / Call me back). Group info has one Edit button:
