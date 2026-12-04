@@ -376,7 +376,8 @@ def api_send(request, conv_id):
         try:
             photo, thumb, size = _photo_and_preview(img)
             m = S.post(conv, request.user, Message.IMAGE, body[:S.MAX_BODY], image=photo, thumb=thumb, image_size=size)
-        except Exception:
+        except Exception as e:
+            print(f"[chat] photo not sent: {type(e).__name__}: {str(e)[:300]}", flush=True)
             return JsonResponse({"ok": False, "error": "Could not send that photo."}, status=400)
     else:
         if not body:

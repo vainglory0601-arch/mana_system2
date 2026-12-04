@@ -678,12 +678,16 @@ def storage_alert():
 def storage(request):
     from django.core.cache import cache
     from . import housekeeping as H
-    from .storage import s3_enabled
+    from .storage import s3_enabled, check as s3_check, settings_summary
     if not request.user.has_perm(STORAGE_PERM):          # the Boss always has it
         return render(request, "staff/no_permission.html", {"area": "Storage page"}, status=403)
     row = H.state()
     if request.method == "POST":
-        if request.POST.get("action") == "cleanup":
+        if request.POST.get("action") == "check":
+            ok, text = s3_check()
+            cache.set("chat:s3_status", (ok, text), 120)
+            (messages.success if ok else messages.error)(request, ("✓ " if ok else "Not working: ") + text)
+        elif request.POST.get("action") == "cleanup":
             n = H.run(limit=5000)
             messages.success(request, f"Clean-up done: removed the files of {n} old message(s).")
         elif request.POST.get("action") == "keep":
@@ -720,6 +724,12 @@ def storage(request):
                 messages.error(request, "Type a number of GB.")
         cache.delete("chat:storage_alert")
         return redirect("staff_storage")
+    s3_status = None
+    if s3_enabled():
+        s3_status = cache.get("chat:s3_status")
+        if s3_status is None:                          # a real test upload, at most every 2 minutes
+            s3_status = s3_check()
+            cache.set("chat:s3_status", s3_status, 120)
     u = H.usage()
     used = u["total"]["media_bytes"] + (u["db_bytes"] or 0)
     limit = row.alert_gb * 1024 ** 3
@@ -727,7 +737,7 @@ def storage(request):
     where = ("DigitalOcean Spaces / S3 (private, signed links)" if s3_enabled() else
              "Cloudinary (public links)" if "cloudinary" in settings.STORAGES["default"]["BACKEND"] else "This computer's folder")
     return render(request, "staff/chat_storage.html", {
-        "u": u, "row": row, "where": where, "s3": s3_enabled(), "used": used, "pct": min(100, round(used * 100 / limit)) if limit else 0,
+        "u": u, "row": row, "where": where, "s3": s3_enabled(), "s3_status": s3_status, "s3_cfg": settings_summary(), "used": used, "pct": min(100, round(used * 100 / limit)) if limit else 0,
         "warn": used >= limit * 0.8, "rules": {"media": H.DAILY_MEDIA, "files": H.DAILY_FILES},
         "keep_choices": H.Housekeeping.KEEP_CHOICES, "away_choices": H.Housekeeping.INACTIVE_CHOICES, "warn_days": H.WARN_DAYS,
     })

@@ -31,7 +31,11 @@
 .stg-keep select.sc-in{width:190px;}
 .stg-keep{align-items:flex-end!important;}
 .stg-tag{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:800;}
-.stg-tag.ok{color:#166534;background:#dcfce7;}.stg-tag.no{color:#9C6508;background:#FEF6DD;}
+.stg-tag.ok{color:#166534;background:#dcfce7;}
+.stg-conn{margin-top:10px;padding:12px 14px;border-radius:14px;background:#ecfdf5;border:1px solid #bbf7d0;display:grid;gap:8px;}
+.stg-conn.is-bad{background:#fef2f2;border-color:#fecaca;}
+.stg-conn p{margin:0;font-size:13.5px;}.stg-conn p b{font-size:14px;font-weight:800;}.stg-conn code{font-size:12px;background:rgba(0,0,0,.05);padding:1px 6px;border-radius:6px;word-break:break-all;}
+.stg-conn form{margin:0;}.stg-tag.no{color:#9C6508;background:#FEF6DD;}
 </style>
 {% endblock %}
 {% block page %}
@@ -41,7 +45,14 @@
   <div class="sc-card stg-top">
     <div><b>{{ used|filesizeformat }}</b> <small>used of your {{ row.alert_gb }} GB warning size · {{ pct }}%</small></div>
     <div class="stg-bar" role="img" aria-label="{{ pct }}% of the warning size"><i class="{% if warn %}is-warn{% endif %}" style="width:{{ pct }}%"></i></div>
-    <small>Files are stored in: <b style="font-size:13px">{{ where }}</b> {% if s3 %}<span class="stg-tag ok">private</span>{% else %}<span class="stg-tag no">switch to DigitalOcean Spaces to save money and keep files private</span>{% endif %}</small>
+    <small>Files are stored in: <b style="font-size:13px">{{ where }}</b> {% if s3 and s3_status.0 %}<span class="stg-tag ok">private</span>{% elif s3 %}<span class="stg-tag no">not working</span>{% else %}<span class="stg-tag no">switch to DigitalOcean Spaces to save money and keep files private</span>{% endif %}</small>
+    {% if s3 %}
+    <div class="stg-conn{% if not s3_status.0 %} is-bad{% endif %}">
+      <p><b>{% if s3_status.0 %}✓ Connection works{% else %}✗ Connection does not work — new photos, voice messages and files go to {% if 'cloudinary' in where|lower %}Cloudinary{% else %}the old storage{% endif %} until it is fixed{% endif %}</b><br><small>{{ s3_status.1 }}</small></p>
+      <small>Server reads: address <code>{{ s3_cfg.endpoint }}</code> · bucket <code>{{ s3_cfg.bucket }}</code> · region <code>{{ s3_cfg.region }}</code>{% if s3_cfg.endpoint_raw|lower != s3_cfg.endpoint %} <span title="what CHAT_S3_ENDPOINT holds">(you typed <code>{{ s3_cfg.endpoint_raw }}</code>; corrected)</span>{% endif %}</small>
+      <form method="post">{% csrf_token %}<input type="hidden" name="action" value="check"><button class="sc-btn" type="submit">Check connection again</button></form>
+    </div>
+    {% endif %}
   </div>
   <div class="stg-grid">
     <div class="sc-card stg-card"><span>Messages</span><b>{{ u.total.messages|intcomma }}</b><small>+{{ u.month.messages|intcomma }} this month · database {% if u.db_bytes %}{{ u.db_bytes|filesizeformat }}{% else %}–{% endif %}</small></div>

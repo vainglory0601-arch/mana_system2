@@ -13,6 +13,8 @@
 Files saved before the switch keep their old names and keep opening from where they are ("hybrid" storage).
 """
 import os
+import re
+from urllib.parse import urlsplit
 
 from django.core.files.storage import Storage, default_storage
 from django.utils.deconstruct import deconstructible
@@ -22,12 +24,36 @@ LINK_SECONDS = 12 * 3600        # a signed link works for 12 h …
 LINK_REUSE = 4 * 3600           # … and the same link is handed out for 4 h, so phones can use their cache
 
 
+def clean_endpoint(raw, bucket=""):
+    """Only "https://<region>.digitaloceanspaces.com" works with the bucket set apart. People often paste the bucket's own
+    address from the DigitalOcean page ("https://<bucket>.sgp1.digitaloceanspaces.com", sometimes with a path): the bucket
+    name would then be added twice and every upload fails. Keep the scheme and host only, without the bucket in front."""
+    raw = (raw or "").strip().strip('"\'')
+    if not raw:
+        return ""
+    if "://" not in raw:
+        raw = "https://" + raw
+    u = urlsplit(raw)
+    host = (u.hostname or "").lower().rstrip(".")
+    b = (bucket or "").lower()
+    if b and host.startswith(b + "."):
+        host = host[len(b) + 1:]
+    port = f":{u.port}" if u.port else ""
+    return f"{u.scheme or 'https'}://{host}{port}"
+
+
 def s3_settings():
     keys = ("CHAT_S3_ENDPOINT", "CHAT_S3_BUCKET", "CHAT_S3_KEY", "CHAT_S3_SECRET")
-    vals = {k: (os.getenv(k) or "").strip() for k in keys}
+    vals = {k: (os.getenv(k) or "").strip().strip('"\'') for k in keys}
     if not all(vals.values()):
         return None
-    vals["CHAT_S3_REGION"] = (os.getenv("CHAT_S3_REGION") or "auto").strip()
+    vals["CHAT_S3_BUCKET"] = vals["CHAT_S3_BUCKET"].strip("/").lower()
+    vals["CHAT_S3_ENDPOINT"] = clean_endpoint(vals["CHAT_S3_ENDPOINT"], vals["CHAT_S3_BUCKET"])
+    region = (os.getenv("CHAT_S3_REGION") or "").strip().strip('"\'').lower()
+    m = re.match(r"^([a-z]+\d+)\.digitaloceanspaces\.com$", urlsplit(vals["CHAT_S3_ENDPOINT"]).hostname or "")
+    if m:
+        region = m.group(1)            # a Space's region is in its address; a different region breaks the signature
+    vals["CHAT_S3_REGION"] = region or "auto"
     return vals
 
 
@@ -42,8 +68,12 @@ def _s3_storage():
     global _s3
     if _s3 is None:
         from storages.backends.s3 import S3Storage
+        from botocore.config import Config
         cfg = s3_settings()
         _s3 = S3Storage(
+            # short waits: a storage problem must not hold a server worker for minutes (photo sending falls back instead)
+            client_config=Config(s3={"addressing_style": "virtual"}, signature_version="s3v4",
+                                 connect_timeout=5, read_timeout=20, retries={"max_attempts": 2, "mode": "standard"}),
             bucket_name=cfg["CHAT_S3_BUCKET"], access_key=cfg["CHAT_S3_KEY"], secret_key=cfg["CHAT_S3_SECRET"],
             endpoint_url=cfg["CHAT_S3_ENDPOINT"], region_name=cfg["CHAT_S3_REGION"],
             default_acl="private", querystring_auth=True, querystring_expire=LINK_SECONDS, file_overwrite=False,
@@ -75,7 +105,14 @@ class HybridStorage(Storage):
 
     def _save(self, name, content):
         if s3_enabled():
-            return S3_PREFIX + _s3_storage().save(name, content)
+            try:
+                return S3_PREFIX + _s3_storage().save(name, content)
+            except Exception as e:     # the private storage is set up wrong or down: never lose the client's photo
+                _remember(e)
+                try:
+                    content.seek(0)
+                except Exception:
+                    pass
         return _legacy(self.raw).save(name, content)
 
     def _open(self, name, mode="rb"):
@@ -108,6 +145,63 @@ class HybridStorage(Storage):
 
     def get_available_name(self, name, max_length=None):
         return name                    # names are random (uuid) already; the real storage resolves clashes
+
+
+def explain(e):
+    """A plain-English reason for a storage error (never the keys themselves)."""
+    code = ""
+    resp = getattr(e, "response", None)
+    if isinstance(resp, dict):
+        code = (resp.get("Error") or {}).get("Code", "") or ""
+    name = type(e).__name__
+    if code in ("InvalidAccessKeyId", "InvalidAccessKey"):
+        return "The access key (CHAT_S3_KEY) is not right. Copy the Access Key ID again from DigitalOcean."
+    if code == "SignatureDoesNotMatch":
+        return "The secret key (CHAT_S3_SECRET) is not right. It is shown only once: make a new key and copy both again."
+    if code == "NoSuchBucket":
+        return "No bucket with this name (CHAT_S3_BUCKET). It must be the exact name, e.g. mana-system2."
+    if code in ("AccessDenied", "Forbidden", "403"):
+        return ("The key is not allowed to use this bucket. In DigitalOcean the key needs Read/Write/Delete on this "
+                "bucket (or full access).")
+    if name in ("EndpointConnectionError", "ConnectTimeoutError", "ConnectionClosedError", "ReadTimeoutError") \
+            or "Could not connect" in str(e) or "Name or service not known" in str(e):
+        return ("The storage address cannot be reached. CHAT_S3_ENDPOINT must be like https://sgp1.digitaloceanspaces.com "
+                "(the region, without the bucket name).")
+    return f"{name}{(' ' + code) if code else ''}: {str(e)[:200]}"
+
+
+def _remember(e):
+    from django.core.cache import cache
+    reason = explain(e)
+    print(f"[chat storage] upload to DigitalOcean Spaces failed, file saved to the old storage instead: {reason}", flush=True)
+    cache.set("chat:s3_error", reason, 24 * 3600)
+
+
+def check():
+    """Upload, read and delete a tiny test file. Returns (ok, message)."""
+    from django.core.files.base import ContentFile
+    if not s3_enabled():
+        return False, "Not set up (the CHAT_S3_* settings are missing)."
+    try:
+        st = _s3_storage()
+        name = st.save("healthcheck/test.txt", ContentFile(b"ok"))
+        with st.open(name, "rb") as f:
+            f.read()
+        st.delete(name)
+    except Exception as e:
+        return False, explain(e)
+    from django.core.cache import cache
+    cache.delete("chat:s3_error")
+    return True, "Connected: a test file was saved, read and deleted."
+
+
+def settings_summary():
+    """What the server reads (no secrets), for the Storage page."""
+    cfg = s3_settings()
+    if not cfg:
+        return None
+    return {"endpoint": cfg["CHAT_S3_ENDPOINT"], "bucket": cfg["CHAT_S3_BUCKET"], "region": cfg["CHAT_S3_REGION"],
+            "endpoint_raw": (os.getenv("CHAT_S3_ENDPOINT") or "").strip()}
 
 
 def image_storage():

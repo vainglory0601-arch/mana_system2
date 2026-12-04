@@ -1524,3 +1524,47 @@ class AwayAccountTests(TestCase):
         self.assertContains(r, "6 months")
         self.client.force_login(self.a)
         self.assertContains(self.client.get(reverse("chat_me")), "not online for 6 months")
+
+
+class PrivateStorageSetupTests(TestCase):
+    """DigitalOcean Spaces settings are forgiving, and a broken storage never stops a photo from being sent."""
+    ENV = {"CHAT_S3_ENDPOINT": "https://mana-system2.sgp1.digitaloceanspaces.com/", "CHAT_S3_BUCKET": " mana-system2 ",
+           "CHAT_S3_KEY": "k", "CHAT_S3_SECRET": "s", "CHAT_S3_REGION": "us-east-1"}
+
+    def setUp(self):
+        from django.core.cache import cache
+        from chat import storage as ST
+        cache.clear()
+        ST._s3 = None
+        self.addCleanup(setattr, ST, "_s3", None)
+
+    def test_bucket_address_pasted_as_endpoint_is_corrected(self):
+        import os
+        from unittest import mock
+        from chat.storage import clean_endpoint, s3_settings
+        self.assertEqual(clean_endpoint("sgp1.digitaloceanspaces.com"), "https://sgp1.digitaloceanspaces.com")
+        self.assertEqual(clean_endpoint("https://SGP1.digitaloceanspaces.com/mana-system2"), "https://sgp1.digitaloceanspaces.com")
+        with mock.patch.dict(os.environ, self.ENV):
+            cfg = s3_settings()
+        self.assertEqual((cfg["CHAT_S3_ENDPOINT"], cfg["CHAT_S3_BUCKET"], cfg["CHAT_S3_REGION"]),
+                         ("https://sgp1.digitaloceanspaces.com", "mana-system2", "sgp1"))
+
+    def test_photo_still_sends_when_private_storage_fails(self):
+        import os
+        from unittest import mock
+        from chat import storage as ST
+        from botocore.exceptions import ClientError
+        a, b = client_user("09170000001", "Ana", "ana"), client_user("09170000002", "Ben", "ben")
+        conv = S.direct_conversation(a, b)
+        broken = mock.Mock()
+        broken.save.side_effect = ClientError({"Error": {"Code": "SignatureDoesNotMatch", "Message": "x"}}, "PutObject")
+        self.client.force_login(a)
+        with mock.patch.dict(os.environ, self.ENV), mock.patch.object(ST, "_s3_storage", return_value=broken):
+            r = self.client.post(reverse("chat_api_send", args=[conv.pk]), {"image": _jpeg()})
+            self.assertEqual(r.status_code, 200)
+            m = Message.objects.get(pk=r.json()["message"]["id"])
+            self.assertFalse(m.image.name.startswith("s3/"))
+            self.assertTrue(m.image.storage.exists(m.image.name))
+            ok, text = ST.check()
+        self.assertFalse(ok)
+        self.assertIn("CHAT_S3_SECRET", text)

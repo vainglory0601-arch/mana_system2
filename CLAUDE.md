@@ -114,6 +114,9 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   `CHAT_S3_ENDPOINT` (e.g. `https://sgp1.digitaloceanspaces.com`), `CHAT_S3_REGION` (`sgp1`), `CHAT_S3_BUCKET`,
   `CHAT_S3_KEY`, `CHAT_S3_SECRET`, new chat photos / voice / files go to that **private** Space (names start with `s3/`,
   opened only by signed links valid 12 h, the same link reused 4 h); older files keep opening from Cloudinary / local.
+  The endpoint is cleaned (a pasted bucket address `https://<bucket>.sgp1…` loses the bucket part; region taken from it);
+  if an upload to the Space fails, the file goes to the old storage instead (never a lost photo) and the Storage page shows
+  a red box with the reason in plain words (test upload every 2 min, "Check connection again"); logs say `[chat storage]`.
   Never put the keys in code. Chat photos, voice and files are **kept forever by default** (owner: clients scroll back
   like Telegram). The Boss can choose a keep time on the Storage page (`Housekeeping.client_days` / `support_days`,
   0 = forever; 6 months … 5 years); only then `chat/housekeeping.py` removes older media (text stays, bubble says
