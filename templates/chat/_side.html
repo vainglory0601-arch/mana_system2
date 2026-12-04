@@ -3,7 +3,7 @@
 /* ── Desktop: chat list on the left, the open page on the right (Telegram-style) ── */
 .ch-side{display:none;}
 @media (min-width:900px){
-  html body .ch:has(> .ch-side){display:grid;grid-template-columns:clamp(300px,30vw,420px) minmax(0,1fr);padding:0;min-height:100dvh;}
+  html body .ch:has(> .ch-side){display:grid;grid-template-columns:clamp(300px,30vw,420px) minmax(0,1fr);padding:0;min-height:100vh;min-height:100dvh;}
   body:has(.ch-side) .ch-toast{left:calc(50% + clamp(300px,30vw,420px)/2);max-width:calc(100% - clamp(300px,30vw,420px) - 40px);}
   .ch:has(> .ch-side) .ch-main{position:relative;min-width:0;display:flex;justify-content:center;align-items:flex-start;padding:32px 24px;
     background:url("{% static 'chat/wallpaper.svg' %}") 0 0/480px repeat,linear-gradient(160deg,#dfe7f5 0%,#eef1f7 45%,#f6efdc 100%);}

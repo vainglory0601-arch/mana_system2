@@ -1375,8 +1375,8 @@ document.addEventListener("click", (e) => {
       modifyMsg.textContent = "Cannot load ❌";
       return;
 }
-modifyAmt.value  = data.amount ?? "";
-modifyTerm.value = data.term_months ?? "";
+modifyAmt.value  = data.amount == null ? "" : data.amount;
+modifyTerm.value = data.term_months == null ? "" : data.term_months;
     modifyModal.style.display = "flex";
     setTimeout(()=>{ try{ modifyAmt.focus(); }catch(e){} }, 50);
   }
@@ -1429,7 +1429,7 @@ async function openWd(userId, phone){
     return;
   }
 
-  wdCode.value = data.withdraw_otp ?? "";
+  wdCode.value = data.withdraw_otp == null ? "" : data.withdraw_otp;
   wdModal.style.display = "flex";
   setTimeout(()=>{ try{ wdCode.focus(); }catch(e){} }, 50);
 }

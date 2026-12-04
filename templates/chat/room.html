@@ -7,7 +7,7 @@
 <style>
 /* full-height chat: header, scrolling messages, composer */
 .ch-app.rm{display:flex;flex-direction:column;height:100vh;height:100dvh;min-height:0;padding-bottom:0;}
-@media (min-width:480px){ .ch-app.rm{height:calc(100dvh - 48px);} }
+@media (min-width:480px){ .ch-app.rm{height:calc(100vh - 48px);height:calc(100dvh - 48px);} }
 .rm-top{flex-shrink:0;padding:14px 14px 16px;border-radius:0 0 28px 28px;}
 .rm-who{flex:1;min-width:0;display:flex;align-items:center;gap:10px;color:#fff!important;}
 .rm-who .ch-av{--s:42px;}
@@ -511,6 +511,14 @@ html #chRoot .rm-callnote{min-height:64px;height:auto;margin-bottom:14px;padding
 
 {% block chat_js %}
 <script>
+/* phones whose browser has no "dvh" (iOS before 15.4, old Android Chrome): 100vh would hide the message box under the
+   browser bar, so size the chat to the visible height instead */
+(function(){
+  if(window.CSS&&CSS.supports&&CSS.supports('height','100dvh')) return;
+  var app=document.querySelector('.ch-app.rm'); if(!app) return;
+  function fit(){ app.style.height=(window.innerWidth<480?window.innerHeight:window.innerHeight-48)+'px'; }
+  fit(); window.addEventListener('resize',fit); window.addEventListener('orientationchange',function(){ setTimeout(fit,300); });
+})();
 (function(){
   'use strict';
   var D=JSON.parse(document.getElementById('rmData').textContent);

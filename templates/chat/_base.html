@@ -38,7 +38,7 @@ html body,html[data-theme] body{padding-bottom:0!important;overflow-x:hidden!imp
 .ch{min-height:100vh;min-height:100dvh;display:flex;justify-content:center;}
 .ch-main{width:100%;display:flex;justify-content:center;}
 .ch-app{position:relative;width:100%;max-width:420px;min-height:100vh;min-height:100dvh;background:var(--ch-bg);padding-bottom:calc(32px + env(safe-area-inset-bottom,0px));}
-@media (min-width:480px){ .ch{padding:24px 0;} .ch-app{min-height:calc(100dvh - 48px);border-radius:32px;overflow:hidden;box-shadow:0 30px 60px -20px rgba(4,14,43,.35);} }
+@media (min-width:480px){ .ch{padding:24px 0;} .ch-app{min-height:calc(100vh - 48px);min-height:calc(100dvh - 48px);border-radius:32px;overflow:hidden;box-shadow:0 30px 60px -20px rgba(4,14,43,.35);} }
 
 /* header */
 .ch-top{position:relative;overflow:hidden;padding:20px 20px 28px;border-radius:0 0 2.5rem 2.5rem;
@@ -116,6 +116,11 @@ html body,html[data-theme] body{padding-bottom:0!important;overflow-x:hidden!imp
 html #chRoot .ch-in{width:100%;height:52px;padding:0 18px;border-radius:999px;border:1.5px solid var(--ch-line2)!important;outline:0;
   font-size:15px;color:var(--ch-ink)!important;background:var(--ch-field)!important;box-shadow:none!important;transition:border-color .15s,background-color .15s;}
 html #chRoot textarea.ch-in{height:auto;min-height:88px;padding:14px 18px;border-radius:22px;resize:none;line-height:1.45;}
+/* iPhone Safari zooms the whole page into any field whose text is under 16px and stays zoomed: on iPhones (only they
+   match this test) every chat field uses 16px */
+@supports (-webkit-touch-callout:none){
+  html body input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]),html body textarea,html body select{font-size:16px!important;}
+}
 html #chRoot .ch-in:focus{border-color:var(--ch-primary)!important;background:#fff!important;}
 html #chRoot .ch-in::placeholder{color:var(--ch-mut)!important;}
 .ch-err{margin:6px 0 0 8px;font-size:12.5px;font-weight:600;color:var(--ch-bad);}

@@ -61,13 +61,13 @@
 
   border:2px solid rgba(201,163,58,.65);
   box-shadow: 0 0 10px rgba(201,163,58,.18), 0 14px 10px rgba(0,0,0,.18);
-  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter:blur(10px);backdrop-filter: blur(10px);
 }
     .pill{
       display:inline-flex; gap:10px; align-items:center;
       padding:10px 14px; border-radius:14px;
       background:rgba(0,0,0,.35); border:1px solid var(--stroke);
-      backdrop-filter:blur(14px);
+      -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
       color:var(--txt);
     }
     .btn{
@@ -86,7 +86,7 @@
   border:2px solid rgba(201,163,58,.55);
   border-radius:20px;
   box-shadow: 0 18px 50px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.18);
-  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter:blur(18px);backdrop-filter: blur(18px);
   overflow:hidden;
 }
     .card-h{
@@ -120,7 +120,7 @@
       background: #ffffffe8 !important;
       border: 1px solid #e5e7eb !important;
       box-shadow: 0 10px 30px rgba(0,0,0,.08) !important;
-      backdrop-filter: none !important;
+      -webkit-backdrop-filter:none !important;backdrop-filter: none !important;
     }
     .content{ padding:14px; }
 
