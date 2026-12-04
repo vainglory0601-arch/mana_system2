@@ -120,16 +120,16 @@ def setup(request):
     name = prof.display_name if prof else S.suggested_name(request.user)
     handle = prof.handle if prof else S.suggest_handle(name or "member", request.user.pk)
     bio = prof.bio if prof else ""
-    official = bool(prof and prof.is_official)      # name and @username of an official account change only in /admin
+    official = bool(prof and prof.is_official)      # officials change name / photo / about here; @username (in the contact link) only in /admin
     if request.method == "POST":
         name = " ".join((request.POST.get("display_name") or "").split())[:40]
         handle = S.clean_handle(request.POST.get("handle"))
         bio = " ".join((request.POST.get("bio") or "").split())[:140]
         if official:
-            name, handle = prof.display_name, prof.handle
-        elif len(name) < 2:
+            handle = prof.handle
+        if len(name) < 2:
             errors["display_name"] = "Please enter at least 2 characters."
-        elif S.name_problem(name):
+        elif not official and S.name_problem(name):
             errors["display_name"] = S.name_problem(name)
         problem = None if official else S.handle_problem(handle, request.user)
         if problem:

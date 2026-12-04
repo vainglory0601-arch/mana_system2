@@ -1652,11 +1652,14 @@ class OfficialAccountTests(TestCase):
         r = self.client.post(reverse("chat_setup"), {"display_name": "Ana", "handle": "loanportal_help"})
         self.assertContains(r, "reserved")
 
-    def test_official_name_is_changed_only_in_admin(self):
+    def test_official_changes_name_and_photo_but_not_username(self):
         self.client.force_login(self.off)
-        self.client.post(reverse("chat_setup"), {"display_name": "Someone else", "handle": "someone", "bio": "new bio"})
+        self.client.post(reverse("chat_setup"), {"display_name": "Emily · Support", "handle": "someone", "bio": "new bio",
+                                                 "photo": _jpeg()})
         p = ChatProfile.objects.get(user=self.off)
-        self.assertEqual((p.display_name, p.handle, p.bio), ("Loan Portal Support", "loanportal.support", "new bio"))
+        self.assertEqual((p.display_name, p.handle, p.bio), ("Emily · Support", "loanportal.support", "new bio"))
+        self.assertTrue(p.photo)
+        self.assertTrue(p.is_official)
         page = self.client.get(reverse("chat_profile", args=["loanportal.support"]))
         self.assertContains(page, "Your contact link")
         self.assertContains(page, "/chat/o/loanportal.support/")

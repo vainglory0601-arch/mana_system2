@@ -56,7 +56,7 @@ html #chRoot .su-at .ch-in{padding-left:34px;}
   <div class="ch-card su-card" data-rise>
     <label class="ch-field">
       <span>Display name</span>
-      <input class="ch-in" name="display_name" id="suName" value="{{ name }}" maxlength="40" autocomplete="nickname" placeholder="e.g. Maria" required{% if official %} readonly{% endif %}>
+      <input class="ch-in" name="display_name" id="suName" value="{{ name }}" maxlength="40" autocomplete="nickname" placeholder="e.g. Maria" required>
       {% if errors.display_name %}<p class="ch-err">{{ errors.display_name }}</p>{% endif %}
     </label>
     <label class="ch-field">
@@ -69,8 +69,8 @@ html #chRoot .su-at .ch-in{padding-left:34px;}
       <span>About you <em class="su-count" id="suCount">{{ bio|length }}/140</em></span>
       <textarea class="ch-in" name="bio" id="suBio" maxlength="140" rows="3" placeholder="Optional">{{ bio }}</textarea>
     </label>
-    <p class="su-note">{% icon "lock" %}<span>Other members see your name, username and “About you”. Your photo is shown only to people who <b>follow each other</b> with you. Never your phone number, loan or account details.</span></p>
-    {% if official %}<p class="su-note">{% icon "shield" %}<span>This is an official account: its name and @username are changed in /admin → Official chat accounts.</span></p>{% endif %}
+    {% if not official %}<p class="su-note">{% icon "lock" %}<span>Other members see your name, username and “About you”. Your photo is shown only to people who <b>follow each other</b> with you. Never your phone number, loan or account details.</span></p>{% endif %}
+    {% if official %}<p class="su-note">{% icon "shield" %}<span>This is an official account: everyone sees its name, photo and “About you” with the Official badge (never the phone number). The @username is part of your contact link, so it is changed only in /admin → Official chat accounts.</span></p>{% endif %}
     {% if away %}<p class="su-note">{% icon "clock" %}<span>If you are not online for {{ away }}, your chat account is deleted (we message you a week before). Your loan account and money are never affected.</span></p>{% endif %}
   </div>
   <div class="su-foot" data-rise><button class="ch-btn is-gold is-full" type="submit">{% icon "circle-check" %}{% if editing %}Save changes{% else %}Start chatting{% endif %}</button></div>
@@ -120,7 +120,7 @@ html #chRoot .su-at .ch-in{padding-left:34px;}
   if(sugs.children.length) saveBtn.disabled=true;
   bio.addEventListener('input',function(){ document.getElementById('suCount').textContent=Array.from(bio.value).length+'/140'; });
   name.addEventListener('input',function(){ if(av.classList.contains('is-photo')) return;
-    var p=name.value.trim().split(/\s+/).filter(Boolean); av.textContent=(p.slice(0,2).map(function(x){return x[0];}).join('')||'?').toUpperCase(); });
+    var p=name.value.trim().split(/\s+/).filter(function(x){ return /^[\p{L}\p{N}]/u.test(x); }); av.textContent=(p.slice(0,2).map(function(x){return x[0];}).join('')||'?').toUpperCase(); });
   form.addEventListener('submit',function(e){
     if(!picked) return;
     e.preventDefault();

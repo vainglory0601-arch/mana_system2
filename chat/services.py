@@ -118,7 +118,7 @@ _TONES = 6
 
 def avatar_of(name, seed):
     """Initials + one of 6 brand tones (stable per user / conversation)."""
-    parts = [p for p in re.split(r"\s+", (name or "").strip()) if p]
+    parts = [p for p in re.split(r"\s+", (name or "").strip()) if p and p[0].isalnum()]   # "Emily · Support" → ES
     initials = "".join(p[0] for p in parts[:2]).upper() or "?"
     tone = int(hashlib.md5(str(seed).encode()).hexdigest(), 16) % _TONES
     return {"initials": initials, "tone": tone}

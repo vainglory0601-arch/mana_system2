@@ -173,8 +173,9 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   (back on the list). The client sees "Call requested" → "Emily will call you" and can cancel.
 - Official chat accounts (owner, Dec 2026): the Boss creates them in **/admin → Official chat accounts** (`accounts.OfficialAccount`
   proxy, superuser only): login phone + password (they log in on the normal client login page), chat name, @username, about,
-  photo. The account is a plain client user with `ChatProfile.is_official=True` (not editable anywhere else; officials change
-  name / @username only in the admin). Everyone sees an **Official** tag (shield) after the name and their photo; they are
+  photo. The account is a plain client user with `ChatProfile.is_official=True` (set only in the admin). Officials change
+  their own name, photo and about on the chat profile page (reserved words allowed); the @username is in the contact link,
+  so it changes only in the admin. Everyone sees an **Official** tag (shield) after the name and their photo; they are
   never deleted for being away. Contact link `/chat/o/<handle>/` (`chat_official_link`, shown in the admin list with Copy and on
   the official's own chat profile with Copy / Share): opens the client's private chat with that account; signed out it goes to
   login and comes back (`session["after_login"]`, only `/chat/` paths). Clients can no longer pick names with support /
