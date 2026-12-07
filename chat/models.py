@@ -130,6 +130,7 @@ class Membership(models.Model):
     joined_at = models.DateTimeField(auto_now_add=True)
     muted = models.BooleanField(default=False)          # not counted in the unread badge, no highlight
     typing_at = models.DateTimeField(null=True, blank=True)   # last "typing…" signal (sent with the message poll)
+    seen_at = models.DateTimeField(null=True, blank=True)     # this chat is open on screen (its poll, every ~3 s): no phone alert
     # chat list menu (right-click / hold): pin to top, mark as unread, delete chat for me
     pinned_at = models.DateTimeField(null=True, blank=True)
     marked_unread = models.BooleanField(default=False)

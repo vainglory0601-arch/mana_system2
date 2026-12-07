@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "accounts.apps.AccountsConfig",
     "chat.apps.ChatConfig",
+    "push.apps.PushConfig",
     "django.contrib.humanize",
 ]
 

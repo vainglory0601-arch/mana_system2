@@ -5,6 +5,7 @@
 
 {% block chat_css %}
 <style>
+.ib-push #pnCard{margin-top:16px;}
 .ib-top{padding-bottom:76px;}
 .ib-me{display:flex;align-items:center;gap:14px;margin-top:18px;}
 .ib-me .ch-av{--s:58px;box-shadow:0 0 0 3px rgba(255,255,255,.12);}
@@ -89,6 +90,7 @@ html #chRoot .ib-search .ch-in{height:46px;padding-left:44px;font-size:14px;}
 </div>
 
 <div class="ch-pad">
+  <div class="ib-push">{% include "push/_card.html" with where="auto" %}</div>
   <p class="ch-sec"><span>Following</span><a href="{% url 'chat_people' %}?tab=following">See all</a></p>
   <div class="ib-people">
     <a data-rise class="ib-person ib-add" href="{% url 'chat_people' %}"><span class="ch-av">{% icon "user-plus" %}</span><span>Find</span></a>

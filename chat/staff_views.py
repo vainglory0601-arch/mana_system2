@@ -10,6 +10,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from accounts.models import LoanApplication
+from push import notify as push_notify
 
 from . import services as S
 from . import assistant as A
@@ -451,6 +452,7 @@ def api_call_start(request, conv_id):
     if S.open_call_of(client):
         return JsonResponse({"ok": False, "error": "busy"}, status=409)
     call = Call.objects.create(conversation=conv, caller=request.user, callee=client, offer=offer, caller_seen=timezone.now())
+    push_notify.later(push_notify.call_alert, call.pk)
     return JsonResponse({"ok": True, "id": call.pk, "url": reverse("staff_chat_call", args=[call.pk])})
 
 

@@ -511,6 +511,8 @@ html #chRoot .rm-callnote{min-height:64px;height:auto;margin-bottom:14px;padding
 
 {% block chat_js %}
 <script>
+/* this chat is open: its phone notifications are read */
+if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
 /* phones whose browser has no "dvh" (iOS before 15.4, old Android Chrome): 100vh would hide the message box under the
    browser bar, so size the chat to the visible height instead */
 (function(){

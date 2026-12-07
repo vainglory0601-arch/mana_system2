@@ -284,6 +284,29 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
 - Bottom sheets: build the content first and slide up on the next frame; ignore taps for
   ~400 ms after opening (the second tap of a double tap would hit a list item).
 
+## Phone notifications (web push, app `push/`; owner, Dec 2026: "clearly we need notification to client")
+- Clients allow notifications once per phone; alerts then arrive while the site is closed. Sent for: chat messages (not to the
+  sender, muted chats, or a chat the client has open: `Membership.seen_at`, set by the room poll at most every 3 s, 6 s window),
+  incoming calls (`call-<conv>` tag, rings until tapped; "Missed voice call" replaces it; pages close the ringing one once
+  no call rings), Support replies ("Emily · Support"; Assistant answers and group system lines are quiet), loan status
+  REVIEW / APPROVED / REJECTED, withdrawal status changes, and a new / re-sent staff notice. Lock-screen text never holds amounts
+  or the notice text ("You have a new notice… Tap to read it"). Hooks: `services.post()`, the two call-start views, and
+  `push/signals.py` (pre/post_save on LoanApplication, WithdrawalRequest, User), all sent after commit from a 2-thread pool.
+- No extra package: `push/webpush.py` does VAPID + aes128gcm with `cryptography` (checked against the reference library).
+  VAPID keys are made once and kept in the database (`PushKeys`, never shown in the admin); `VAPID_PUBLIC_KEY` /
+  `VAPID_PRIVATE_KEY` env vars override. **Never change the key**: every phone would have to turn alerts on again.
+  The server only posts to the browsers' push services (FCM / Apple / Mozilla / Windows), never to an address a page sends.
+  404 / 410 deletes a subscription, 5 failures in a row too; max 10 phones per client; staff cannot subscribe.
+- `/sw.js` (root scope, no fetch handler = no offline cache) and `/manifest.webmanifest` (company name, navy icons
+  `brand-icon-192/512/maskable-512.png`, `push-badge.png` = white peso for the Android status bar).
+- Client UI: `push/_client.html` in base.html's head for clients (`window.OFLPush`: state / enable / disable / test / clear;
+  re-saves the phone once a day or after another account signs in), `push/_card.html` on the dashboard and chat list
+  ("Turn on notifications"; iPhone Safari → 3 Add-to-Home-Screen steps; Facebook / Messenger / Instagram in-app browser →
+  "Open in Chrome or Safari" + Copy link; "Not now" hides it 14 days), Profile → Notifications switch (blocked → how to allow).
+  Turning on sends a test notification. Log out deletes this phone's subscription (shared phones).
+- iPhone: iOS 16.4+ and only from the Home Screen app (log in there again); older iPhones and in-app browsers cannot get alerts.
+  Headless Chromium has no push service: UI tests stub `PushManager` (scratchpad `pushchk/ui.js`); `python manage.py test push`.
+
 ## Old and new phones (owner, Dec 2026: "all phones must use it smoothly")
 - Every page script must parse as **ES2017** (iPhone iOS 11+, Android Chrome 58+): no `?.`, `??`, `\p{…}` regex, class
   fields or other newer syntax in templates; guard newer APIs (`ResizeObserver`, `IntersectionObserver`, `visualViewport`,

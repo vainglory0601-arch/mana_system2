@@ -15,6 +15,8 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
+from push import notify as push_notify
+
 from . import services as S
 from . import support as SUP
 from .models import Call, ChatProfile, Conversation, Follow, Membership, Message
@@ -292,6 +294,8 @@ def api_messages(request, conv_id):
     qs = S.messages_of(conv, mem=mem)
     before, start = _int(request.GET.get("before")), _int(request.GET.get("from"))
     now = timezone.now()
+    if mem.seen_at is None or now - mem.seen_at > timedelta(seconds=3):
+        Membership.objects.filter(pk=mem.pk).update(seen_at=now)    # reading this chat: no phone alerts for it
     if before and start:
         msgs = list(qs.filter(id__gte=start, id__lt=before).order_by("-id")[:501])[::-1]
         if len(msgs) > 500:
@@ -972,6 +976,7 @@ def api_call_start(request, conv_id):
         return JsonResponse({"ok": False, "error": "busy"}, status=409)
     now = timezone.now()
     call = Call.objects.create(conversation=conv, caller=request.user, callee=other, offer=offer, caller_seen=now)
+    push_notify.later(push_notify.call_alert, call.pk)
     return JsonResponse({"ok": True, "id": call.pk, "url": reverse("chat_call", args=[call.pk])})
 
 
