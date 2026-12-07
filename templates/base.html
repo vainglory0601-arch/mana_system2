@@ -7,6 +7,11 @@
 <link rel="icon" type="image/svg+xml" href="{% static 'img/brand-tile.svg' %}?v=5">
 <link rel="icon" type="image/png" sizes="64x64" href="{% static 'img/brand-icon-64.png' %}?v=5">
 <link rel="apple-touch-icon" href="{% static 'img/brand-icon-180.png' %}?v=5">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0A2470">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 
 <!-- Global font: Lato (used site-wide for consistent professional look) -->
@@ -30,6 +35,7 @@
   })();
 </script>
 {% endif %}
+{% if user.is_authenticated and user.is_active and not user.is_staff and not user.is_superuser and not user.is_control and not user.is_view %}{% include "push/_client.html" %}{% endif %}
 <script>
   /* Apply theme early to prevent flash */
   (function(){

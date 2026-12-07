@@ -57,7 +57,7 @@
   function pulse(){
     fetch('{% url "chat_api_pulse" %}',{credentials:'same-origin',headers:{'X-Requested-With':'XMLHttpRequest'}})
       .then(function(r){ if(r.status===403){ stop(); return null; } return r.json(); })
-      .then(function(j){ if(!j||!j.ok) return; badges(j.unread); if(j.call) show(j.call); else if(shown) hide(); })
+      .then(function(j){ if(!j||!j.ok) return; badges(j.unread); if(j.call) show(j.call); else { if(shown) hide(); if(window.OFLPush) OFLPush.clear('call-',true); } })
       .catch(function(){});
   }
   function start(){ if(!h){ pulse(); h=setInterval(pulse,5000); } }

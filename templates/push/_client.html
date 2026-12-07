@@ -1,0 +1,110 @@
+{# Phone notifications, core (every client page): window.OFLPush + keeps this phone's subscription up to date. #}
+<script>
+(function(){
+  'use strict';
+  var UID = '{{ user.pk }}', SYNCED = {% if request.session.push_ep %}true{% else %}false{% endif %};
+  var ua = navigator.userAgent || '';
+  var IOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var STANDALONE = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  var INAPP = /FBAN|FBAV|FB_IAB|FBIOS|Messenger|Instagram|Line\/|MicroMessenger|TikTok|musical_ly|; wv\)/.test(ua);
+  var SUPPORTED = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext !== false;
+  function iosVer(){ var m = ua.match(/OS (\d+)_(\d+)/); return m ? (+m[1]) + (+m[2]) / 100 : 0; }
+  function ls(k, v){ try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} return null; }
+  function tok(){ var m = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/); if (m) return decodeURIComponent(m[1]);
+    var i = document.querySelector('input[name=csrfmiddlewaretoken]'); return i ? i.value : ''; }
+  function api(url, body){
+    return fetch(url, { method: body ? 'POST' : 'GET', credentials: 'same-origin',
+      headers: body ? { 'Content-Type': 'application/json', 'X-CSRFToken': tok(), 'X-Requested-With': 'XMLHttpRequest' } : { 'X-Requested-With': 'XMLHttpRequest' },
+      body: body ? JSON.stringify(body) : undefined })
+      .then(function(r){ return r.json().catch(function(){ return { ok: false }; }).then(function(j){ if (!j.ok) throw new Error(j.error || 'failed'); return j; }); });
+  }
+  function keyBytes(b64){
+    var s = (b64 + '===='.slice((b64.length + 3) % 4 + 1)).replace(/-/g, '+').replace(/_/g, '/'), raw = atob(s), out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+  function reg(){ return navigator.serviceWorker.register('/sw.js', { scope: '/' }).then(function(){ return navigator.serviceWorker.ready; }); }
+  function day(){ var d = new Date(); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); }
+  function save(sub){
+    var j = sub.toJSON();
+    return api('{% url "push_api_subscribe" %}', { endpoint: j.endpoint, keys: j.keys }).then(function(){
+      ls('ofl_push_sync', UID + '|' + j.endpoint + '|' + day()); SYNCED = true; return sub;
+    });
+  }
+  function subscribe(r){
+    return api('{% url "push_api_key" %}').then(function(j){
+      var opts = { userVisibleOnly: true, applicationServerKey: keyBytes(j.key) };
+      return r.pushManager.subscribe(opts).catch(function(err){
+        /* subscribed earlier with another key: start again */
+        return r.pushManager.getSubscription().then(function(old){
+          if (!old) throw err;
+          return old.unsubscribe().then(function(){ return r.pushManager.subscribe(opts); });
+        });
+      });
+    }).then(save);
+  }
+  function ask(){
+    /* must run straight from the tap (iPhone); older Safari only has the callback form */
+    return new Promise(function(res){
+      var p = Notification.requestPermission(function(x){ res(x); });
+      if (p && p.then) p.then(res);
+    });
+  }
+  var P = window.OFLPush = {
+    ios: IOS, standalone: STANDALONE, inapp: INAPP, supported: SUPPORTED,
+    /* 'on' | 'off' | 'denied' | 'inapp' | 'ios-install' | 'ios-old' | 'unsupported' */
+    state: function(){
+      if (INAPP) return Promise.resolve('inapp');
+      if (IOS && !SUPPORTED) return Promise.resolve(iosVer() && iosVer() < 16.04 ? 'ios-old' : (STANDALONE ? 'ios-old' : 'ios-install'));
+      if (!SUPPORTED) return Promise.resolve('unsupported');
+      if (Notification.permission === 'denied') return Promise.resolve('denied');
+      if (Notification.permission !== 'granted') return Promise.resolve('off');
+      return navigator.serviceWorker.getRegistration('/').then(function(r){
+        return r ? r.pushManager.getSubscription() : null;
+      }).then(function(s){ return s && ls('ofl_push_off') !== UID ? 'on' : 'off'; }).catch(function(){ return 'off'; });
+    },
+    enable: function(){
+      if (!SUPPORTED) return Promise.reject(new Error('unsupported'));
+      return ask().then(function(p){
+        if (p !== 'granted') throw new Error(p === 'denied' ? 'denied' : 'dismissed');
+        ls('ofl_push_off', null); ls('ofl_push_later', null);
+        return reg().then(subscribe);
+      }).then(function(sub){ P.test(sub); return sub; });
+    },
+    disable: function(){
+      ls('ofl_push_off', UID); ls('ofl_push_sync', null);
+      if (!SUPPORTED) return Promise.resolve();
+      return navigator.serviceWorker.getRegistration('/').then(function(r){ return r ? r.pushManager.getSubscription() : null; })
+        .then(function(s){ if (!s) return; var ep = s.endpoint;
+          return s.unsubscribe().catch(function(){}).then(function(){ return api('{% url "push_api_unsubscribe" %}', { endpoint: ep }).catch(function(){}); }); });
+    },
+    test: function(sub){
+      var go = function(s){ return s ? api('{% url "push_api_test" %}', { endpoint: s.endpoint }) : Promise.reject(new Error('off')); };
+      if (sub) return go(sub).catch(function(){});
+      return navigator.serviceWorker.getRegistration('/').then(function(r){ return r ? r.pushManager.getSubscription() : null; }).then(go);
+    },
+    /* close notifications already shown: a chat when it is opened ('chat-12'), ringing calls once they are over ('call-' = every tag starting so) */
+    clear: function(prefix, ringingOnly){
+      if (!SUPPORTED || !navigator.serviceWorker.getRegistration) return;
+      navigator.serviceWorker.getRegistration('/').then(function(r){
+        if (!r || !r.getNotifications) return;
+        r.getNotifications().then(function(list){
+          list.forEach(function(n){ var t = n.tag || ''; if ((prefix.slice(-1) === '-' ? t.indexOf(prefix) === 0 : t === prefix) && (!ringingOnly || (n.data && n.data.c))) n.close(); });
+        });
+      }).catch(function(){});
+    }
+  };
+  /* keep this phone's subscription saved for the account signed in now (once a day, or after another account used the phone) */
+  if (SUPPORTED && Notification.permission === 'granted' && ls('ofl_push_off') !== UID) {
+    var run = function(){
+      reg().then(function(r){
+        return r.pushManager.getSubscription().then(function(s){
+          if (!s) return subscribe(r);
+          if (!SYNCED || ls('ofl_push_sync') !== UID + '|' + s.endpoint + '|' + day()) return save(s);
+        });
+      }).catch(function(){});
+    };
+    if (document.readyState === 'complete') setTimeout(run, 400); else window.addEventListener('load', function(){ setTimeout(run, 400); });
+  }
+})();
+</script>

@@ -363,6 +363,10 @@ def post(conv, sender, kind, body="", image=None, from_staff=False, **extra):
         Membership.objects.filter(conversation=conv, user=sender).update(last_read_id=m.pk, typing_at=None)
     if from_staff and not extra.get("is_bot"):
         Conversation.objects.filter(pk=conv.pk).update(staff_last_read_id=m.pk)
+    if not extra.get("is_bot") and (kind != Message.SYSTEM or conv.kind == Conversation.SUPPORT) \
+            and (kind != Message.CALL or m.body.startswith(("Missed", "Cancelled"))):
+        from push import notify            # phone notifications for members who are not reading this chat
+        notify.later(notify.message_alert, m.pk)
     return m
 
 

@@ -1,0 +1,119 @@
+{% load chat_icons %}
+{% comment %}"Turn on notifications" card (dashboard, chat list) and the help shown from the Profile row.
+  where="auto": shows itself when this phone can still turn alerts on (not after "Not now" for 14 days).
+  where="profile": hidden until the Notifications row (#pnRow) is tapped in a state that needs help.{% endcomment %}
+<style>
+#pnCard{position:relative;box-sizing:border-box;width:100%;padding:16px;border-radius:22px;background:#fff;border:1px solid #E5E7EB;
+  box-shadow:0 14px 30px -22px rgba(10,36,112,.45);color:#374151;font-family:'Plus Jakarta Sans',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;text-align:left;
+  opacity:0;transform:translateY(8px);transition:opacity .3s ease,transform .35s cubic-bezier(.22,1,.36,1);}
+#pnCard[hidden]{display:none;}
+#pnCard.is-in{opacity:1;transform:none;}
+#pnCard svg{display:block;width:auto;height:1em;fill:currentColor;}
+#pnCard .pn-top{display:flex;gap:12px;align-items:flex-start;}
+#pnCard .pn-ico{width:44px;height:44px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:18px;color:#FCE27A;
+  background:linear-gradient(160deg,#0A2470,#061A4F);box-shadow:0 8px 18px -10px rgba(6,26,79,.8);}
+#pnCard .pn-ico.is-ok{color:#fff;background:linear-gradient(160deg,#22C55E,#15803D);}
+#pnCard .pn-ico.is-warn{color:#fff;background:linear-gradient(160deg,#F59E0B,#B45309);}
+#pnCard .pn-txt{flex:1;min-width:0;}
+#pnCard h4{margin:1px 0 3px;font-size:15px;line-height:20px;font-weight:800;color:#111827;}
+#pnCard p{margin:0;font-size:13px;line-height:19px;color:#6B7280;}
+#pnCard ol{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:8px;counter-reset:pn;}
+#pnCard li{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:14px;background:#F4F6FB;font-size:13px;line-height:18px;color:#374151;}
+#pnCard li::before{counter-increment:pn;content:counter(pn);width:22px;height:22px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;
+  font-size:12px;font-weight:800;color:#0A2470;background:#E9B52A;}
+#pnCard li b{font-weight:800;color:#111827;}
+#pnCard li .pn-k{display:inline-flex;align-items:center;justify-content:center;vertical-align:-3px;width:22px;height:22px;margin:0 2px;border-radius:7px;
+  background:#fff;color:#2563EB;font-size:12px;box-shadow:0 0 0 1px #E5E7EB;}
+#pnCard .pn-acts{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;}
+#pnCard .pn-btn{flex:1;min-width:120px;height:44px;border:0;border-radius:999px;padding:0 18px;font:inherit;font-size:14px;font-weight:800;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;color:#fff;background:linear-gradient(135deg,#0A2470,#061A4F);
+  box-shadow:0 10px 20px -12px rgba(6,26,79,.9);-webkit-tap-highlight-color:transparent;transition:transform .15s;}
+#pnCard .pn-btn:active{transform:scale(.97);}
+#pnCard .pn-btn[disabled]{opacity:.65;cursor:default;}
+#pnCard .pn-btn.is-ghost{flex:0 0 auto;min-width:0;color:#0A2470;background:#EAF1FD;box-shadow:none;}
+#pnCard .pn-err{margin-top:10px;font-size:12.5px;font-weight:700;color:#B91C1C;}
+#pnCard .pn-err:empty{display:none;}
+@media (prefers-reduced-motion:reduce){ #pnCard{transition:none;transform:none;} }
+</style>
+<div id="pnCard" class="pn" data-where="{{ where|default:'auto' }}" role="region" aria-label="Phone notifications" aria-live="polite" hidden></div>
+<script>
+(function(){
+  'use strict';
+  var card = document.getElementById('pnCard'), P = window.OFLPush;
+  if (!card || !P) return;
+  var UID = '{{ user.pk }}', WHERE = card.getAttribute('data-where'), DAY = 864e5, busy = false;
+  var I = { bell: '{% icon "bell" %}', ok: '{% icon "check" %}', share: '{% icon "share-up" %}', plus: '{% icon "square-plus" %}',
+            mob: '{% icon "mobile" %}', more: '{% icon "more" %}', lock: '{% icon "lock" %}', globe: '{% icon "globe" %}', slash: '{% icon "bell-slash" %}' };
+  function ls(k, v){ try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; }
+  function later(){ var v = (ls('ofl_push_later') || '').split('|'); return v[0] === UID && Date.now() - (+v[1] || 0) < 14 * DAY; }
+  var ANDROID = /Android/.test(navigator.userAgent);
+  var VIEWS = {
+    off: { ico: I.bell, t: 'Turn on notifications', p: 'Get an alert for new messages, calls and loan updates, even when this app is closed.',
+           acts: '<button type="button" class="pn-btn" data-pn="on">' + I.bell + 'Turn on</button>' },
+    'ios-install': { ico: I.mob, t: 'Get alerts on your iPhone',
+           p: 'iPhone shows notifications only for apps on the Home Screen. It takes 3 steps:',
+           steps: ['Tap <span class="pn-k">' + I.share + '</span> <b>Share</b> in Safari', 'Choose <span class="pn-k">' + I.plus + '</span> <b>Add to Home Screen</b>',
+                   'Open the app from your Home Screen, log in and tap <b>Turn on</b>'] },
+    'ios-old': { ico: I.mob, cls: 'is-warn', t: 'Update your iPhone', p: 'Notifications need iOS 16.4 or newer. Update in Settings → General → Software Update, then come back.' },
+    inapp: { ico: I.globe, cls: 'is-warn', t: 'Open in Chrome or Safari', p: 'This browser (inside Facebook, Messenger or another app) cannot show notifications.',
+           steps: ['Tap <span class="pn-k">' + I.more + '</span> at the top of the screen', 'Choose <b>Open in browser</b> (Chrome or Safari)'],
+           acts: '<button type="button" class="pn-btn is-ghost" data-pn="copy">Copy link</button>' },
+    denied: { ico: I.slash, cls: 'is-warn', t: 'Notifications are blocked',
+           p: P.standalone && P.ios ? 'Turn them on in your iPhone settings:' : 'This browser was told not to show them. To allow them again:',
+           steps: P.standalone && P.ios ? ['Open <b>Settings</b> → <b>Notifications</b>', 'Find this app in the list and turn on <b>Allow Notifications</b>']
+             : ANDROID ? ['Tap <span class="pn-k">' + I.lock + '</span> next to the web address', 'Tap <b>Permissions</b> → <b>Notifications</b> → <b>Allow</b>', 'Come back here and tap <b>Turn on</b>']
+             : ['Click <span class="pn-k">' + I.lock + '</span> next to the web address', 'Set <b>Notifications</b> to <b>Allow</b>, then reload this page'] },
+    unsupported: { ico: I.slash, cls: 'is-warn', t: 'Not available in this browser', p: 'Please open this site in Chrome (Android) or Safari (iPhone) to get notifications.' },
+    done: { ico: I.ok, cls: 'is-ok', t: 'Notifications are on', p: 'We sent a test notification to this phone. You can turn them off on your Profile page.' }
+  };
+  function render(name, err){
+    var v = VIEWS[name]; if (!v) return;
+    var dismiss = WHERE === 'auto' && name !== 'done';
+    card.className = 'pn' + (card.classList.contains('is-in') ? ' is-in' : '');
+    card.setAttribute('data-view', name);
+    card.innerHTML = '<div class="pn-top"><span class="pn-ico ' + (v.cls || '') + '">' + v.ico + '</span><div class="pn-txt"><h4>' + v.t + '</h4><p>' + v.p + '</p></div></div>' +
+      (v.steps ? '<ol>' + v.steps.map(function(s){ return '<li><span>' + s + '</span></li>'; }).join('') + '</ol>' : '') +
+      (v.acts || dismiss ? '<div class="pn-acts">' + (v.acts || '') + (dismiss ? '<button type="button" class="pn-btn is-ghost" data-pn="later">Not now</button>' : '') + '</div>' : '') +
+      '<div class="pn-err" role="alert">' + (err || '') + '</div>';
+  }
+  function show(){
+    if (!card.hidden) return;
+    card.hidden = false;
+    requestAnimationFrame(function(){ requestAnimationFrame(function(){ card.classList.add('is-in'); }); });
+  }
+  function hide(){ card.classList.remove('is-in'); setTimeout(function(){ card.hidden = true; }, 320); }
+  function turnOn(btn){
+    if (busy) return; busy = true;
+    if (btn) { btn.disabled = true; btn.lastChild.textContent = 'Turning on…'; }
+    return P.enable().then(function(){ busy = false; render('done'); document.dispatchEvent(new Event('ofl-push')); if (WHERE === 'auto') setTimeout(hide, 6000); return true; },
+      function(e){ busy = false;
+        var m = String(e && e.message || '');
+        if (m === 'denied') render('denied');
+        else render('off', m === 'dismissed' ? 'You closed the question. Tap Turn on again and choose Allow.' : 'Something went wrong. Please try again.');
+        document.dispatchEvent(new Event('ofl-push'));
+        return false;
+      });
+  }
+  card.addEventListener('click', function(e){
+    var b = e.target.closest('[data-pn]'); if (!b) return;
+    var a = b.getAttribute('data-pn');
+    if (a === 'on') turnOn(b);
+    else if (a === 'later') { ls('ofl_push_later', UID + '|' + Date.now()); hide(); }
+    else if (a === 'copy') {
+      var url = location.origin + '/';
+      var done = function(){ b.textContent = 'Link copied ✓'; };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, function(){ window.prompt('Copy this link:', url); });
+      else window.prompt('Copy this link:', url);
+    }
+  });
+  window.OFLPushCard = { render: render, show: show, hide: hide, turnOn: turnOn };
+  if (WHERE === 'auto') {
+    P.state().then(function(s){
+      if (later()) return;
+      /* allowed earlier: the page re-subscribes quietly (or the client turned it off on Profile): no card */
+      if (s === 'off' && Notification.permission === 'default') { render('off'); show(); }
+      else if (s === 'ios-install' || s === 'inapp') { render(s); show(); }
+    });
+  }
+})();
+</script>
