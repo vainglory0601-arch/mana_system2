@@ -235,6 +235,16 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   members: read only, `Membership.restricted`) / Remove from group. A hold never also opens the row.
   In a group the message menu (right-click / tap / hold a message) adds the same member actions for its sender under a line
   (View profile, Promote / Remove admin, Restrict, Remove); they post to `group_action` as JSON so the chat stays open.
+- Night mode (owner, Dec 2026: "dark mode in the chat section, same as Telegram, on and off"): the chat has its own Day / Night
+  look, independent of the site theme. localStorage `ofl-chat-theme` = `light` (default) / `dark` / `auto` (follows the phone);
+  `chat/_base.html` sets `html[data-ch-theme]` in `<head>` before the first paint. Switches: moon / sun button on the chat list
+  header, "Night mode" switch in the computer side menu, and "Chat look" (Day / Night / Same as phone) on Edit chat profile
+  (`/chat/me/`, radios with `form="chLookOnly"` so they are never posted). The new look grows in a circle from the tapped
+  button (same-document view transition, class `ch-vt-theme`; instant with reduced motion or older browsers). Every surface /
+  text colour in the chat templates is a `--ch-*` variable defined twice at the top of `_base.html` (`:root` = Day,
+  `html[data-ch-theme=dark]` = Night): **add new chat colours as variables there, never as a literal** (`--ch-card` for white
+  cards, `--ch-pri-ink` for navy text / icons on cards, `--ch-grad` for navy buttons and own bubbles, `--ch-glass` for pills on
+  the wallpaper). Night wallpaper: `static/chat/wallpaper-dark.svg`. The call screen and staff pages are not themed.
 - Icons come from `chat/icons.py` (generated from @fortawesome/fontawesome-free@6.4.0) via `{% icon "name" %}`.
 - Inputs on chat pages are scoped with `#chRoot` so base.html's dark-mode input colours do not win.
 - Local demo data: `python manage.py seed_chat_demo` (DEBUG only): clients 09170000001–5 / demo1234, staff 09990000000 / staff1234.

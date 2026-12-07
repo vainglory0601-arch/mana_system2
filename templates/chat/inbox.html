@@ -22,13 +22,13 @@ html #chRoot .ib-search .ch-in{height:46px;padding-left:44px;font-size:14px;}
 .ib-tabs{position:relative;display:flex;gap:4px;margin:12px 4px 4px;padding:4px;border-radius:999px;background:var(--ch-line);}
 .ib-tabs button{position:relative;z-index:1;flex:1;height:36px;border:0;border-radius:999px;background:none;font-size:13px;font-weight:700;color:var(--ch-mut2);transition:color .2s;}
 .ib-tabs button[aria-selected=true]{color:#fff;}
-.ib-pill{position:absolute;z-index:0;top:4px;bottom:4px;left:4px;width:calc((100% - 16px)/3);border-radius:999px;background:linear-gradient(135deg,#0A2470,#061A4F);transition:transform .3s var(--ch-ease);}
+.ib-pill{position:absolute;z-index:0;top:4px;bottom:4px;left:4px;width:calc((100% - 16px)/3);border-radius:999px;background:var(--ch-grad);transition:transform .3s var(--ch-ease);}
 .ib-people{display:flex;gap:14px;overflow-x:auto;scrollbar-width:none;padding:2px 4px 4px;margin:0 -4px;}
 .ib-people::-webkit-scrollbar{display:none;}
 .ib-person{width:58px;flex-shrink:0;text-align:center;font-size:11.5px;font-weight:600;color:var(--ch-ink2);}
 .ib-person .ch-av{--s:52px;margin:0 auto 6px;}
 .ib-person span:last-child{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.ib-add .ch-av{background:#fff!important;border:2px dashed #c7d2e8;color:var(--ch-primary);font-size:18px;}
+.ib-add .ch-av{background:var(--ch-card)!important;border:2px dashed var(--ch-chip-line);color:var(--ch-pri-ink);font-size:18px;}
 .ib-list{margin:0 12px;padding:6px;}
 .ib-list .ch-row + .ch-row{margin-top:2px;}
 .ib-none{display:none;}
@@ -38,25 +38,25 @@ html #chRoot .ib-search .ch-in{height:46px;padding-left:44px;font-size:14px;}
   .ch:has(> .ch-side) .ch-app.ib{display:none;}
   .ch:has(> .ch-side) .ib-desk{display:flex;align-items:center;justify-content:center;width:100%;min-height:calc(100vh - 64px);min-height:calc(100dvh - 64px);}
 }
-.ib-desk-c{max-width:360px;padding:28px 30px;text-align:center;border-radius:28px;background:rgba(255,255,255,.86);border:1px solid rgba(255,255,255,.9);box-shadow:0 24px 48px -24px rgba(4,14,43,.3);}
-.ib-desk-i{width:72px;height:72px;margin:0 auto 14px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:28px;color:#FCE27A;background:linear-gradient(135deg,#0A2470,#061A4F);}
+.ib-desk-c{max-width:360px;padding:28px 30px;text-align:center;border-radius:28px;background:var(--ch-glass);border:1px solid var(--ch-glass-line);box-shadow:0 24px 48px -24px rgba(4,14,43,.3);}
+.ib-desk-i{width:72px;height:72px;margin:0 auto 14px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:28px;color:#FCE27A;background:var(--ch-grad);}
 .ib-desk-c b{display:block;font-size:18px;font-weight:800;color:var(--ch-ink);}
 .ib-desk-c p{margin:6px 0 18px;font-size:13.5px;line-height:20px;color:var(--ch-mut2);}
 .ib-desk-c div{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;}
-.ib-desk-c kbd{padding:1px 6px;border-radius:6px;border:1px solid var(--ch-line2);font:inherit;font-size:11.5px;background:#fff;}
+.ib-desk-c kbd{padding:1px 6px;border-radius:6px;border:1px solid var(--ch-line2);font:inherit;font-size:11.5px;background:var(--ch-card);}
 /* compose sheet */
 .ib-sheet{position:fixed;inset:0;z-index:9990;display:flex;align-items:flex-end;justify-content:center;background:rgba(6,21,54,.5);
   opacity:0;visibility:hidden;transition:opacity .25s,visibility 0s linear .25s;}
 .ib-sheet.is-open{opacity:1;visibility:visible;transition:opacity .25s;}
-.ib-panel{width:100%;max-width:420px;padding:10px 18px calc(22px + env(safe-area-inset-bottom,0px));border-radius:28px 28px 0 0;background:#fff;
+.ib-panel{width:100%;max-width:420px;padding:10px 18px calc(22px + env(safe-area-inset-bottom,0px));border-radius:28px 28px 0 0;background:var(--ch-card);
   transform:translateY(100%);transition:transform .32s var(--ch-ease);}
 .ib-sheet.is-open .ib-panel{transform:none;}
 .ib-handle{width:36px;height:4px;margin:0 auto 14px;border-radius:2px;background:var(--ch-line2);}
 .ib-panel h3{margin:0 4px 10px;font-size:16px;font-weight:800;color:var(--ch-ink);}
 .ib-opt{display:flex;align-items:center;gap:14px;width:100%;padding:12px;border:0;border-radius:18px;background:none;text-align:left;}
-.ib-opt:hover{background:#f8fafc;}
-.ib-opt .ib-oi{width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px;color:#0A2470;background:var(--ch-tint);}
-.ib-opt.is-gold .ib-oi{background:linear-gradient(to top right,#E9B52A,#FCE27A);}
+.ib-opt:hover{background:var(--ch-hover);}
+.ib-opt .ib-oi{width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--ch-pri-ink);background:var(--ch-tint);}
+.ib-opt.is-gold .ib-oi{color:#0A2470;background:linear-gradient(to top right,#E9B52A,#FCE27A);}
 .ib-opt b{display:block;font-size:15px;color:var(--ch-ink);}
 .ib-opt small{display:block;margin-top:2px;font-size:12.5px;color:var(--ch-mut2);}
 </style>
@@ -68,6 +68,7 @@ html #chRoot .ib-search .ch-in{height:46px;padding-left:44px;font-size:14px;}
     <a class="ch-ib" href="{% url 'dashboard' %}" aria-label="Back to dashboard">{% icon "back" %}</a>
     <span class="ch-bar-t">Messages</span>
     <div class="ch-bar-r">
+      <button type="button" class="ch-ib ch-themeb" data-ch-theme-toggle aria-pressed="false" aria-label="Night mode" title="Night mode">{% icon "moon" "ch-i-moon" %}{% icon "sun" "ch-i-sun" %}</button>
       <a class="ch-ib" href="{% url 'chat_people' %}" aria-label="People">{% icon "user-group" %}</a>
       <button type="button" class="ch-ib" id="ibCompose" aria-label="New chat or group" aria-haspopup="dialog">{% icon "compose" %}</button>
     </div>

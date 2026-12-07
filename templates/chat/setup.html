@@ -14,16 +14,21 @@
 .su-at{position:relative;}
 .su-at i{position:absolute;left:18px;top:50%;transform:translateY(-50%);font-style:normal;font-weight:800;color:var(--ch-mut);pointer-events:none;}
 html #chRoot .su-at .ch-in{padding-left:34px;}
-.su-note{display:flex;gap:10px;margin:18px 0 0;padding:12px 14px;border-radius:16px;background:var(--ch-tint);font-size:12.5px;line-height:18px;color:#1e3a8a;}
-.su-note svg{font-size:15px;margin-top:1px;color:var(--ch-primary);}
+.su-note{display:flex;gap:10px;margin:18px 0 0;padding:12px 14px;border-radius:16px;background:var(--ch-tint);font-size:12.5px;line-height:18px;color:var(--ch-info-ink);}
+.su-note svg{font-size:15px;margin-top:1px;color:var(--ch-pri-ink);}
 .su-foot{margin:18px 16px 0;}
+.su-card.su-look{margin-top:14px;padding:18px 16px 16px;}
+.su-look-h{display:flex;align-items:center;gap:8px;margin:0 0 12px 4px;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ch-mut2);}
+.su-look-h svg{font-size:14px;color:var(--ch-pri-ink);}
+.su-look .ch-hint{margin:12px 4px 0;line-height:18px;}
+.su-look .su-look-i{display:inline-block;vertical-align:-2px;height:12px;color:var(--ch-pri-ink);}
 .su-rm{display:block;margin:10px auto 0;padding:6px 10px;border:0;background:none;font-size:12.5px;font-weight:700;color:var(--ch-gold-lt);}
 .su-check{margin:6px 0 0 8px;font-size:12.5px;line-height:17px;font-weight:600;color:var(--ch-mut2);}
 .su-check.is-ok{color:var(--ch-ok);}
 .su-check.is-bad{color:var(--ch-bad);}
 .su-sugs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0 4px;}
 .su-sugs:empty{display:none;}
-.su-sugs button{padding:6px 12px;border-radius:999px;border:1.5px solid #bfd0f5;background:var(--ch-tint);font-size:12.5px;font-weight:700;color:var(--ch-primary);}
+.su-sugs button{padding:6px 12px;border-radius:999px;border:1.5px solid var(--ch-dash);background:var(--ch-tint);font-size:12.5px;font-weight:700;color:var(--ch-pri-ink);}
 .su-count{float:right;margin-right:6px;font-weight:600;color:var(--ch-mut);text-transform:none;letter-spacing:0;}
 </style>
 {% endblock %}
@@ -73,6 +78,17 @@ html #chRoot .su-at .ch-in{padding-left:34px;}
     {% if official %}<p class="su-note">{% icon "shield" %}<span>This is an official account: everyone sees its name, photo and “About you” with the Official badge (never the phone number). The @username is part of your contact link, so it is changed only in /admin → Official chat accounts.</span></p>{% endif %}
     {% if away %}<p class="su-note">{% icon "clock" %}<span>If you are not online for {{ away }}, your chat account is deleted (we message you a week before). Your loan account and money are never affected.</span></p>{% endif %}
   </div>
+  {% if editing %}
+  <div class="ch-card su-card su-look" data-rise>
+    <p class="su-look-h">{% icon "circle-half-stroke" %}Chat look</p>
+    <div class="ch-look" role="radiogroup" aria-label="Chat look">
+      <label><input type="radio" name="ch-theme-mode" value="light" form="chLookOnly"><span class="ch-look-p is-day"><i></i><i></i><i></i></span>Day</label>
+      <label><input type="radio" name="ch-theme-mode" value="dark" form="chLookOnly"><span class="ch-look-p is-night"><i></i><i></i><i></i></span>Night</label>
+      <label><input type="radio" name="ch-theme-mode" value="auto" form="chLookOnly"><span class="ch-look-p is-auto"><b class="is-day"><i></i><i></i><i></i></b><b class="is-night"><i></i><i></i><i></i></b></span>Same as phone</label>
+    </div>
+    <p class="ch-hint">Changes right away on this phone. Tap {% icon "moon" "su-look-i" %} on the chat list to switch quickly.</p>
+  </div>
+  {% endif %}
   <div class="su-foot" data-rise><button class="ch-btn is-gold is-full" type="submit">{% icon "circle-check" %}{% if editing %}Save changes{% else %}Start chatting{% endif %}</button></div>
 </form>
 {% endblock %}

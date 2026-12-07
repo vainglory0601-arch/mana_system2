@@ -6,29 +6,29 @@
   html body .ch:has(> .ch-side){display:grid;grid-template-columns:clamp(300px,30vw,420px) minmax(0,1fr);padding:0;min-height:100vh;min-height:100dvh;}
   body:has(.ch-side) .ch-toast{left:calc(50% + clamp(300px,30vw,420px)/2);max-width:calc(100% - clamp(300px,30vw,420px) - 40px);}
   .ch:has(> .ch-side) .ch-main{position:relative;min-width:0;display:flex;justify-content:center;align-items:flex-start;padding:32px 24px;
-    background:url("{% static 'chat/wallpaper.svg' %}") 0 0/480px repeat,linear-gradient(160deg,#dfe7f5 0%,#eef1f7 45%,#f6efdc 100%);}
+    background:var(--ch-wall) 0 0/480px repeat,linear-gradient(160deg,var(--ch-wall-a) 0%,var(--ch-wall-b) 45%,var(--ch-wall-c) 100%);}
   .ch:has(> .ch-side) .ch-app{border-radius:28px;}
-  .ch-side{position:sticky;top:0;z-index:2;height:100vh;height:100dvh;display:flex;flex-direction:column;min-width:0;background:#fff;border-right:1px solid var(--ch-line2);}
+  .ch-side{position:sticky;top:0;z-index:2;height:100vh;height:100dvh;display:flex;flex-direction:column;min-width:0;background:var(--ch-card);border-right:1px solid var(--ch-line2);}
 }
 .sd-top{display:flex;align-items:center;gap:10px;padding:12px 14px 8px;}
 .sd-ib{width:42px;height:42px;border-radius:50%;border:0;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:17px;color:var(--ch-mut2);background:none;transition:background-color .15s,color .15s;}
-.sd-ib:hover,.sd-ib[aria-expanded=true]{background:var(--ch-bg);color:var(--ch-primary);}
+.sd-ib:hover,.sd-ib[aria-expanded=true]{background:var(--ch-bg);color:var(--ch-pri-ink);}
 .sd-search{position:relative;flex:1;min-width:0;}
 .sd-search svg{position:absolute;left:14px;top:50%;transform:translateY(-50%);font-size:13px;color:var(--ch-mut);pointer-events:none;}
 html #chRoot .sd-search input{width:100%;height:42px;padding:0 14px 0 38px;border-radius:999px;border:1.5px solid transparent!important;outline:0;font-size:14px;
   color:var(--ch-ink)!important;background:var(--ch-field)!important;box-shadow:none!important;transition:border-color .15s,background-color .15s;}
-html #chRoot .sd-search input:focus{border-color:var(--ch-primary)!important;background:#fff!important;}
+html #chRoot .sd-search input:focus{border-color:var(--ch-pri-ink)!important;background:var(--ch-card)!important;}
 html #chRoot .sd-search input::placeholder{color:var(--ch-mut)!important;}
 .sd-tabs{display:flex;gap:2px;padding:0 10px;border-bottom:1px solid var(--ch-line);}
 .sd-tabs button{position:relative;flex:1;height:40px;border:0;background:none;font-size:13px;font-weight:700;color:var(--ch-mut2);border-radius:10px 10px 0 0;}
-.sd-tabs button:hover{background:#f8fafc;}
-.sd-tabs button[aria-selected=true]{color:var(--ch-primary);}
+.sd-tabs button:hover{background:var(--ch-hover);}
+.sd-tabs button[aria-selected=true]{color:var(--ch-pri-ink);}
 .sd-tabs button[aria-selected=true]::after{content:'';position:absolute;left:22%;right:22%;bottom:0;height:3px;border-radius:3px 3px 0 0;background:linear-gradient(90deg,#E9B52A,#FCE27A);}
 .sd-tabs b{display:inline-block;min-width:18px;margin-left:4px;padding:0 5px;border-radius:999px;font-size:10.5px;line-height:17px;color:#0A2470;background:var(--ch-gold);}
 .sd-list{flex:1;min-height:0;overflow-y:auto;padding:6px 8px 80px;scrollbar-width:thin;overscroll-behavior:contain;}
 .sd-list .ch-row{padding:9px 10px;border-radius:14px;}
 .sd-list .ch-row .ch-av{--s:48px!important;}
-.sd-list .ch-row.is-active,.sd-list .ch-row.is-active:hover{background:linear-gradient(135deg,#0A2470,#061A4F);}
+.sd-list .ch-row.is-active,.sd-list .ch-row.is-active:hover{background:var(--ch-grad);}
 .sd-list .ch-row.is-active .ch-row-t,.sd-list .ch-row.is-active .ch-row-p{color:#fff;}
 .sd-list .ch-row.is-active .ch-row-p{color:rgba(234,241,253,.78);}
 .sd-list .ch-row.is-active time{color:var(--ch-gold-lt);}
@@ -44,7 +44,7 @@ html #chRoot .sd-search input::placeholder{color:var(--ch-mut)!important;}
 .sd-fab:hover{transform:scale(1.05);}
 .sd-fab:active{transform:scale(.95);}
 /* menus: small popovers (no blur), close on outside click / Esc */
-.sd-pop{position:absolute;z-index:5;min-width:250px;padding:8px;border-radius:18px;background:#fff;border:1px solid var(--ch-line2);
+.sd-pop{position:absolute;z-index:5;min-width:250px;padding:8px;border-radius:18px;background:var(--ch-card);border:1px solid var(--ch-line2);
   box-shadow:0 24px 48px -16px rgba(4,14,43,.35);opacity:0;visibility:hidden;transform:scale(.96);transition:opacity .16s,transform .16s var(--ch-ease),visibility 0s linear .16s;}
 .sd-pop.is-open{opacity:1;visibility:visible;transform:none;transition:opacity .16s,transform .16s var(--ch-ease);}
 .sd-menu{left:14px;top:58px;transform-origin:top left;}
@@ -55,8 +55,13 @@ html #chRoot .sd-search input::placeholder{color:var(--ch-mut)!important;}
 .sd-me small{display:block;font-size:12.5px;color:var(--ch-mut2);}
 .sd-it{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border:0;border-radius:12px;background:none;font-size:14px;font-weight:600;color:var(--ch-ink2)!important;text-align:left;}
 .sd-it:hover,.sd-it:focus-visible{background:var(--ch-bg);outline:0;}
-.sd-it svg{width:18px;font-size:15px;color:var(--ch-primary);}
+.sd-it svg{width:18px;font-size:15px;color:var(--ch-pri-ink);}
 .sd-it.is-gold svg{color:var(--ch-gold-hv);}
+.sd-night{cursor:pointer;}
+.sd-sw{position:relative;width:38px;height:22px;margin-left:auto;flex-shrink:0;border-radius:999px;background:var(--ch-off);transition:background-color .2s;}
+.sd-sw::after{content:'';position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .2s var(--ch-ease);}
+.sd-night[aria-checked=true] .sd-sw{background:var(--ch-grad);}
+.sd-night[aria-checked=true] .sd-sw::after{transform:translateX(16px);}
 .sd-sep{height:1px;margin:6px 4px;background:var(--ch-line);}
 /* the list stays still while the right side changes (desktop, inside the chat) */
 ::view-transition-group(ch-side){animation:none;}
@@ -88,6 +93,7 @@ html #chRoot .sd-search input::placeholder{color:var(--ch-mut)!important;}
     <a class="sd-it" href="{% url 'chat_people' %}?tab=following" role="menuitem">{% icon "user-check" %}Following</a>
     <a class="sd-it" href="{% url 'chat_group_new' %}" role="menuitem">{% icon "users" %}New group</a>
     <a class="sd-it" href="{% url 'chat_support' %}" role="menuitem">{% icon "headset" %}Message Support</a>
+    <button type="button" class="sd-it sd-night" role="menuitemcheckbox" aria-checked="false" data-ch-theme-toggle>{% icon "moon" %}Night mode<span class="sd-sw" aria-hidden="true"></span></button>
     {% if not me.verified and not me.official %}<a class="sd-it is-gold" href="{% url 'chat_verify' %}" role="menuitem">{% icon "circle-check" %}Get verified</a>{% endif %}
     <div class="sd-sep"></div>
     <a class="sd-it" href="{% url 'dashboard' %}" role="menuitem">{% icon "house" %}Back to my account</a>
