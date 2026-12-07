@@ -80,7 +80,8 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   do not count in the unread badge); owner deletes the group for everyone. Pages: group info `/chat/c/<id>/info/`,
   Edit group `/chat/c/<id>/settings/`, invite `/chat/join/<token>/`. Rules live in `services.can` / `slow_wait`.
 - Clients chat 1-to-1, in groups (max 50), and with the company in one **Support** chat per
-  client (official badge). Staff answer at `/staff/chat/`; their replies show as "Support Team" (`from_staff=True`).
+  client (green **Service** tag with a headset, `service: True` in the data; official staff accounts get the gold
+  **Official** tag with a shield instead, and their own photo / initials). Staff answer at `/staff/chat/`; their replies show as "Support Team" (`from_staff=True`).
   Follow / followers like a social app. **Voice calls only** (1-to-1, WebRTC audio, no video, no group calls).
 - Chat photo is shown only to people who **follow each other** with its owner (owner and staff always see it):
   `services.can_see_photo` / `person(user, viewer)`; others see initials and "Follow each other to see … photo".
@@ -282,6 +283,21 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   guide jump while typing. Flag the minimum on blur / Next / submit; the maximum can stay live.
 - Bottom sheets: build the content first and slide up on the next frame; ignore taps for
   ~400 ms after opening (the second tap of a double tap would hit a list item).
+
+## Old and new phones (owner, Dec 2026: "all phones must use it smoothly")
+- Every page script must parse as **ES2017** (iPhone iOS 11+, Android Chrome 58+): no `?.`, `??`, `\p{…}` regex, class
+  fields or other newer syntax in templates; guard newer APIs (`ResizeObserver`, `IntersectionObserver`, `visualViewport`,
+  `navigator.share` / `clipboard`, `AudioContext || webkitAudioContext`). Check: render the pages and parse each inline
+  script with acorn `ecmaVersion: 2017` (scratchpad `compat/collect.js` + `parse.js`).
+- CSS: `-webkit-backdrop-filter` next to every `backdrop-filter`; a `vh` line before every `dvh`; the chat room sets its
+  height from `innerHeight` where `dvh` is missing. `:has()` is only used for the desktop chat layout.
+- iPhone fields: Safari zooms into fields under 16px; chat pages force 16px inside `@supports (-webkit-touch-callout:none)`
+  (iPhones only). Other client pages already use 16px+.
+- Home hero `credit-assessment.svg` is a SMIL animation (busy main thread on slow phones while on screen): low-memory
+  phones (`deviceMemory <= 2`), data saver and reduce-motion get `credit-assessment-still.svg` (the 6.9 s frame).
+- base.html's Lato font list loads without blocking the first paint (client pages load their own font).
+- Speed check (Dec 2026, 6x slower CPU + 1.6 Mbps): every client page paints in under 1 s and scrolls with no dropped
+  frames; chat rooms ~0.25 s of layout on open. Script: scratchpad `compat/perf.js old|new`.
 
 ## How to check work before pushing
 - After building a page, run fresh-eyes reviewers (old-vs-new parity + adversarial runtime QA)

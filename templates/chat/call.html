@@ -53,8 +53,8 @@
 
 <div class="cl-mid" id="clMid">
   <div class="cl-ring"><span class="cl-wave"></span><span class="cl-wave"></span><span class="cl-wave"></span>
-    <span class="ch-av {% if head.official %}is-official{% elif head.photo %}is-photo{% else %}t{{ head.tone }}{% endif %}" {% if head.photo %}style="background-image:url('{{ head.photo }}')"{% endif %} aria-hidden="true">{% if head.official %}{% icon "headset" %}{% else %}{{ head.initials }}{% endif %}</span></div>
-  <h1>{{ head.name }}{% if head.verified %} {% icon "circle-check" "ch-vf" %}{% endif %}{% if head.official %}<span class="ch-tag">{% icon "shield" %}Official</span>{% endif %}</h1>
+    <span class="ch-av {% if head.service %}is-official{% elif head.photo %}is-photo{% else %}t{{ head.tone }}{% endif %}" {% if head.photo %}style="background-image:url('{{ head.photo }}')"{% endif %} aria-hidden="true">{% if head.service %}{% icon "headset" %}{% else %}{{ head.initials }}{% endif %}</span></div>
+  <h1>{{ head.name }}{% if head.verified %} {% icon "circle-check" "ch-vf" %}{% endif %}{% if head.service %}<span class="ch-tag is-svc">{% icon "headset" %}Service</span>{% elif head.official %}<span class="ch-tag">{% icon "shield" %}Official</span>{% endif %}</h1>
   <div class="cl-st" id="clSt" role="status" aria-live="polite">Connecting…</div>
   <p class="cl-err" id="clErr" role="alert"></p>
   <button type="button" class="ch-btn is-gold is-sm cl-sound" id="clSound">{% icon "speaker" %}Tap to hear the call</button>

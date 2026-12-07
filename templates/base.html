@@ -12,7 +12,10 @@
 <!-- Global font: Lato (used site-wide for consistent professional look) -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&family=Open+Sans:wght@400;600;700;800&family=Noto+Sans:wght@400;600;700;900&family=Hind:wght@400;500;600;700&display=swap">
+{% comment %}Lato is only the fallback font of older pages (the client pages load their own font), so it loads without
+   holding up the first paint: on slow phone internet a blocking font list from Google delays every page.{% endcomment %}
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&display=swap" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&display=swap"></noscript>
 {% if user.is_authenticated %}
 <script>
   /* Values kept on this phone belong to one account: drop them when another account signs in */
@@ -1233,7 +1236,7 @@ else if(key === "APPROVED" || key === "LOAN_PAID" || key === "WITHDRAWAL_SUCCESS
         if (file.size <= MAX_SIZE_MB * 1024 * 1024) return;
 
         // បង្ហាញ Loading
-        const btn = input.closest('form')?.querySelector('button[type="submit"]');
+        const frm = input.closest('form'); const btn = frm ? frm.querySelector('button[type="submit"]') : null;
         if (btn) {
             btn.disabled = true;
             btn.innerText = 'កំពុងបង្ហាប់រូប...';

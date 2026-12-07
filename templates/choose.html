@@ -67,6 +67,7 @@ html body,html[data-theme] body{padding-bottom:0!important;overflow-x:hidden!imp
   background:#fff;border:1px solid var(--line);}
 .hp-facts svg{font-size:12px;color:var(--navy);}
 .hp-art{margin:0;display:flex;justify-content:center;}
+.hp-art picture{display:flex;justify-content:center;width:100%;}
 .hp-art img{display:block;width:100%;height:auto;}
 .hp-hero .hp-art img{max-width:440px;aspect-ratio:6/5;}
 
@@ -184,7 +185,10 @@ html body,html[data-theme] body{padding-bottom:0!important;overflow-x:hidden!imp
           <li>{% icon "calendar" %}{{ terms_txt }}</li>
         </ul>
       </div>
-      <figure class="hp-art"><img src="{% static 'img/home/credit-assessment.svg' %}" alt="" width="1200" height="1000" fetchpriority="high"></figure>
+      <figure class="hp-art"><picture><source media="(prefers-reduced-motion: reduce)" srcset="{% static 'img/home/credit-assessment-still.svg' %}"><img id="hpHero" src="{% static 'img/home/credit-assessment.svg' %}" alt="" width="1200" height="1000" fetchpriority="high"></picture></figure>
+      {# the animated picture keeps a slow phone's processor busy: low-memory phones and data saver get the still frame #}
+      <script>(function(){ var n=navigator, c=n.connection; if((n.deviceMemory&&n.deviceMemory<=2)||(c&&c.saveData)){
+        var i=document.getElementById('hpHero'), s=i.parentNode.querySelector('source'); i.src=s.getAttribute('srcset'); s.removeAttribute('media'); } })();</script>
     </div>
   </section>
 

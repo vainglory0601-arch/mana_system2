@@ -7,7 +7,7 @@
 <style>
 /* full-height chat: header, scrolling messages, composer */
 .ch-app.rm{display:flex;flex-direction:column;height:100vh;height:100dvh;min-height:0;padding-bottom:0;}
-@media (min-width:480px){ .ch-app.rm{height:calc(100dvh - 48px);} }
+@media (min-width:480px){ .ch-app.rm{height:calc(100vh - 48px);height:calc(100dvh - 48px);} }
 .rm-top{flex-shrink:0;padding:14px 14px 16px;border-radius:0 0 28px 28px;}
 .rm-who{flex:1;min-width:0;display:flex;align-items:center;gap:10px;color:#fff!important;}
 .rm-who .ch-av{--s:42px;}
@@ -15,9 +15,10 @@
 .rm-who b{display:flex;align-items:center;gap:6px;font-size:16px;line-height:20px;font-weight:800;min-width:0;}
 .rm-who b .rm-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .rm-who b .ch-tag{background:rgba(252,226,122,.18);color:var(--ch-gold-lt);}
+.rm-who b .ch-tag.is-svc{background:rgba(34,197,94,.2);color:#86EFAC;}
 .rm-who small{display:block;margin-top:1px;font-size:12px;color:rgba(234,241,253,.72);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .rm-who small.is-on{color:#86efac;}
-@media (max-width:430px){ .rm-who b .ch-tag{padding:3px 6px;} .rm-who b .ch-tag .rm-tt{display:none;} }
+@media (max-width:430px){ .rm-who b .ch-tag:not(.is-svc){padding:3px 6px;} .rm-who b .ch-tag:not(.is-svc) .rm-tt{display:none;} }
 @media (max-width:430px){ .rm-top .ch-bar{gap:6px;} .rm-top .ch-bar-r{gap:5px;} .rm-top .ch-ib{width:38px;height:38px;font-size:14px;} .rm-who .ch-av{--s:38px;} }
 .rm-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px 14px 10px;-webkit-overflow-scrolling:touch;}
 .rm-official{display:flex;gap:10px;margin:2px 0 12px;padding:12px 14px;border-radius:16px;background:var(--ch-tint);font-size:12.5px;line-height:18px;color:#1e3a8a;}
@@ -361,8 +362,8 @@ html #chRoot .rm-callnote{min-height:64px;height:auto;margin-bottom:14px;padding
   <div class="ch-bar">
     <a class="ch-ib rm-back" href="{% url 'chat_inbox' %}" aria-label="Back to messages">{% icon "back" %}</a>
     <a class="rm-who" href="{% if conv.kind == 'SUPPORT' %}#support{% else %}{% url 'chat_group_info' conv.pk %}{% endif %}"{% if conv.kind == 'SUPPORT' %} data-support role="button" aria-haspopup="dialog"{% endif %}>
-      <span class="ch-av {% if head.official %}is-official{% elif head.photo %}is-photo{% else %}t{{ head.tone }}{% endif %}{% if head.group %} is-group{% endif %}" {% if head.photo %}style="background-image:url('{{ head.photo }}')"{% endif %} aria-hidden="true">{% if head.official %}{% icon "headset" %}{% elif head.group and not head.photo %}{% icon "users" %}{% elif not head.group %}{{ head.initials }}{% endif %}</span>
-      <div><b><span class="rm-nm">{{ head.name }}</span>{% if head.verified %}{% icon "circle-check" "ch-vf" %}{% endif %}{% if head.official %}<span class="ch-tag" title="Official" aria-label="Official">{% icon "shield" %}<span class="rm-tt">Official</span></span>{% endif %}</b><small id="rmSub" class="{% if head.online %}is-on{% endif %}">{{ head.sub }}</small></div>
+      <span class="ch-av {% if head.service %}is-official{% elif head.photo %}is-photo{% else %}t{{ head.tone }}{% endif %}{% if head.group %} is-group{% endif %}" {% if head.photo %}style="background-image:url('{{ head.photo }}')"{% endif %} aria-hidden="true">{% if head.service %}{% icon "headset" %}{% elif head.group and not head.photo %}{% icon "users" %}{% elif not head.group %}{{ head.initials }}{% endif %}</span>
+      <div><b><span class="rm-nm">{{ head.name }}</span>{% if head.verified %}{% icon "circle-check" "ch-vf" %}{% endif %}{% if head.service %}<span class="ch-tag is-svc" title="Service" aria-label="Service">{% icon "headset" %}<span class="rm-tt">Service</span></span>{% elif head.official %}<span class="ch-tag" title="Official" aria-label="Official">{% icon "shield" %}<span class="rm-tt">Official</span></span>{% endif %}</b><small id="rmSub" class="{% if head.online %}is-on{% endif %}">{{ head.sub }}</small></div>
     </a>
     <div class="ch-bar-r">
       <button type="button" class="ch-ib" id="rmFindB" aria-label="Search in this chat" aria-controls="rmFind" aria-expanded="false">{% icon "search" %}</button>
@@ -476,7 +477,7 @@ html #chRoot .rm-callnote{min-height:64px;height:auto;margin-bottom:14px;padding
   <div class="rm-panel rm-supc">
     <div class="rm-handle"></div>
     <span class="ch-av is-official" style="--s:76px" aria-hidden="true">{% icon "headset" %}</span>
-    <h3 id="rmSupT">Support Team <span class="ch-tag">{% icon "shield" %}Official</span></h3>
+    <h3 id="rmSupT">Support Team <span class="ch-tag is-svc">{% icon "headset" %}Service</span></h3>
     <p class="rm-sub2">Loan Portal Customer Service</p>
     <ul>
       <li>{% icon "circle-check" %}<span>Official account: every message here comes from our customer service team.</span></li>
@@ -510,6 +511,14 @@ html #chRoot .rm-callnote{min-height:64px;height:auto;margin-bottom:14px;padding
 
 {% block chat_js %}
 <script>
+/* phones whose browser has no "dvh" (iOS before 15.4, old Android Chrome): 100vh would hide the message box under the
+   browser bar, so size the chat to the visible height instead */
+(function(){
+  if(window.CSS&&CSS.supports&&CSS.supports('height','100dvh')) return;
+  var app=document.querySelector('.ch-app.rm'); if(!app) return;
+  function fit(){ app.style.height=(window.innerWidth<480?window.innerHeight:window.innerHeight-48)+'px'; }
+  fit(); window.addEventListener('resize',fit); window.addEventListener('orientationchange',function(){ setTimeout(fit,300); });
+})();
 (function(){
   'use strict';
   var D=JSON.parse(document.getElementById('rmData').textContent);
@@ -906,7 +915,7 @@ html #chRoot .rm-callnote{min-height:64px;height:auto;margin-bottom:14px;padding
     var rows=(targets||[]).filter(function(r){ return !t||r.name.toLowerCase().indexOf(t)>-1; });
     if(!targets){ fwdL.innerHTML=CH.skel(4); return; }
     fwdL.innerHTML=rows.length?rows.map(function(r){
-      var av=CH.av({official:r.official,photo:r.photo,initials:r.group&&!r.photo?'👥':r.initials,tone:r.tone},40,r.group?'is-group':'');
+      var av=CH.av({service:r.service,photo:r.photo,initials:r.group&&!r.photo?'👥':r.initials,tone:r.tone},40,r.group?'is-group':'');
       return '<label>'+av+'<b>'+CH.esc(r.name)+(r.id===D.conv?' (this chat)':'')+'</b><input type="checkbox" value="'+r.id+'"'+(fwdPick[r.id]?' checked':'')+'><i>'+IC.ok+'</i></label>';
     }).join(''):'<p class="rm-note" style="margin:12px 4px">No chats found.</p>';
   }

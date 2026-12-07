@@ -120,7 +120,7 @@ html #chRoot .su-at .ch-in{padding-left:34px;}
   if(sugs.children.length) saveBtn.disabled=true;
   bio.addEventListener('input',function(){ document.getElementById('suCount').textContent=Array.from(bio.value).length+'/140'; });
   name.addEventListener('input',function(){ if(av.classList.contains('is-photo')) return;
-    var p=name.value.trim().split(/\s+/).filter(function(x){ return /^[\p{L}\p{N}]/u.test(x); }); av.textContent=(p.slice(0,2).map(function(x){return x[0];}).join('')||'?').toUpperCase(); });
+    var p=name.value.trim().split(/\s+/).filter(function(x){ return /^[0-9A-Za-z\u00C0-\uFFFF]/.test(x); }); av.textContent=(p.slice(0,2).map(function(x){return x[0];}).join('')||'?').toUpperCase(); });
   form.addEventListener('submit',function(e){
     if(!picked) return;
     e.preventDefault();

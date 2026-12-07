@@ -42,7 +42,7 @@
   function show(c){
     if(shown===c.id) return; shown=c.id;
     var av=document.getElementById('cbAv');
-    if(c.official){ av.innerHTML='{% icon "headset" %}'; av.style.backgroundImage=''; }
+    if(c.service){ av.innerHTML='{% icon "headset" %}'; av.style.backgroundImage=''; }
     else { av.textContent=c.photo?'':c.initials; av.style.backgroundImage=c.photo?"url('"+c.photo.replace(/'/g,'%27')+"')":''; }
     document.getElementById('cbName').textContent=c.name;
     document.getElementById('cbYes').href=c.url+'?answer=1';
