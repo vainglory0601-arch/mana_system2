@@ -598,7 +598,8 @@ BLOCKED_EXT = {
     # web pages (would open as a page on the storage's address: a ready-made fake login page)
     "html", "htm", "xhtml", "shtml", "mht", "mhtml", "svgz", "xht",
 }
-MAX_FILE = 50 * 1024 * 1024
+MAX_FILE = 50 * 1024 * 1024          # through the website server (DigitalOcean cuts a request after ~100 s)
+MAX_BIG = 1024 * 1024 * 1024         # straight from the phone to the private Space (videos and big files, like Telegram)
 INLINE_EXT = {"pdf", "txt", "jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "mp4", "m4v", "webm", "mov", "mp3", "m4a",
               "aac", "wav", "ogg", "oga", "opus", "flac"}      # open in the browser; everything else is downloaded
 
@@ -620,28 +621,40 @@ def _is_program(head, f):
     return False
 
 
-def check_file(f):
-    """Return (safe display name, extension) or raise ValueError. Any file up to 50 MB except program files."""
+def check_name(raw_name, size, limit=MAX_FILE):
+    """Return (safe display name, extension) or raise ValueError: program files, empty or too big files are refused."""
     import os
     import re as _re
-    name = os.path.basename((f.name or "file").replace("\\", "/")).strip().lstrip(".") or "file"
+    name = os.path.basename((raw_name or "file").replace("\\", "/")).strip().lstrip(".") or "file"
     ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
     if not _re.fullmatch(r"[a-z0-9]{1,10}", ext or "x"):
         ext = ""
     if ext in BLOCKED_EXT:
         raise ValueError(f"For everyone's safety, program and app files (.{ext}) cannot be sent.")
-    if not f.size:
+    if not size:
         raise ValueError("This file is empty.")
-    if f.size > MAX_FILE:
-        raise ValueError(f"Files can be up to {MAX_FILE // (1024 * 1024)} MB.")
-    head = f.read(8)
-    f.seek(0)
-    if _is_program(head, f):
-        raise ValueError("For everyone's safety, program and app files cannot be sent.")
+    if size > limit:
+        raise ValueError(f"Files can be up to {limit // (1024 * 1024)} MB." if limit < 1024 ** 3 else
+                         f"Files can be up to {limit // 1024 ** 3} GB.")
     clean = _re.sub(r"[^\w .,()\[\]&+'@!#=~-]", "", name).strip()[:120] or (f"file.{ext}" if ext else "file")
     if ext and not clean.lower().endswith("." + ext):
         clean = (clean[: 110] + "." + ext)
     return clean, ext
+
+
+def check_file(f):
+    """Return (safe display name, extension) or raise ValueError. Any file up to 50 MB except program files."""
+    clean, ext = check_name(f.name, f.size)
+    head = f.read(8)
+    f.seek(0)
+    if _is_program(head, f):
+        raise ValueError("For everyone's safety, program and app files cannot be sent.")
+    return clean, ext
+
+
+def zip_tail_is_app(tail):
+    """The last bytes of a zip (its list of names): an Android app has AndroidManifest.xml and .dex files."""
+    return b"AndroidManifest.xml" in tail and b".dex" in tail
 
 
 def file_disposition(name, ext):

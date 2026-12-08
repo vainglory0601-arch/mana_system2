@@ -1971,3 +1971,103 @@ class PhotoAlbumTests(TestCase):
             self.send(album="listalbum", body="Trip" if i == 0 else "")
         row = [r for r in S.inbox(self.a) if r["id"] == self.d.pk][0]
         self.assertEqual(row["preview"], "You: 📷 3 photos · Trip")
+
+
+class BigUploadTests(TestCase):
+    """Owner (Dec 2026): "Now the video can not send". Big files go straight from the phone to the private Space."""
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.a = client_user("09170000001", "Ana Cruz", "ana")
+        self.b = client_user("09170000002", "Ben Reyes", "ben")
+        self.d = S.direct_conversation(self.a, self.b)
+        self.client.force_login(self.a)
+        self.url = reverse("chat_api_upload", args=[self.d.pk])
+
+    def s3(self, **extra):
+        from unittest import mock
+        from chat import storage as ST
+        p = [mock.patch.object(ST, "s3_ready", return_value=True),
+             mock.patch.object(ST, "ensure_cors", return_value=True),
+             mock.patch.object(ST, "upload_link", return_value=("https://space.example/put", {"Content-Type": "video/mp4"}))]
+        p += [mock.patch.object(ST, k, **v) for k, v in extra.items()]
+        for x in p:
+            x.start()
+            self.addCleanup(x.stop)
+
+    def start(self, name="trip.mp4", size=300 * 1024 * 1024):
+        return self.client.post(self.url, {"name": name, "size": size})
+
+    def finish(self, token):
+        return self.client.post(reverse("chat_api_send", args=[self.d.pk]), {"kind": "FILE", "upload": token})
+
+    def test_without_a_space_the_phone_sends_through_the_server(self):
+        r = self.start().json()
+        self.assertTrue(r["ok"])
+        self.assertFalse(r["direct"])
+        self.assertEqual(r["max"], S.MAX_FILE)
+
+    def test_check_name(self):
+        self.assertEqual(S.check_name("../x/My video.MP4", 10), ("My video.MP4", "mp4"))
+        for bad, size in (("app.apk", 10), ("a.mp4", 0), ("a.mp4", S.MAX_BIG + 1)):
+            with self.assertRaises(ValueError):
+                S.check_name(bad, size, S.MAX_BIG)
+        with self.assertRaisesRegex(ValueError, "50 MB"):
+            S.check_name("a.mp4", S.MAX_FILE + 1)
+
+    def test_start_refuses_programs_and_too_big(self):
+        self.s3()
+        self.assertEqual(self.start("setup.exe").status_code, 400)
+        r = self.start(size=S.MAX_BIG + 1)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("1 GB", r.json()["error"])
+
+    def test_start_gives_a_link_and_a_token(self):
+        self.s3()
+        r = self.start().json()
+        self.assertTrue(r["direct"])
+        self.assertEqual(r["url"], "https://space.example/put")
+        self.assertTrue(r["token"])
+
+    def test_cors_problem_falls_back(self):
+        self.s3(ensure_cors={"return_value": False})
+        self.assertFalse(self.start().json()["direct"])
+
+    def test_finished_upload_becomes_a_video_message_once(self):
+        size = 300 * 1024 * 1024
+        self.s3(object_size={"return_value": size}, read_bytes={"return_value": b"\x00\x00\x00\x18ftyp"})
+        token = self.start(size=size).json()["token"]
+        r = self.finish(token).json()
+        self.assertTrue(r["ok"], r)
+        m = Message.objects.get(pk=r["message"]["id"])
+        self.assertEqual(m.kind, Message.FILE)
+        self.assertTrue(m.file.name.startswith("s3/chat_files/") and m.file.name.endswith(".mp4"))
+        self.assertEqual((m.file_name, m.file_size), ("trip.mp4", size))
+        self.assertEqual(self.finish(token).json()["message"]["id"], m.pk)          # a retry: still one message
+        self.assertEqual(Message.objects.filter(kind=Message.FILE).count(), 1)
+
+    def test_incomplete_or_app_upload_is_deleted(self):
+        from unittest import mock
+        from chat import storage as ST
+        self.s3(object_size={"return_value": 5}, read_bytes={"return_value": b"\x00\x00\x00\x18ftyp"})
+        token = self.start(size=10).json()["token"]
+        with mock.patch.object(ST, "delete_key") as dk:
+            self.assertEqual(self.finish(token).status_code, 400)
+            dk.assert_called_once()
+        with mock.patch.object(ST, "object_size", return_value=10), \
+                mock.patch.object(ST, "read_bytes", side_effect=[b"PK\x03\x04xxxx", b"..AndroidManifest.xml..classes.dex.."]), \
+                mock.patch.object(ST, "delete_key") as dk:
+            token = self.start("photos.zip", 10).json()["token"]
+            self.assertEqual(self.finish(token).status_code, 400)
+            dk.assert_called_once()
+        self.assertFalse(Message.objects.filter(kind=Message.FILE).exists())
+
+    def test_token_is_only_for_its_owner_and_chat(self):
+        self.s3(object_size={"return_value": 10}, read_bytes={"return_value": b"%PDF-1.4"})
+        token = self.start("a.pdf", 10).json()["token"]
+        other = S.direct_conversation(self.a, client_user("09170000003", "Cy Lim", "cy"))
+        r = self.client.post(reverse("chat_api_send", args=[other.pk]), {"kind": "FILE", "upload": token})
+        self.assertEqual(r.status_code, 400)
+        self.client.force_login(self.b)
+        self.assertEqual(self.finish(token).status_code, 400)
+        self.assertEqual(self.finish("junk").status_code, 400)

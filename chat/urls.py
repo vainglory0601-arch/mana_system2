@@ -35,6 +35,7 @@ urlpatterns = [
     path("chat/api/follow/<str:handle>/", views.api_follow, name="chat_api_follow"),
     path("chat/api/c/<int:conv_id>/messages/", views.api_messages, name="chat_api_messages"),
     path("chat/api/c/<int:conv_id>/send/", views.api_send, name="chat_api_send"),
+    path("chat/api/c/<int:conv_id>/upload/", views.api_upload_start, name="chat_api_upload"),
     path("chat/api/c/<int:conv_id>/edit/", views.api_edit, name="chat_api_edit"),
     path("chat/api/c/<int:conv_id>/delete/", views.api_delete, name="chat_api_delete"),
     path("chat/api/c/<int:conv_id>/forward/", views.api_forward, name="chat_api_forward"),

@@ -242,7 +242,7 @@ def room(request, conv_id):
                 slow=conv.slow_mode if conv.kind == Conversation.GROUP and not mem.is_admin else 0)
     return render(request, "chat/room.html", {
         "conv": conv, "head": head, "data": data, "can_send": S.can(conv, mem, "send"), "can_media": S.can(conv, mem, "media"),
-        "blocked_ext": ",".join(sorted(S.BLOCKED_EXT)), "max_file_mb": S.MAX_FILE // (1024 * 1024),
+        "blocked_ext": ",".join(sorted(S.BLOCKED_EXT)), "max_file_mb": S.MAX_FILE // (1024 * 1024), "max_big_mb": S.MAX_BIG // (1024 * 1024),
         "can_call": conv.kind == Conversation.DIRECT and head.get("other") is not None,
         "stickers": S.STICKERS, "max_voice": S.MAX_VOICE_SECONDS, "active_conv": conv.pk, "restricted": mem.restricted and not mem.is_admin,
     })
@@ -521,6 +521,8 @@ def _send_rich(conv, user, kind, request):
         if conv.kind != Conversation.SUPPORT:
             raise ValueError("Location can only be shared with our Support team.")
         return S.post(conv, user, Message.LOCATION, S.parse_location(request.POST.get("body")))
+    if kind == Message.FILE and request.POST.get("upload"):
+        return _send_uploaded(conv, user, request.POST["upload"])
     f = request.FILES.get("file")
     if not f:
         raise ValueError("Nothing to send.")
@@ -539,6 +541,77 @@ def _send_file(conv, user, f):
     f.disposition = S.file_disposition(name, ext)      # private storage: right name when saved, PDFs / videos open in the browser
     f.name = f"{uuid.uuid4().hex}.{ext}" if ext else uuid.uuid4().hex
     return S.post(conv, user, Message.FILE, file=f, file_name=name, file_size=size)
+
+
+@require_POST
+@api
+def api_upload_start(request, conv_id):
+    """Before a big file / video: a one-time link to upload it straight to the private Space (with a progress bar on the
+    phone), so it never has to pass the website server and its ~100 s limit. {"direct": false} = send it the normal way."""
+    from django.core import signing
+    from . import storage as ST
+    from .housekeeping import daily_limit_error
+    conv = my_conversation(request, conv_id)
+    if throttled(request.user, "upload", 40, 600):
+        return JsonResponse({"ok": False, "error": "Slow down a little — too many files."}, status=429)
+    mem = Membership.objects.get(conversation=conv, user=request.user)
+    if not (S.can(conv, mem, "send") and S.can(conv, mem, "media")):
+        return JsonResponse({"ok": False, "error": "Only admins can send files here."}, status=403)
+    limit = daily_limit_error(request.user, Message.FILE)
+    if limit:
+        return JsonResponse({"ok": False, "error": limit}, status=429)
+    size = _int(request.POST.get("size")) or 0
+    if not ST.s3_ready():
+        return JsonResponse({"ok": True, "direct": False, "max": S.MAX_FILE})
+    try:
+        name, ext = S.check_name(request.POST.get("name"), size, S.MAX_BIG)
+    except ValueError as e:
+        return JsonResponse({"ok": False, "error": str(e)}, status=400)
+    host = request.get_host()
+    origin = request.headers.get("Origin") or ""
+    if not origin.split("://", 1)[-1] == host:
+        origin = f"{request.scheme}://{host}"
+    try:
+        if not ST.ensure_cors(origin):
+            return JsonResponse({"ok": True, "direct": False, "max": S.MAX_FILE})
+        key = f"chat_files/{uuid.uuid4().hex}" + (f".{ext}" if ext else "")
+        import mimetypes
+        url, headers = ST.upload_link(key, size, mimetypes.guess_type(key)[0] or "application/octet-stream",
+                                      S.file_disposition(name, ext))
+    except Exception as e:
+        ST.note_problem("Could not prepare a big-file upload: " + ST.explain(e))
+        return JsonResponse({"ok": True, "direct": False, "max": S.MAX_FILE})
+    token = signing.dumps({"c": conv.pk, "u": request.user.pk, "k": key, "n": name, "s": size}, salt="chat-upload")
+    return JsonResponse({"ok": True, "direct": True, "url": url, "headers": headers, "token": token})
+
+
+def _send_uploaded(conv, user, token):
+    """The phone finished uploading a file straight to the Space: check what arrived, then post it."""
+    from django.core import signing
+    from . import storage as ST
+    try:
+        d = signing.loads(token, salt="chat-upload", max_age=ST.UPLOAD_SECONDS + 1800)
+    except signing.BadSignature:
+        raise ValueError("This upload has expired. Please send the file again.")
+    if d.get("u") != user.pk or d.get("c") != conv.pk:
+        raise ValueError("Upload not found.")
+    key = d["k"]
+    name = ST.S3_PREFIX + key
+    done = Message.objects.filter(conversation=conv, file=name).first()
+    if done is not None:
+        return done                                   # the same upload sent twice (a retry): one message
+    size = ST.object_size(key)
+    if not size:
+        raise ValueError("The file did not arrive. Please send it again.")
+    if size != d["s"]:
+        ST.delete_key(key)
+        raise ValueError("The file did not arrive complete. Please send it again.")
+    head = ST.read_bytes(key, "bytes=0-7")
+    bad = S.zip_tail_is_app(ST.read_bytes(key, "bytes=-1048576")) if head.startswith(b"PK\x03\x04") else S._is_program(head, None)
+    if bad:
+        ST.delete_key(key)
+        raise ValueError("For everyone's safety, program and app files cannot be sent.")
+    return S.post(conv, user, Message.FILE, file=name, file_name=d["n"], file_size=size)
 
 
 @require_POST
