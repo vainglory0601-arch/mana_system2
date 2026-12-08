@@ -14,7 +14,6 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
-from PIL import Image, UnidentifiedImageError
 
 from push import notify as push_notify
 
@@ -74,40 +73,12 @@ def throttled(user, key, limit, seconds):
 
 
 def _clean_image(f):
-    from accounts.views import normalize_upload_image
-    if f.size > 8 * 1024 * 1024:
-        raise ValueError("Photo is too large (max 8 MB).")
-    out = normalize_upload_image(_Sized(f), max_side=1280, quality=75)
-    out.name = f"{uuid.uuid4().hex}.webp"      # never keep the phone's file name
-    return out
-
-
-def _photo_and_preview(f):
-    """The photo (1280 px WebP) and a small preview for the chat bubble (480 px, ~30 KB): the chat downloads the
-    preview, the full photo only opens when tapped. Returns (photo, preview, bytes of both)."""
-    from accounts.views import normalize_upload_image
-    photo = _clean_image(f)
-    photo.seek(0)
-    thumb = normalize_upload_image(_Sized(photo), max_side=480, quality=68)
-    thumb.name = photo.name.replace(".webp", "-s.webp")
-    photo.seek(0)
-    return photo, thumb, photo.size + thumb.size
-
-
-class _Sized:
-    """normalize_upload_image refuses files over 2.5 MB; the page already shrinks photos and
-    we resize here too, so pass the size check through and keep the 8 MB cap above."""
-    def __init__(self, f):
-        self._f, self.name, self.size = f, f.name, 0
-
-    def read(self, *a):
-        return self._f.read(*a)
-
-    def seek(self, *a):
-        return self._f.seek(*a)
-
-    def tell(self):
-        return self._f.tell()
+    """Profile / group photo: any picture type, as a 1280 px WebP with a random name."""
+    from .media import make_photo, NotAPhoto
+    try:
+        return make_photo(f)
+    except NotAPhoto as e:
+        raise ValueError("That file is not a photo.") from e
 
 
 # ── profile setup ───────────────────────────────────────────────────────────
@@ -271,6 +242,7 @@ def room(request, conv_id):
                 slow=conv.slow_mode if conv.kind == Conversation.GROUP and not mem.is_admin else 0)
     return render(request, "chat/room.html", {
         "conv": conv, "head": head, "data": data, "can_send": S.can(conv, mem, "send"), "can_media": S.can(conv, mem, "media"),
+        "blocked_ext": ",".join(sorted(S.BLOCKED_EXT)), "max_file_mb": S.MAX_FILE // (1024 * 1024),
         "can_call": conv.kind == Conversation.DIRECT and head.get("other") is not None,
         "stickers": S.STICKERS, "max_voice": S.MAX_VOICE_SECONDS, "active_conv": conv.pk, "restricted": mem.restricted and not mem.is_admin,
     })
@@ -387,18 +359,35 @@ def api_send(request, conv_id):
             SUP.client_text(conv, request.user, m)
         return JsonResponse({"ok": True, "message": S.serialize(_with_reply(m, reply), request.user)})
     if img:
+        from .media import NotAPhoto, photo_and_preview
+        from .storage import note_problem
         try:
-            photo, thumb, size = _photo_and_preview(img)
-            m = S.post(conv, request.user, Message.IMAGE, body[:S.MAX_BODY], image=photo, thumb=thumb, image_size=size)
-        except (ValueError, UnidentifiedImageError, Image.DecompressionBombError) as e:      # the file itself: tell the client why
-            from .storage import note_problem
-            note_problem(f"A photo was refused: {type(e).__name__}: {str(e)[:300]} (type {img.content_type}, {img.size} bytes)")
-            text = str(e) if isinstance(e, ValueError) and "large" in str(e) else \
-                "This photo could not be opened. Please send a JPG or PNG photo, or take a screenshot of it and send that."
-            return JsonResponse({"ok": False, "error": text}, status=400)
+            photo, thumb, size, _anim = photo_and_preview(img)
+        except NotAPhoto as e:
+            # not a picture we can show (SVG, camera RAW, a very large file …): like Telegram, send it as a file instead
+            note_problem(f"A photo was sent as a file instead: {str(e)[:200]} (type {img.content_type}, {img.size} bytes)")
+            limit = daily_limit_error(request.user, Message.FILE)
+            if limit:
+                return JsonResponse({"ok": False, "error": limit}, status=429)
+            try:
+                m = _send_file(conv, request.user, img)
+            except ValueError as e2:
+                return JsonResponse({"ok": False, "error": str(e2)}, status=400)
+            except Exception as e2:
+                note_problem(f"A photo could not be sent: {type(e2).__name__}: {str(e2)[:300]}")
+                return JsonResponse({"ok": False, "error": "Could not send that photo. Please try again in a minute."}, status=400)
+            if body:      # the caption goes right after it
+                S.post(conv, request.user, Message.TEXT, body[:S.MAX_BODY])
+            if conv.kind == Conversation.SUPPORT:
+                SUP.client_text(conv, request.user, m)
+            return JsonResponse({"ok": True, "message": S.serialize(_with_reply(m, reply), request.user)})
         except Exception as e:
-            from .storage import note_problem
-            note_problem(f"A photo could not be sent: {type(e).__name__}: {str(e)[:300]}")
+            note_problem(f"A photo could not be read: {type(e).__name__}: {str(e)[:300]} (type {img.content_type}, {img.size} bytes)")
+            return JsonResponse({"ok": False, "error": "Could not send that photo. Please try again in a minute."}, status=400)
+        try:
+            m = S.post(conv, request.user, Message.IMAGE, body[:S.MAX_BODY], image=photo, thumb=thumb, image_size=size)
+        except Exception as e:
+            note_problem(f"A photo could not be saved: {type(e).__name__}: {str(e)[:300]}")
             return JsonResponse({"ok": False, "error": "Could not send that photo. Please try again in a minute."}, status=400)
     else:
         if not body:
@@ -534,9 +523,15 @@ def _send_rich(conv, user, kind, request):
         size = f.size
         f.name = f"{uuid.uuid4().hex}.{ext}"
         return S.post(conv, user, Message.AUDIO, file=f, file_name="Voice message", file_size=size, duration=secs)
+    return _send_file(conv, user, f)
+
+
+def _send_file(conv, user, f):
+    """Any document, video, music, archive or picture file (dangerous program files are refused by check_file)."""
     name, ext = S.check_file(f)
     size = f.size
-    f.name = f"{uuid.uuid4().hex}.{ext}"
+    f.disposition = S.file_disposition(name, ext)      # private storage: right name when saved, PDFs / videos open in the browser
+    f.name = f"{uuid.uuid4().hex}.{ext}" if ext else uuid.uuid4().hex
     return S.post(conv, user, Message.FILE, file=f, file_name=name, file_size=size)
 
 

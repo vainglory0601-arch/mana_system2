@@ -74,8 +74,21 @@ def _s3_storage():
     if _s3 is None:
         from storages.backends.s3 import S3Storage
         from botocore.config import Config
+
+        class ChatS3(S3Storage):
+            def _get_write_parameters(self, name, content=None):
+                """The type comes from our own file name (never from the browser, which a sender controls), no
+                Content-Encoding (a .gz would be unpacked by the browser), and the sender's file name for downloads."""
+                import mimetypes
+                params = dict(self.get_object_parameters(name))
+                params["ContentType"] = mimetypes.guess_type(name)[0] or "application/octet-stream"
+                disp = getattr(content, "disposition", None) or getattr(getattr(content, "file", None), "disposition", None)
+                if disp:
+                    params["ContentDisposition"] = disp
+                return params
+
         cfg = s3_settings()
-        _s3 = S3Storage(
+        _s3 = ChatS3(
             # short waits: a storage problem must not hold a server worker for minutes (photo sending falls back instead)
             # (a photo is two files; both together must stay well inside gunicorn's 60 s even when the Space hangs)
             client_config=Config(s3={"addressing_style": "virtual"}, signature_version="s3v4",

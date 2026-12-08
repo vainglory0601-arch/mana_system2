@@ -1284,9 +1284,10 @@ class StorageAndCleanupTests(TestCase):
         r = self.send(self.d, image=SimpleUploadedFile("IMG_0001.HEIC", buf.getvalue(), content_type="image/heic"))
         self.assertEqual(r.status_code, 200, r.content)
         self.assertTrue(r.json()["message"]["image"])
-        r = self.send(self.d, image=SimpleUploadedFile("photo.jpg", b"not a photo", content_type="image/jpeg"))
-        self.assertEqual(r.status_code, 400)
-        self.assertIn("could not be opened", r.json()["error"])
+        # not a picture after all: like Telegram it still arrives, as a file
+        r = self.send(self.d, image=SimpleUploadedFile("scan.jpg", b"not a photo", content_type="image/jpeg"))
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual((r.json()["message"]["kind"], r.json()["message"]["file_name"]), ("FILE", "scan.jpg"))
 
     def test_mp3_voice_is_accepted(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
@@ -1708,3 +1709,117 @@ class OfficialAccountTests(TestCase):
         ChatProfile.objects.update(last_seen=old, created_at=old)
         User.objects.update(last_login=old)
         self.assertNotIn(self.off.chat_profile.pk, list(H._away_since(timezone.now()).values_list("pk", flat=True)))
+
+
+class AllFileTypesTests(TestCase):
+    """Owner (Dec 2026): "support all the image and files like Telegram, I don't want to meet this issue again"."""
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.a = client_user("09170000001", "Ana Cruz", "ana")
+        self.b = client_user("09170000002", "Ben Reyes", "ben")
+        self.d = S.direct_conversation(self.a, self.b)
+        self.client.force_login(self.a)
+
+    def send(self, **data):
+        from django.core.cache import cache
+        cache.clear()                                  # the 30-a-minute send limit is not what these tests are about
+        return self.client.post(reverse("chat_api_send", args=[self.d.pk]), data)
+
+    def pic(self, fmt, mode="RGB", size=(40, 30), **save):
+        import io
+        from PIL import Image
+        im = Image.new(mode, size, (10, 36, 112, 128) if mode == "RGBA" else ((10, 36, 112) if mode in ("RGB",) else 7))
+        buf = io.BytesIO()
+        if fmt == "HEIF":
+            import pillow_heif
+            pillow_heif.from_pillow(im.convert("RGB")).save(buf, format="HEIF")
+        else:
+            im.save(buf, format=fmt, **save)
+        return buf.getvalue()
+
+    def test_every_photo_type_arrives_as_a_photo(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        cases = [("a.jpg", self.pic("JPEG")), ("a.png", self.pic("PNG", "RGBA")), ("a.webp", self.pic("WEBP")),
+                 ("a.gif", self.pic("GIF", "P")), ("a.bmp", self.pic("BMP")), ("a.tiff", self.pic("TIFF", "I;16")),
+                 ("a.avif", self.pic("AVIF")), ("a.ico", self.pic("ICO", size=(32, 32))), ("cmyk.jpg", self.pic("JPEG", "CMYK")),
+                 ("IMG_1.HEIC", self.pic("HEIF")), ("gray.png", self.pic("PNG", "L")), ("a.jp2", self.pic("JPEG2000")),
+                 ("a.tga", self.pic("TGA"))]
+        for name, data in cases:
+            r = self.send(image=SimpleUploadedFile(name, data, content_type="application/octet-stream"))
+            self.assertEqual(r.status_code, 200, (name, r.content))
+            self.assertEqual(r.json()["message"]["kind"], "IMAGE", name)
+
+    def test_transparent_png_stays_transparent_and_gif_stays_animated(self):
+        import io
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        m = self.send(image=SimpleUploadedFile("logo.png", self.pic("PNG", "RGBA"))).json()["message"]
+        with Message.objects.get(pk=m["id"]).image.open() as f:
+            self.assertEqual(Image.open(f).mode, "RGBA")
+        frames = [Image.new("RGB", (60, 40), c) for c in ((255, 0, 0), (0, 255, 0), (0, 0, 255))]
+        buf = io.BytesIO()
+        frames[0].save(buf, format="GIF", save_all=True, append_images=frames[1:], duration=120, loop=0)
+        m = self.send(image=SimpleUploadedFile("fun.gif", buf.getvalue())).json()["message"]
+        with Message.objects.get(pk=m["id"]).image.open() as f:
+            im = Image.open(f)
+            self.assertTrue(getattr(im, "is_animated", False))
+            self.assertEqual(im.n_frames, 3)
+
+    def test_not_a_picture_is_sent_as_a_file(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>'
+        r = self.send(image=SimpleUploadedFile("logo.svg", svg, content_type="image/svg+xml"), body="our logo")
+        self.assertEqual(r.json()["message"]["kind"], "FILE")
+        self.assertEqual(Message.objects.filter(conversation=self.d).last().body, "our logo")     # caption kept
+
+    def test_any_file_type_but_programs(self):
+        import io
+        import zipfile
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        ok = [("Report 2026.pdf", b"%PDF-1.4 x"), ("notes.txt", b"hello"), ("list.csv", b"a,b\n1,2"),
+              ("photos.zip", self._zip({"a.txt": "x"})), ("clip.mp4", b"\x00\x00\x00\x18ftypmp42"), ("song.mp3", b"ID3\x03"),
+              ("old.doc", b"\xd0\xcf\x11\xe0xxxx"), ("deck.key", b"anything"), ("README", b"no extension"),
+              ("contract.docx", self._zip({"word/document.xml": "<w/>"})), ("café menu.odt", b"PK\x03\x04odt")]
+        for name, data in ok:
+            r = self.send(kind="FILE", file=SimpleUploadedFile(name, data))
+            self.assertEqual(r.status_code, 200, (name, r.content))
+            self.assertEqual(r.json()["message"]["file_name"], name)
+        bad = [("setup.exe", b"MZ\x90\x00"), ("invoice.pdf", b"MZ\x90\x00"), ("page.html", b"<html>"),
+               ("app.apk", b"PK\x03\x04"), ("bonus.zip", self._zip({"AndroidManifest.xml": "x", "classes.dex": "x"})),
+               ("run.bat", b"echo"), ("empty.pdf", b"")]
+        for name, data in bad:
+            r = self.send(kind="FILE", file=SimpleUploadedFile(name, data))
+            self.assertEqual(r.status_code, 400, name)
+        big = SimpleUploadedFile("big.zip", b"0")
+        big.size = S.MAX_FILE + 1
+        with self.assertRaisesMessage(ValueError, "up to 50 MB"):
+            S.check_file(big)
+
+    def _zip(self, files):
+        import io
+        import zipfile
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            for n, t in files.items():
+                z.writestr(n, t)
+        return buf.getvalue()
+
+    def test_private_storage_gets_safe_type_and_real_name(self):
+        from unittest import mock
+        from chat import storage as ST
+        env = {"CHAT_S3_ENDPOINT": "https://sgp1.digitaloceanspaces.com", "CHAT_S3_REGION": "sgp1",
+               "CHAT_S3_BUCKET": "loan-chat", "CHAT_S3_KEY": "KEY", "CHAT_S3_SECRET": "SECRET"}
+        with mock.patch.dict("os.environ", env):
+            ST._s3 = None
+            st = ST._s3_storage()
+
+            class F:
+                content_type = "text/html"         # what a sender's browser claims
+                disposition = S.file_disposition("Résumé.txt", "txt")
+            p = st._get_write_parameters("chat_files/abc.txt", F())
+            self.assertEqual(p["ContentType"], "text/plain")
+            self.assertIn("filename*=UTF-8''R%C3%A9sum%C3%A9.txt", p["ContentDisposition"])
+            self.assertNotIn("ContentEncoding", st._get_write_parameters("chat_files/abc.gz", F()))
+            self.assertTrue(S.file_disposition("a.zip", "zip").startswith("attachment"))
+        ST._s3 = None

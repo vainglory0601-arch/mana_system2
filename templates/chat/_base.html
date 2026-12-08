@@ -40,6 +40,7 @@ html body select,html body textarea,html body a{
   --ch-bg:#f9fafb;--ch-field:#F4F6FB;--ch-float:0 20px 40px -10px rgba(0,0,0,.1);
   --ch-ease:cubic-bezier(.22,1,.36,1);
   /* surfaces and text that change at night */
+  --ch-media-bg:#0B1220;--ch-fi-zip:#7c3aed;--ch-fi-vid:#db2777;--ch-fi-aud:#0891b2;--ch-fi-img:#059669;--ch-fi-txt:#475569;--ch-fi-file:#64748b;
   --ch-shell:#e5e7eb;--ch-card:#fff;--ch-hover:#f8fafc;--ch-soft:#eef0f4;--ch-skel:#eceef1;--ch-off:#d1d5db;
   --ch-pri-ink:#0A2470;--ch-grad:linear-gradient(135deg,#0A2470,#061A4F);--ch-check:#0A2470;--ch-link:#2563EB;
   --ch-gold-bg:#FEF6DD;--ch-warm:#FFFBEB;--ch-warm-line:#fde68a;--ch-mark:#FEF3C7;--ch-chip-line:#c7d2e8;--ch-dash:#bfd0f5;
@@ -316,12 +317,13 @@ window.CH = (function(){
   /* phones: shrink big photos before upload (max 1600px JPEG) */
   function shrink(file){
     return new Promise(function(res){
-      if(!/^image\//.test(file.type)||file.size<900*1024){ res(file); return; }
+      /* only plain photos: GIF / PNG / WebP may be animated or see-through, and the server makes them small anyway */
+      if(!/^image\/(jpeg|jpg|pjpeg|heic|heif|bmp|tiff)$/.test(file.type)||file.size<900*1024){ res(file); return; }
       var img=new Image(), url=URL.createObjectURL(file);
       img.onload=function(){
         var m=1600, s=Math.min(1,m/Math.max(img.width,img.height)), c=document.createElement('canvas');
         c.width=Math.round(img.width*s); c.height=Math.round(img.height*s); c.getContext('2d').drawImage(img,0,0,c.width,c.height);
-        c.toBlob(function(b){ URL.revokeObjectURL(url); res(b?new File([b],'photo.jpg',{type:'image/jpeg'}):file); },'image/jpeg',.85);
+        c.toBlob(function(b){ URL.revokeObjectURL(url); res(b?new File([b],(file.name||'photo').replace(/\.[^.]*$/,'')+'.jpg',{type:'image/jpeg'}):file); },'image/jpeg',.85);
       };
       img.onerror=function(){ URL.revokeObjectURL(url); res(file); };
       img.src=url;

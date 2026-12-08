@@ -89,6 +89,14 @@ html #chRoot .rm-in:focus{border-color:var(--ch-pri-ink)!important;background:va
 .rm-msg.is-mine .rm-file{background:var(--ch-grad);border-color:transparent;color:#fff!important;}
 .rm-file .rm-fi{width:40px;height:40px;border-radius:12px;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:18px;color:#fff;background:#dc2626;}
 .rm-file .rm-fi.is-doc{background:#2563eb;}.rm-file .rm-fi.is-xls{background:#16a34a;}.rm-file .rm-fi.is-ppt{background:#ea580c;}
+.rm-file .rm-fi.is-zip{background:var(--ch-fi-zip);}.rm-file .rm-fi.is-vid{background:var(--ch-fi-vid);}.rm-file .rm-fi.is-aud{background:var(--ch-fi-aud);}
+.rm-file .rm-fi.is-img{background:var(--ch-fi-img);}.rm-file .rm-fi.is-txt{background:var(--ch-fi-txt);}.rm-file .rm-fi.is-file{background:var(--ch-fi-file);}
+.rm-media{display:flex;flex-direction:column;gap:6px;width:min(280px,68vw);}
+.rm-media video{display:block;width:100%;max-height:min(52vh,380px);border-radius:16px;background:var(--ch-media-bg);}
+.rm-media audio{display:block;width:100%;height:44px;}
+.rm-media .rm-file{min-width:0;max-width:none;}
+.rm-ph-img img[hidden]{display:none;}
+.rm-ph-img.is-noprev{min-height:120px;align-items:center;padding:18px;text-align:center;color:var(--ch-mut2);font-size:14px;font-weight:600;}
 .rm-file > span:not(.rm-fi){display:block;min-width:0;flex:1;}
 .rm-file b{display:block;font-size:13.5px;line-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .rm-file small{display:block;font-size:11.5px;opacity:.7;}
@@ -409,7 +417,7 @@ html #chRoot .rm-callnote{min-height:64px;height:auto;margin-bottom:14px;padding
 <form class="rm-bar" id="rmForm" autocomplete="off" {% if not can_send %}hidden{% endif %}>
   {% if can_media or conv.kind == 'SUPPORT' %}<button type="button" class="rm-att" id="rmPlus" aria-label="Photo, file, sticker and more" aria-haspopup="dialog">{% icon "plus" %}</button>{% endif %}
   <input type="file" accept="image/*" id="rmFile" hidden>
-  <input type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.pptx,application/pdf" id="rmDoc" hidden>
+  <input type="file" id="rmDoc" hidden>
   <textarea class="rm-in" id="rmIn" rows="1" maxlength="2000" placeholder="{% if data.slow %}Message · slow mode {{ data.slow }} s{% else %}Write a message…{% endif %}" aria-label="Message"></textarea>
   <button type="button" class="rm-emo" id="rmEmoB" aria-label="Emoji" aria-expanded="false" aria-controls="rmEmoji">{% icon "face-smile" %}</button>
   <button class="rm-send" id="rmSend" type="submit" aria-label="Send" hidden>{% icon "send" %}</button>
@@ -467,7 +475,7 @@ html #chRoot .rm-callnote{min-height:64px;height:auto;margin-bottom:14px;padding
   <div class="rm-panel">
     <div class="rm-handle"></div>
     <h3 id="rmPhotoT">Send photo</h3>
-    <div class="rm-ph-img"><img id="rmPhotoImg" alt="Photo to send"></div>
+    <div class="rm-ph-img"><img id="rmPhotoImg" alt="Photo to send"><span id="rmPhotoNo" hidden>This browser cannot show a preview of this photo.<br>It will still be sent.</span></div>
     <textarea class="ch-in rm-ph-cap" id="rmPhotoCap" rows="1" maxlength="2000" placeholder="Add a caption…" aria-label="Caption"></textarea>
     <div class="rm-row2"><button type="button" class="ch-btn is-line" data-no>Cancel</button><button type="button" class="ch-btn" data-yes>{% icon "send" %}Send</button></div>
   </div>
@@ -531,7 +539,8 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
     del:'{% url "chat_api_delete" conv.pk %}',fwd:'{% url "chat_api_forward" conv.pk %}',find:'{% url "chat_api_search" conv.pk %}',targets:'{% url "chat_api_targets" %}'};
   var IC={check:'{% icon "check" %}',dbl:'{% icon "check-double" %}',phone:'{% icon "phone" %}',slash:'{% icon "phone-slash" %}',clock:'{% icon "clock" %}',
     play:'{% icon "play" %}',pause:'{% icon "pause" %}',pdf:'{% icon "file-pdf" %}',doc:'{% icon "file-word" %}',xls:'{% icon "file-excel" %}',
-    ppt:'{% icon "file-ppt" %}',file:'{% icon "file" %}',dl:'{% icon "download" %}',pin:'{% icon "pin" %}',reply:'{% icon "reply" %}',
+    ppt:'{% icon "file-ppt" %}',file:'{% icon "file" %}',zip:'{% icon "file-zipper" %}',vid:'{% icon "file-video" %}',aud:'{% icon "file-audio" %}',
+    img:'{% icon "file-image" %}',txt:'{% icon "file-lines" %}',dl:'{% icon "download" %}',pin:'{% icon "pin" %}',reply:'{% icon "reply" %}',
     more:'{% icon "more" %}',copy:'{% icon "copy" %}',pen:'{% icon "pen-line" %}',fwd:'{% icon "forward" %}',trash:'{% icon "trash" %}',
     send:'{% icon "send" %}',ok:'{% icon "check" %}',robot:'{% icon "robot" %}',hourglass:'{% icon "hourglass" %}',
     chat:'{% icon "comments" %}',phoneback:'{% icon "phone-back" %}',user:'{% icon "user" %}',crown:'{% icon "crown" %}',ban:'{% icon "ban" %}',
@@ -543,6 +552,15 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
   var reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches, SMOOTH=reduce?'auto':'smooth';
   function size(n){ return n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB'; }
   function mmss(s){ s=Math.max(0,Math.round(s)); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); }
+  var PLAY_V=/^(mp4|m4v|webm|mov)$/, PLAY_A=/^(mp3|m4a|aac|wav|ogg|oga|opus|flac)$/;
+  function fileExt(n){ n=String(n||''); var i=n.lastIndexOf('.'); return i>0?n.slice(i+1).toLowerCase():''; }
+  function fileKind(e){
+    if(e==='pdf') return 'pdf'; if(/^(docx?|odt|rtf|pages|dotx?)$/.test(e)) return 'doc'; if(/^(xlsx?|ods|csv|numbers|xlsm)$/.test(e)) return 'xls';
+    if(/^(pptx?|odp|key|ppsx?)$/.test(e)) return 'ppt'; if(/^(zip|rar|7z|tar|gz|tgz|bz2|xz|zst)$/.test(e)) return 'zip';
+    if(/^(mp4|m4v|webm|mov|avi|mkv|3gp|wmv|flv|mpe?g|ts)$/.test(e)) return 'vid'; if(/^(mp3|m4a|aac|wav|ogg|oga|opus|flac|amr|wma|aiff?)$/.test(e)) return 'aud';
+    if(/^(jpe?g|png|gif|webp|heic|heif|avif|bmp|tiff?|svg|psd|ai|eps|raw|dng|cr2|cr3|nef|arw|orf|rw2|ico)$/.test(e)) return 'img';
+    if(/^(txt|md|json|xml|log|ini|yaml|yml)$/.test(e)) return 'txt'; return 'file';
+  }
   function richHtml(m){
     if(m.kind==='STICKER'){ var s=STK[m.body]||['🙂','',''];
       return '<div class="rm-stk'+(s[2]==='gold'?' is-gold':'')+'" role="img" aria-label="Sticker: '+CH.esc(s[1])+'"><span>'+s[0]+'</span><b>'+CH.esc(s[1])+'</b></div>'; }
@@ -550,9 +568,13 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
       return '<div class="rm-voice" data-src="'+CH.esc(m.file||'')+'" data-dur="'+(m.duration||0)+'"><button type="button" class="rm-play" aria-label="Play voice message">'+IC.play+'</button>'+
         '<span class="rm-track"><i></i></span><time>'+mmss(m.duration||0)+'</time></div>'; }
     if(m.kind==='FILE'){
-      var ext=(m.file_name||'').split('.').pop().toLowerCase(), k=ext==='pdf'?'pdf':(/^docx?$/.test(ext)?'doc':(/^xlsx?$/.test(ext)?'xls':(ext==='pptx'?'ppt':'file')));
-      return '<a class="rm-file" href="'+CH.esc(m.file||'#')+'" target="_blank" rel="noopener" download="'+CH.esc(m.file_name||'file')+'"><span class="rm-fi is-'+k+'">'+IC[k]+'</span>'+
-        '<span><b>'+CH.esc(m.file_name||'File')+'</b><small>'+(m.pending?'Sending…':ext.toUpperCase()+' · '+size(m.file_size||0))+'</small></span>'+IC.dl+'</a>'; }
+      var ext=fileExt(m.file_name), k=fileKind(ext);
+      var card='<a class="rm-file" href="'+CH.esc(m.file||'#')+'" target="_blank" rel="noopener" download="'+CH.esc(m.file_name||'file')+'"><span class="rm-fi is-'+k+'">'+IC[k]+'</span>'+
+        '<span><b>'+CH.esc(m.file_name||'File')+'</b><small>'+(m.pending?'Sending…':(ext?ext.toUpperCase()+' · ':'')+size(m.file_size||0))+'</small></span>'+IC.dl+'</a>';
+      /* videos and music play right in the chat (Telegram style); the card under it saves the file */
+      if(m.file&&!m.pending&&PLAY_V.test(ext)) return '<div class="rm-media"><video data-mid="'+m.id+'" controls playsinline preload="metadata" src="'+CH.esc(m.file)+'#t=0.1"></video>'+card+'</div>';
+      if(m.file&&!m.pending&&PLAY_A.test(ext)) return '<div class="rm-media"><audio data-mid="'+m.id+'" controls preload="none" src="'+CH.esc(m.file)+'"></audio>'+card+'</div>';
+      return card; }
     if(m.kind==='LOCATION'){
       var p=String(m.body||'').split(','), url='https://www.google.com/maps?q='+encodeURIComponent(p[0]+','+p[1]);
       return '<a class="rm-loc" href="'+url+'" target="_blank" rel="noopener"><span class="rm-loc-map">'+IC.pin+'</span><span class="rm-loc-t"><span><b>Location shared</b><small>Accurate to about '+(+p[2]||0)+' m</small></span><em>Open map</em></span></a>'; }
@@ -603,7 +625,15 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
     return '<button type="button" class="rm-q'+(solo?' is-solo':'')+(q.gone?' is-gone':'')+'"'+(q.gone?'':' data-jump="'+q.id+'"')+'>'+
       (q.gone?'':'<b>'+CH.esc(q.who||'Message')+'</b>')+CH.esc(q.text)+'</button>';
   }
+  var renderLater=false;
+  function fullVideo(){
+    var f=document.fullscreenElement||document.webkitFullscreenElement; if(f&&list.contains(f)) return true;
+    return Array.prototype.some.call(list.querySelectorAll('video'),function(v){ return v.webkitDisplayingFullscreen; });
+  }
+  ['fullscreenchange','webkitfullscreenchange'].forEach(function(ev){ document.addEventListener(ev,function(){ if(renderLater&&!fullVideo()){ renderLater=false; render(); } }); });
+  list.addEventListener('webkitendfullscreen',function(){ setTimeout(function(){ if(renderLater&&!fullVideo()){ renderLater=false; render(); } },0); },true);
   function render(){
+    if(fullVideo()){ renderLater=true; return; }      /* a new message must not throw you out of a full-screen video */
     var html='', prevDay='', prevSender=null, lastBot=0;
     msgs.forEach(function(m){ if(m.bot&&!m.pending) lastBot=m.id; });
     msgs.forEach(function(m){
@@ -649,7 +679,10 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
         '<button type="button" data-hv="more" aria-label="More">'+IC.more+'</button></span>';
       html+='</div>';
     });
+    var keepM={};       /* a video / song that was started keeps playing (same element is put back) */
+    Array.prototype.forEach.call(list.querySelectorAll('video[data-mid],audio[data-mid]'),function(v){ if(!v.paused||v.currentTime>0) keepM[v.dataset.mid]=v; });
     list.innerHTML=html;
+    Object.keys(keepM).forEach(function(id){ var n=list.querySelector('[data-mid="'+id+'"]'); if(n&&n.tagName===keepM[id].tagName) n.parentNode.replaceChild(keepM[id],n); });
     /* News-style: only rows that just arrived rise in */
     Object.keys(animate).forEach(function(id){ var el=list.querySelector('[data-id="'+id+'"]'); CH.rise(el);
       if(el&&animate[id]<0) el.style.animationDelay=animate[id]+'ms'; }); animate={};
@@ -823,7 +856,7 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
     var q=e.target.closest('[data-jump]'); if(q){ e.preventDefault(); jump(q.dataset.jump); return; }
     var hv=e.target.closest('[data-hv]');
     if(hv){ var m=msgOf(hv); if(hv.dataset.hv==='reply') startCtx('reply',m); else { var r=hv.getBoundingClientRect(); openActions(m,r.left,r.bottom+4); } return; }
-    if(mouse||e.target.closest('a,button,audio')) return;
+    if(mouse||e.target.closest('a,button,audio,video')) return;
     if(!e.target.closest('.rm-b,.rm-cap,.rm-stk,.rm-voice,.rm-file,.rm-loc')) return;
     var m2=msgOf(e.target); if(m2&&!m2.pending) openActions(m2);
   });
@@ -1079,11 +1112,15 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
   });
   /* send-photo window (Telegram style): preview + caption; what you had typed becomes the caption */
   var phBox=document.getElementById('rmPhoto'), phCap=document.getElementById('rmPhotoCap'), phImg=document.getElementById('rmPhotoImg'), phAt=0, phUrl='';
+  phImg.addEventListener('error',function(){ if(!phImg.getAttribute('src')) return;     /* e.g. HEIC in Chrome: the server still opens it */
+    phImg.hidden=true; document.getElementById('rmPhotoNo').hidden=false; phImg.parentNode.classList.add('is-noprev'); });
   function takePhoto(f){
     if(!CAN_MEDIA){ CH.toast('Only admins can send photos here.'); return; }
+    /* not a picture the chat can show (SVG, camera RAW, very large): send it as a file, like Telegram */
+    if(!isPhoto(f)) { sendDoc(f); return; }
     if(ctx&&ctx.kind==='edit') endCtx();
     CH.shrink(f).then(function(s){
-      photo=s; if(phUrl) URL.revokeObjectURL(phUrl); phUrl=URL.createObjectURL(s); phImg.src=phUrl;
+      photo=s; if(phUrl) URL.revokeObjectURL(phUrl); phUrl=URL.createObjectURL(s); phImg.hidden=false; document.getElementById('rmPhotoNo').hidden=true; phImg.parentNode.classList.remove('is-noprev'); phImg.src=phUrl;
       phCap.value=input.value; input.value=''; grow(); ready(); emoOpen(false);
       phBox.classList.add('is-open'); phAt=Date.now(); if(mouse) phCap.focus({preventScroll:true});
     });
@@ -1107,8 +1144,8 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
   fileIn.addEventListener('change',function(){ var f=fileIn.files[0]; fileIn.value=''; if(f) takePhoto(f); });
   /* paste a screenshot / photo (Ctrl+V) */
   input.addEventListener('paste',function(e){
-    var f=e.clipboardData&&Array.prototype.find.call(e.clipboardData.files||[],function(x){ return /^image\//.test(x.type); });
-    if(f){ e.preventDefault(); takePhoto(f); }
+    var fs=e.clipboardData&&e.clipboardData.files||[], f=fs[0];
+    if(f){ e.preventDefault(); if(isPhoto(f)) takePhoto(f); else sendDoc(f); }
   });
   var tmp=0;
   function deliver(m){
@@ -1136,7 +1173,7 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
       }).catch(function(){ Object.assign(m,old); render(); CH.toast('No connection. Please try again.'); });
       return;
     }
-    var fd=new FormData(); fd.append('body',body); if(photo) fd.append('image',photo,'photo.jpg');
+    var fd=new FormData(); fd.append('body',body); if(photo) fd.append('image',photo,photo.name||'photo.jpg');
     var rp=replyOf(); if(rp) fd.append('reply_to',rp.id);
     var m2={id:++tmp,pending:true,mine:true,kind:photo?'IMAGE':'TEXT',body:body,at:new Date().toISOString(),fd:fd,reply:rp,
            image:photo?URL.createObjectURL(photo):''};
@@ -1153,11 +1190,21 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
     var m=Object.assign({id:++tmp,pending:true,mine:true,kind:kind,body:'',at:new Date().toISOString(),fd:fd,reply:rp},preview||{});
     m.t0=performance.now(); msgs.push(m); animate['p'+m.id]=1; unreadFrom=0; render(); toBottom(); deliver(m);
   }
+  /* files: anything up to {{ max_file_mb }} MB except program / app files (the server checks the same) */
+  var BLOCKED=('{{ blocked_ext }}').split(','), MAX_FILE={{ max_file_mb }}*1048576;
+  function isPhoto(f){
+    var e=fileExt(f.name);
+    if(/^(svg|svgz)$/.test(e)||f.type==='image/svg+xml') return false;
+    if(f.size>25*1048576) return false;
+    return /^image\//.test(f.type)||/^(jpe?g|png|gif|webp|heic|heif|avif|bmp|tiff?|ico|jfif|jp2)$/.test(e);
+  }
   function sendDoc(f){
     if(!CAN_MEDIA){ CH.toast('Only admins can send files here.'); return; }
-    if(!/\.(pdf|docx?|xlsx?|pptx)$/i.test(f.name)){ CH.toast('Only PDF, Word, Excel or PowerPoint files.'); return; }
-    if(f.size>10*1024*1024){ CH.toast('Files can be up to 10 MB.'); return; }
-    sendRich('FILE',{file:f},{file_name:f.name,file_size:f.size});
+    var e=fileExt(f.name);
+    if(e&&BLOCKED.indexOf(e)>-1){ CH.toast('For everyone\'s safety, program and app files (.'+e+') cannot be sent.'); return; }
+    if(!f.size){ CH.toast('This file is empty.'); return; }
+    if(f.size>MAX_FILE){ CH.toast('Files can be up to {{ max_file_mb }} MB.'); return; }
+    sendRich('FILE',{file:f},{file_name:f.name||'file',file_size:f.size});
   }
 
   /* emoji */
@@ -1201,7 +1248,7 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
     app.addEventListener('drop',function(e){
       dragN=0; drop.classList.remove('is-on'); if(!e.dataTransfer||!e.dataTransfer.files.length) return; e.preventDefault();
       var f=e.dataTransfer.files[0];
-      if(/^image\//.test(f.type)) takePhoto(f); else sendDoc(f);
+      if(isPhoto(f)) takePhoto(f); else sendDoc(f);
       if(e.dataTransfer.files.length>1) CH.toast('One file at a time.');
     });
   }

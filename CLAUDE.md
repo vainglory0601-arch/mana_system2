@@ -109,12 +109,17 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   TURN server (open item below).
 - Message kinds: text, photo, **voice message** (recorded in the page as 16 kHz mono **MP3**, 32 kbps ≈ 4 KB/s, with the
   vendored lamejs 1.2.1 `static/chat/vendor/lame.min.js` (LGPL, licence file next to it), loaded on first mic press;
-  WAV fallback; `services.check_voice` reads both, 1 s – 2 min), **file** (PDF / Word / Excel / PowerPoint only, 10 MB,
-  extension + first-bytes check, stored under a random name, original name shown), **sticker** (`services.STICKERS`, drawn
+  WAV fallback; `services.check_voice` reads both, 1 s – 2 min), **file** (owner, Dec 2026: "all files like Telegram": any type up to 50 MB, `services.check_file`; only program / app
+  files are refused, `BLOCKED_EXT` plus first-bytes checks for a renamed .exe / ELF / Mach-O / .apk-in-a-zip; stored under a random
+  name, original name shown; on the private Space the type comes from our extension, never the browser, and `file_disposition`
+  gives the real name, only PDF / pictures / video / music open in the browser; mp4 / webm / mov play in the bubble and
+  mp3 / m4a / wav / ogg / flac get a player; a playing video survives redraws and a new message never ends full screen), **sticker** (`services.STICKERS`, drawn
   in navy / gold), **location** (Support chat only, Google Maps link, no map service needed). Photos are saved at 1280 px
   WebP plus a 480 px preview (`Message.thumb`, shown in bubbles; tap opens the full photo) and `image_size`.
-  HEIC / HEIF photos (iPhone, Mac, Samsung; Chrome cannot shrink them in the page) are opened on the server by `pillow-heif`
-  (registered in `accounts/views.py`); a file that is not a photo gets a plain reason instead of only "Not sent".
+  Every photo type opens on the server (`chat/media.py`: JPEG, PNG, WebP, GIF, HEIC / HEIF via `pillow-heif`, AVIF, BMP, TIFF incl.
+  16-bit, ICO, JPEG 2000, TGA …; transparency kept; animated GIF / WebP stay animated, 480 px, 300 frames); anything that is
+  not a picture (SVG, camera RAW, over 25 MB) is sent as a file instead (`NotAPhoto`), caption after it. The page only shrinks
+  plain JPEG / HEIC / BMP / TIFF (never GIF / PNG / WebP) and shows "cannot show a preview" when the browser cannot draw it.
 - Storage and cost plan (owner, Dec 2026; site runs on DigitalOcean): `chat/storage.HybridStorage`. When the server has
   `CHAT_S3_ENDPOINT` (e.g. `https://sgp1.digitaloceanspaces.com`), `CHAT_S3_REGION` (`sgp1`), `CHAT_S3_BUCKET`,
   `CHAT_S3_KEY`, `CHAT_S3_SECRET`, new chat photos / voice / files go to that **private** Space (names start with `s3/`,
