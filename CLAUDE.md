@@ -113,6 +113,8 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   extension + first-bytes check, stored under a random name, original name shown), **sticker** (`services.STICKERS`, drawn
   in navy / gold), **location** (Support chat only, Google Maps link, no map service needed). Photos are saved at 1280 px
   WebP plus a 480 px preview (`Message.thumb`, shown in bubbles; tap opens the full photo) and `image_size`.
+  HEIC / HEIF photos (iPhone, Mac, Samsung; Chrome cannot shrink them in the page) are opened on the server by `pillow-heif`
+  (registered in `accounts/views.py`); a file that is not a photo gets a plain reason instead of only "Not sent".
 - Storage and cost plan (owner, Dec 2026; site runs on DigitalOcean): `chat/storage.HybridStorage`. When the server has
   `CHAT_S3_ENDPOINT` (e.g. `https://sgp1.digitaloceanspaces.com`), `CHAT_S3_REGION` (`sgp1`), `CHAT_S3_BUCKET`,
   `CHAT_S3_KEY`, `CHAT_S3_SECRET`, new chat photos / voice / files go to that **private** Space (names start with `s3/`,

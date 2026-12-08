@@ -1273,6 +1273,21 @@ class StorageAndCleanupTests(TestCase):
         with row.image.open() as f:
             self.assertLessEqual(max(Image.open(f).size), 1280)
 
+    def test_heic_photo_from_iphone_or_mac_sends(self):
+        """Owner (Dec 2026, "Not sent · tap to retry"): Chrome cannot shrink HEIC photos in the page, so the server opens them."""
+        import io
+        import pillow_heif
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        buf = io.BytesIO()
+        pillow_heif.from_pillow(Image.new("RGB", (64, 48), (10, 36, 112))).save(buf, format="HEIF")
+        r = self.send(self.d, image=SimpleUploadedFile("IMG_0001.HEIC", buf.getvalue(), content_type="image/heic"))
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertTrue(r.json()["message"]["image"])
+        r = self.send(self.d, image=SimpleUploadedFile("photo.jpg", b"not a photo", content_type="image/jpeg"))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("could not be opened", r.json()["error"])
+
     def test_mp3_voice_is_accepted(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
         # MPEG-2 layer III, 32 kbps, 16 kHz frame header; 3 s at 32 kbps = 12,000 bytes

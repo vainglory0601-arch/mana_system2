@@ -14,6 +14,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
+from PIL import Image, UnidentifiedImageError
 
 from push import notify as push_notify
 
@@ -389,6 +390,12 @@ def api_send(request, conv_id):
         try:
             photo, thumb, size = _photo_and_preview(img)
             m = S.post(conv, request.user, Message.IMAGE, body[:S.MAX_BODY], image=photo, thumb=thumb, image_size=size)
+        except (ValueError, UnidentifiedImageError, Image.DecompressionBombError) as e:      # the file itself: tell the client why
+            from .storage import note_problem
+            note_problem(f"A photo was refused: {type(e).__name__}: {str(e)[:300]} (type {img.content_type}, {img.size} bytes)")
+            text = str(e) if isinstance(e, ValueError) and "large" in str(e) else \
+                "This photo could not be opened. Please send a JPG or PNG photo, or take a screenshot of it and send that."
+            return JsonResponse({"ok": False, "error": text}, status=400)
         except Exception as e:
             from .storage import note_problem
             note_problem(f"A photo could not be sent: {type(e).__name__}: {str(e)[:300]}")
