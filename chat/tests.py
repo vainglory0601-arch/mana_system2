@@ -372,7 +372,9 @@ def _wav(seconds=2, rate=16000):
 class RichMessageTests(TestCase):
     def setUp(self):
         from django.core.cache import cache
+        from chat import storage as ST
         cache.clear()
+        ST._down_until = 0.0
         self.a = client_user("09170000001", "Ana Cruz", "ana")
         self.b = client_user("09170000002", "Ben Reyes", "ben")
         self.d = S.direct_conversation(self.a, self.b)
@@ -1419,6 +1421,27 @@ class StorageAndCleanupTests(TestCase):
             self.assertEqual(hs.url("s3/chat_files/a.pdf"), link)          # reused from the cache
             # older files keep opening from where they were saved
             self.assertNotIn("digitaloceanspaces", hs.url("chat_files/old.pdf"))
+        ST._s3 = None
+
+    def test_broken_space_falls_back_skips_for_a_while_and_shows_the_reason(self):
+        """Owner (Dec 2026, "we can not send image"): a refusing or hanging Space must never stop photos; after one failure
+        this process skips the Space for a while, and the Storage page shows the last problem."""
+        from unittest import mock
+        from django.core.files.base import ContentFile
+        from chat import storage as ST
+        from chat.models import Housekeeping
+        env = {"CHAT_S3_ENDPOINT": "https://sgp1.digitaloceanspaces.com", "CHAT_S3_REGION": "sgp1",
+               "CHAT_S3_BUCKET": "loan-chat", "CHAT_S3_KEY": "KEY", "CHAT_S3_SECRET": "SECRET"}
+        with mock.patch.dict("os.environ", env):
+            ST._s3 = None
+            hs = ST.attachment_storage()
+            with mock.patch("storages.backends.s3.S3Storage.save", side_effect=OSError("timed out")) as save:
+                self.assertFalse(hs.save("chat_files/a.pdf", ContentFile(b"x")).startswith("s3/"))
+                self.assertFalse(hs.save("chat_files/b.pdf", ContentFile(b"y")).startswith("s3/"))
+                self.assertEqual(save.call_count, 1)                    # the second file did not wait on the Space
+            self.assertIn("DigitalOcean Spaces refused", Housekeeping.objects.get().problem)
+            ST._down_until = 0.0
+        self.assertEqual(ST.signed_url("chat_files/a.pdf"), "")          # settings removed: no crash, no link
         ST._s3 = None
 
 

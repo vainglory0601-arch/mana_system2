@@ -120,8 +120,9 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   the 4-hour window, so every server process gives the same link and phones reuse their cached photo; uploads carry
   `Cache-Control: private, max-age=1 year, immutable`); older files keep opening from Cloudinary / local.
   The endpoint is cleaned (a pasted bucket address `https://<bucket>.sgp1…` loses the bucket part; region taken from it);
-  if an upload to the Space fails, the file goes to the old storage instead (never a lost photo) and the Storage page shows
-  a red box with the reason in plain words (test upload every 2 min, "Check connection again"); logs say `[chat storage]`.
+  if an upload to the Space fails, the file goes to the old storage instead (never a lost photo; that server process then skips
+  the Space for 5 min, `DOWN_SECONDS`, and S3 waits are short so a hanging Space never times a photo out) and the Storage page shows
+  a red box with the reason in plain words, plus "Last sending problem" (`Housekeeping.problem`, `storage.note_problem`, kept in the database) (test upload every 2 min, "Check connection again"); logs say `[chat storage]`.
   Never put the keys in code. Chat photos, voice and files are **kept forever by default** (owner: clients scroll back
   like Telegram). The Boss can choose a keep time on the Storage page (`Housekeeping.client_days` / `support_days`,
   0 = forever; 6 months … 5 years); only then `chat/housekeeping.py` removes older media (text stays, bubble says

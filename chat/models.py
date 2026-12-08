@@ -328,6 +328,9 @@ class Housekeeping(models.Model):
     last_run = models.DateTimeField(null=True, blank=True)
     expired_total = models.PositiveIntegerField(default=0)
     alert_gb = models.PositiveIntegerField(default=80)
+    # the last time a photo / voice message / file could not be saved where it should (shown on the Storage page)
+    problem = models.TextField(blank=True, default="")
+    problem_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         # the Boss ticks this per staff account in /admin → Staff accounts (the Boss always has it)

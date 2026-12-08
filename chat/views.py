@@ -378,6 +378,10 @@ def api_send(request, conv_id):
             m = _send_rich(conv, request.user, kind, request)
         except ValueError as e:
             return JsonResponse({"ok": False, "error": str(e)}, status=400)
+        except Exception as e:
+            from .storage import note_problem
+            note_problem(f"A {kind.lower()} message could not be sent: {type(e).__name__}: {str(e)[:300]}")
+            return JsonResponse({"ok": False, "error": "Could not send that. Please try again in a minute."}, status=400)
         if conv.kind == Conversation.SUPPORT:
             SUP.client_text(conv, request.user, m)
         return JsonResponse({"ok": True, "message": S.serialize(_with_reply(m, reply), request.user)})
@@ -386,8 +390,9 @@ def api_send(request, conv_id):
             photo, thumb, size = _photo_and_preview(img)
             m = S.post(conv, request.user, Message.IMAGE, body[:S.MAX_BODY], image=photo, thumb=thumb, image_size=size)
         except Exception as e:
-            print(f"[chat] photo not sent: {type(e).__name__}: {str(e)[:300]}", flush=True)
-            return JsonResponse({"ok": False, "error": "Could not send that photo."}, status=400)
+            from .storage import note_problem
+            note_problem(f"A photo could not be sent: {type(e).__name__}: {str(e)[:300]}")
+            return JsonResponse({"ok": False, "error": "Could not send that photo. Please try again in a minute."}, status=400)
     else:
         if not body:
             return JsonResponse({"ok": False, "error": "Empty message."}, status=400)

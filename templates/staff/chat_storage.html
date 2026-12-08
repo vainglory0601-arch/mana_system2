@@ -53,6 +53,12 @@
       <form method="post">{% csrf_token %}<input type="hidden" name="action" value="check"><button class="sc-btn" type="submit">Check connection again</button></form>
     </div>
     {% endif %}
+    {% if row.problem and row.problem_at %}
+    <div class="stg-conn is-bad stg-prob">
+      <p><b>Last sending problem · {{ row.problem_at|date:"j M Y, H:i" }} ({{ row.problem_at|timesince }} ago)</b><br><small>{{ row.problem }}</small></p>
+      <small>Send a screenshot of this box to your developer if clients say photos, voice messages or files do not send.</small>
+    </div>
+    {% endif %}
   </div>
   <div class="stg-grid">
     <div class="sc-card stg-card"><span>Messages</span><b>{{ u.total.messages|intcomma }}</b><small>+{{ u.month.messages|intcomma }} this month · database {% if u.db_bytes %}{{ u.db_bytes|filesizeformat }}{% else %}–{% endif %}</small></div>
