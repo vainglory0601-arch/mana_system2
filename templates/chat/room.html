@@ -100,6 +100,11 @@ html #chRoot .rm-in:focus{border-color:var(--ch-pri-ink)!important;background:va
 .rm-file > span:not(.rm-fi){display:block;min-width:0;flex:1;}
 .rm-file b{display:block;font-size:13.5px;line-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .rm-file small{display:block;font-size:11.5px;opacity:.7;}
+.rm-file.is-up{position:relative;}
+.rm-up{display:block;height:4px;margin-top:6px;border-radius:4px;overflow:hidden;background:var(--ch-up-track);}
+.rm-up i{display:block;height:100%;border-radius:4px;background:var(--ch-gold);transform-origin:left center;transform:scaleX(0);transition:transform .25s linear;}
+.rm-upx{flex:none;width:32px;height:32px;border:0;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;color:inherit;background:var(--ch-up-x);}
+@media (prefers-reduced-motion:reduce){.rm-up i{transition:none;}}
 .rm-file > svg{font-size:15px;opacity:.7;}
 .rm-stk{width:132px;padding:14px 10px 12px;border-radius:26px;text-align:center;color:#FCE27A;background:linear-gradient(150deg,#0A2470,#061A4F);
   box-shadow:0 10px 24px -12px rgba(4,14,43,.6);transform:rotate(-2deg);}
@@ -434,7 +439,7 @@ html #chRoot .rm-callnote{min-height:64px;height:auto;margin-bottom:14px;padding
 {% endif %}
 <form class="rm-bar" id="rmForm" autocomplete="off" {% if not can_send %}hidden{% endif %}>
   {% if can_media or conv.kind == 'SUPPORT' %}<button type="button" class="rm-att" id="rmPlus" aria-label="Photo, file, sticker and more" aria-haspopup="dialog">{% icon "plus" %}</button>{% endif %}
-  <input type="file" accept="image/*" id="rmFile" multiple hidden>
+  <input type="file" accept="image/*,video/*" id="rmFile" multiple hidden>
   <input type="file" id="rmDoc" multiple hidden>
   <textarea class="rm-in" id="rmIn" rows="1" maxlength="2000" placeholder="{% if data.slow %}Message · slow mode {{ data.slow }} s{% else %}Write a message…{% endif %}" aria-label="Message"></textarea>
   <button type="button" class="rm-emo" id="rmEmoB" aria-label="Emoji" aria-expanded="false" aria-controls="rmEmoji">{% icon "face-smile" %}</button>
@@ -454,7 +459,7 @@ html #chRoot .rm-callnote{min-height:64px;height:auto;margin-bottom:14px;padding
     <h3><span id="rmSheetT">Send</span><button type="button" id="rmStkBack" hidden>Back</button></h3>
     <div class="rm-opts">
       {% if can_media %}
-      <button type="button" class="rm-opt" data-act="photo"><span class="o-photo">{% icon "image" %}</span>Photo</button>
+      <button type="button" class="rm-opt" data-act="photo"><span class="o-photo">{% icon "image" %}</span>Photo or video</button>
       <button type="button" class="rm-opt" data-act="file"><span class="o-file">{% icon "clip" %}</span>File</button>
       <button type="button" class="rm-opt" data-act="sticker"><span class="o-stk">{% icon "sticker" %}</span>Sticker</button>
       {% endif %}
@@ -554,9 +559,9 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
   var list=document.getElementById('rmList'), scroller=document.getElementById('rmScroll');
   var input=document.getElementById('rmIn'), send=document.getElementById('rmSend'), form=document.getElementById('rmForm');
   var fileIn=document.getElementById('rmFile');
-  var URLS={msgs:'{% url "chat_api_messages" conv.pk %}',send:'{% url "chat_api_send" conv.pk %}',edit:'{% url "chat_api_edit" conv.pk %}',
+  var URLS={msgs:'{% url "chat_api_messages" conv.pk %}',send:'{% url "chat_api_send" conv.pk %}',upload:'{% url "chat_api_upload" conv.pk %}',edit:'{% url "chat_api_edit" conv.pk %}',
     del:'{% url "chat_api_delete" conv.pk %}',fwd:'{% url "chat_api_forward" conv.pk %}',find:'{% url "chat_api_search" conv.pk %}',targets:'{% url "chat_api_targets" %}'};
-  var IC={check:'{% icon "check" %}',dbl:'{% icon "check-double" %}',phone:'{% icon "phone" %}',slash:'{% icon "phone-slash" %}',clock:'{% icon "clock" %}',
+  var IC={x:'{% icon "x" %}',check:'{% icon "check" %}',dbl:'{% icon "check-double" %}',phone:'{% icon "phone" %}',slash:'{% icon "phone-slash" %}',clock:'{% icon "clock" %}',
     play:'{% icon "play" %}',pause:'{% icon "pause" %}',pdf:'{% icon "file-pdf" %}',doc:'{% icon "file-word" %}',xls:'{% icon "file-excel" %}',
     ppt:'{% icon "file-ppt" %}',file:'{% icon "file" %}',zip:'{% icon "file-zipper" %}',vid:'{% icon "file-video" %}',aud:'{% icon "file-audio" %}',
     img:'{% icon "file-image" %}',txt:'{% icon "file-lines" %}',dl:'{% icon "download" %}',pin:'{% icon "pin" %}',reply:'{% icon "reply" %}',
@@ -586,6 +591,10 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
     if(m.kind==='AUDIO'){
       return '<div class="rm-voice" data-src="'+CH.esc(m.file||'')+'" data-dur="'+(m.duration||0)+'"><button type="button" class="rm-play" aria-label="Play voice message">'+IC.play+'</button>'+
         '<span class="rm-track"><i></i></span><time>'+mmss(m.duration||0)+'</time></div>'; }
+    if(m.kind==='FILE'&&m.up){      /* uploading: progress bar + cancel (like Telegram) */
+      var ue=fileExt(m.file_name), uk=fileKind(ue);
+      return '<div class="rm-file is-up"><span class="rm-fi is-'+uk+'">'+IC[uk]+'</span><span><b>'+CH.esc(m.file_name||'File')+'</b><small class="rm-upt">'+upText(m)+'</small>'+
+        '<span class="rm-up"><i style="transform:scaleX('+(m.prog||0)+')"></i></span></span><button type="button" class="rm-upx" data-upx="'+m.id+'" aria-label="Cancel sending">'+IC.x+'</button></div>'; }
     if(m.kind==='FILE'){
       var ext=fileExt(m.file_name), k=fileKind(ext);
       var card='<a class="rm-file" href="'+CH.esc(m.file||'#')+'" target="_blank" rel="noopener" download="'+CH.esc(m.file_name||'file')+'"><span class="rm-fi is-'+k+'">'+IC[k]+'</span>'+
@@ -1298,9 +1307,58 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
     var e=fileExt(f.name);
     if(e&&BLOCKED.indexOf(e)>-1){ CH.toast('For everyone\'s safety, program and app files (.'+e+') cannot be sent.'); return; }
     if(!f.size){ CH.toast('This file is empty.'); return; }
-    if(f.size>MAX_FILE){ CH.toast('Files can be up to {{ max_file_mb }} MB.'); return; }
-    sendRich('FILE',{file:f},{file_name:f.name||'file',file_size:f.size});
+    if(f.size>MAX_BIG){ CH.toast('Files can be up to '+Math.round(MAX_BIG/1073741824)+' GB.'); return; }
+    if(f.size<=SMALL){ sendRich('FILE',{file:f},{file_name:f.name||'file',file_size:f.size}); return; }
+    /* big files and videos: straight from the phone to the private storage, with a progress bar */
+    var rp=replyOf(); if(rp) endCtx();
+    var m={id:++tmp,pending:true,mine:true,kind:'FILE',body:'',at:new Date().toISOString(),reply:rp,file_name:f.name||'file',file_size:f.size,up:true,prog:0};
+    m.retry=function(){ bigUpload(m,f); };
+    m.t0=performance.now(); msgs.push(m); animate['p'+m.id]=1; unreadFrom=0; render(); toBottom();
+    bigUpload(m,f);
   }
+  /* leaving the chat stops an upload that is still running: ask first */
+  window.addEventListener('beforeunload',function(e){ if(msgs.some(function(x){ return x.xhr; })){ e.preventDefault(); e.returnValue=''; return ''; } });
+  var SMALL=4*1048576, MAX_BIG={{ max_big_mb }}*1048576;
+  function upText(m){ var p=m.prog||0; return p>=1?'Finishing…':(p?'Sending '+Math.floor(p*100)+'% · '+size(Math.round(m.file_size*p))+' of '+size(m.file_size):'Preparing…'); }
+  function upPaint(m){
+    var row=list.querySelector('.rm-msg[data-id="p'+m.id+'"]'); if(!row) return;
+    var bar=row.querySelector('.rm-up i'), t=row.querySelector('.rm-upt');
+    if(bar) bar.style.transform='scaleX('+(m.prog||0)+')'; if(t) t.textContent=upText(m);
+  }
+  function upFail(m,msg){
+    m.xhr=null; m.up=false; m.pending=false; m.failed=true; render(); CH.toast(msg||'Could not send the file. Tap it to try again.');
+  }
+  function bigUpload(m,f){
+    m.up=true; m.prog=0; m.failed=false; m.pending=true; m.cancelled=false; render();
+    var fd=new FormData(); fd.append('kind','FILE'); if(m.reply) fd.append('reply_to',m.reply.id);
+    CH.post(URLS.upload,{name:f.name||'file',size:f.size}).then(function(j){
+      if(m.cancelled) return;
+      if(!j.ok){ msgs=msgs.filter(function(x){ return x!==m; }); render(); CH.toast(j.error||'Could not send the file.'); return; }
+      if(!j.direct){                 /* no private storage set up: through the website server (up to 50 MB) */
+        if(f.size>MAX_FILE){ msgs=msgs.filter(function(x){ return x!==m; }); render(); CH.toast('Files can be up to {{ max_file_mb }} MB.'); return; }
+        fd.append('file',f,f.name||'file'); m.fd=fd; m.up=false; m.retry=null; render(); return deliver(m);
+      }
+      var x=new XMLHttpRequest(), last=0; m.xhr=x;
+      x.open('PUT',j.url,true);
+      Object.keys(j.headers).forEach(function(h){ x.setRequestHeader(h,j.headers[h]); });
+      x.upload.onprogress=function(e){ if(!e.lengthComputable) return; m.prog=e.loaded/e.total; var now=Date.now(); if(now-last>120||m.prog>=1){ last=now; upPaint(m); } };
+      x.onload=function(){
+        m.xhr=null; if(m.cancelled) return;
+        if(x.status<200||x.status>=300){ upFail(m,'The storage refused the file ('+x.status+'). Tap it to try again.'); return; }
+        m.prog=1; upPaint(m);
+        fd.append('upload',j.token); m.fd=fd; m.up=false;
+        m.retry=null; deliver(m);    /* a retry now only re-posts the finished upload */
+      };
+      x.onerror=function(){ if(!m.cancelled) upFail(m,'The upload stopped. Check your connection and tap the file to try again.'); };
+      x.send(f);
+    }).catch(function(){ if(!m.cancelled) upFail(m,'No connection. Tap the file to try again.'); });
+  }
+  list.addEventListener('click',function(e){
+    var b=e.target.closest('[data-upx]'); if(!b) return; e.preventDefault(); e.stopPropagation();
+    var m=msgs.find(function(x){ return String(x.id)===b.dataset.upx&&x.up; }); if(!m) return;
+    m.cancelled=true; if(m.xhr) try{ m.xhr.abort(); }catch(x){}
+    msgs=msgs.filter(function(x){ return x!==m; }); render(); CH.toast('Sending cancelled');
+  },true);
 
   /* emoji */
   var EMO=[['😀','😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 😉 😌 😍 🥰 😘 😋 😛 😜 🤪 🤗 🤭 🤔 🤫 😐 😑 😶 🙄 😏 😬 😴 😪 😮 😲 🥺 😢 😭 😤 😠 😡 🤯 😳 🥵 🥶 😱 😨 😰 😥 🤤 😷 🤒 🤕 🥳 😎 🤓 🧐'],
@@ -1476,7 +1534,7 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
   list.addEventListener('click',function(e){
     var row=e.target.closest('.rm-msg'); var a=e.target.closest('[data-view]');
     if(a){ e.preventDefault(); e.stopPropagation(); var v=document.getElementById('rmView'); v.querySelector('img').src=a.getAttribute('href'); v.classList.add('is-on'); return; }
-    if(row){ var m=msgs.find(function(x){ return x.failed&&'p'+x.id===row.dataset.id; }); if(m){ e.stopPropagation(); m.failed=false; m.pending=true; render(); deliver(m); } }
+    if(row){ var m=msgs.find(function(x){ return x.failed&&'p'+x.id===row.dataset.id; }); if(m){ e.stopPropagation(); if(m.retry){ m.retry(); return; } m.failed=false; m.pending=true; render(); deliver(m); } }
   },true);
   var view=document.getElementById('rmView');
   view.addEventListener('click',function(e){ if(e.target!==view.querySelector('img')) view.classList.remove('is-on'); });

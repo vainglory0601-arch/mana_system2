@@ -286,6 +286,89 @@ def settings_summary():
             "endpoint_raw": (os.getenv("CHAT_S3_ENDPOINT") or "").strip()}
 
 
+# ── big files (videos) go straight from the phone to the Space, not through the website server ─────────────────────
+# DigitalOcean's App Platform cuts every request after ~100 s, so a phone video sent through the server fails on a normal
+# mobile connection. The server hands out a one-time upload link (valid 6 h) that fixes the file's name, type, size and
+# download name; the phone sends the file there with a progress bar; the server then checks what arrived.
+UPLOAD_SECONDS = 6 * 3600
+_cors_ok = {}
+
+
+def s3_ready():
+    return s3_enabled() and time.monotonic() >= _down_until
+
+
+def _client():
+    return _s3_storage().connection.meta.client
+
+
+def _bucket():
+    return s3_settings()["CHAT_S3_BUCKET"]
+
+
+def ensure_cors(origin):
+    """The Space must let this website's pages upload to it (CORS). Set it once if it is missing. Returns True when allowed."""
+    hit = _cors_ok.get(origin)
+    if hit and time.monotonic() - hit < 3600:
+        return True
+    c = _client()
+    try:
+        rules = c.get_bucket_cors(Bucket=_bucket()).get("CORSRules", [])
+    except Exception as e:
+        code = ((getattr(e, "response", None) or {}).get("Error") or {}).get("Code", "")
+        if code != "NoSuchCORSConfiguration":
+            note_problem("Could not read the Space's CORS settings (needed to send big videos): " + explain(e))
+            return False
+        rules = []
+
+    def allows(r):
+        return "PUT" in r.get("AllowedMethods", []) and (origin in r.get("AllowedOrigins", []) or "*" in r.get("AllowedOrigins", []))
+    if not any(allows(r) for r in rules):
+        mine = next((r for r in rules if r.get("ID") == "chat-upload"), None)
+        if mine is None:
+            mine = {"ID": "chat-upload", "AllowedOrigins": [], "AllowedMethods": ["PUT", "GET", "HEAD"],
+                    "AllowedHeaders": ["*"], "MaxAgeSeconds": 3000}
+            rules.append(mine)
+        mine["AllowedOrigins"] = sorted(set(mine.get("AllowedOrigins", [])) | {origin})[-20:]
+        try:
+            c.put_bucket_cors(Bucket=_bucket(), CORSConfiguration={"CORSRules": rules})
+        except Exception as e:
+            note_problem("Could not allow uploads from the website on the Space (CORS); big videos cannot be sent. In "
+                         "DigitalOcean open the Space → Settings → CORS and add " + origin + " with PUT allowed. " + explain(e))
+            return False
+    _cors_ok[origin] = time.monotonic()
+    return True
+
+
+def upload_link(key, size, content_type, disposition):
+    """A link the phone PUTs the file to, with the headers it must send (all signed: nothing else can be uploaded with it)."""
+    headers = {"Content-Type": content_type, "Content-Disposition": disposition, "Cache-Control": CACHE_CONTROL}
+    url = _client().generate_presigned_url("put_object", ExpiresIn=UPLOAD_SECONDS, Params={
+        "Bucket": _bucket(), "Key": key, "ContentType": content_type, "ContentDisposition": disposition,
+        "CacheControl": CACHE_CONTROL, "ContentLength": size})
+    return url, headers
+
+
+def object_size(key):
+    """Bytes of an uploaded file, or None when it is not there."""
+    try:
+        return int(_client().head_object(Bucket=_bucket(), Key=key)["ContentLength"])
+    except Exception:
+        return None
+
+
+def read_bytes(key, rng):
+    """Part of an uploaded file, e.g. rng="bytes=0-7" or "bytes=-65536" (the end)."""
+    return _client().get_object(Bucket=_bucket(), Key=key, Range=rng)["Body"].read()
+
+
+def delete_key(key):
+    try:
+        _client().delete_object(Bucket=_bucket(), Key=key)
+    except Exception:
+        pass
+
+
 def image_storage():
     return HybridStorage(raw=False)
 
