@@ -133,6 +133,7 @@ html #chRoot .ib-search .ch-in{height:46px;padding-left:44px;font-size:14px;}
   var list=document.getElementById('ibList'), q=document.getElementById('ibQ'), tab='all';
   var empty=document.getElementById('ibEmpty'), pill=document.getElementById('ibPill');
   function apply(){
+    CH.draft.paint(list);
     var term=q.value.trim().toLowerCase(), shown=0;
     list.querySelectorAll('.ch-row').forEach(function(r){
       var ok=(!term||r.dataset.name.indexOf(term)>-1)&&(tab==='all'||(tab==='unread'&&+r.dataset.unread>0)||(tab==='groups'&&r.dataset.kind==='GROUP'));
@@ -143,6 +144,7 @@ html #chRoot .ib-search .ch-in{height:46px;padding-left:44px;font-size:14px;}
     document.getElementById('ibEmptyS').textContent=tab==='groups'&&!term?'Tap the pen icon to create a group.':'Start a chat from People or create a group.';
   }
   q.addEventListener('input',apply);
+  window.addEventListener('pageshow',function(){ CH.draft.paint(list); });   /* back from a chat (page kept in memory) */
   document.querySelectorAll('#ibTabs button').forEach(function(b,i){
     b.addEventListener('click',function(){
       tab=b.dataset.tab; pill.style.transform='translateX(calc('+i+'00% + '+(i*4)+'px))';

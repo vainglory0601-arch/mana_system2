@@ -36,6 +36,7 @@ html body select,html body textarea,html body a{
   --ch-dark:#040E2B;--ch-navy:#061A4F;--ch-primary:#0A2470;--ch-gold:#E9B52A;--ch-gold-hv:#C98D12;
   --ch-gold-lt:#FCE27A;--ch-gold-dk:#9C6508;--ch-tint:#EAF1FD;--ch-ok:#16a34a;--ch-bad:#dc2626;
   --ch-ink:#111827;--ch-ink2:#374151;--ch-mut:#9ca3af;--ch-mut2:#6b7280;--ch-line:#f3f4f6;--ch-line2:#e5e7eb;
+  --ch-draft:#DC2626;
   --ch-bg:#f9fafb;--ch-field:#F4F6FB;--ch-float:0 20px 40px -10px rgba(0,0,0,.1);
   --ch-ease:cubic-bezier(.22,1,.36,1);
   /* surfaces and text that change at night */
@@ -51,6 +52,7 @@ html[data-ch-theme=dark]{
   color-scheme:dark;
   --ch-tint:#1B2B58;--ch-gold-dk:#F2C54B;--ch-bad:#F87171;
   --ch-ink:#EEF2FA;--ch-ink2:#CBD4E6;--ch-mut:#7987A7;--ch-mut2:#9BA7C1;--ch-line:#1C2949;--ch-line2:#2A3961;
+  --ch-draft:#F87171;
   --ch-bg:#0A1330;--ch-field:#1A2750;--ch-float:0 20px 40px -10px rgba(0,0,0,.5);
   --ch-shell:#050B1E;--ch-card:#131E3E;--ch-hover:#18244A;--ch-soft:#1D2A4E;--ch-skel:#1B2747;--ch-off:#3A4874;
   --ch-pri-ink:#A9C1FF;--ch-grad:linear-gradient(135deg,#2C4FB0,#1B357F);--ch-check:#3B63D6;--ch-link:#7FB0FF;
@@ -162,6 +164,8 @@ html body,html[data-theme] body{padding-bottom:0!important;overflow-x:hidden!imp
 .ch-badge.is-muted{color:#fff;background:var(--ch-mut);}
 .ch .ch-mute svg{height:13px;color:var(--ch-mut);}
 .ch-row.is-unread .ch-row-p{color:var(--ch-ink);font-weight:600;}
+.ch-row-p .ch-draft{color:var(--ch-draft);font-weight:700;}
+.ch-row.is-active .ch-row-p .ch-draft{color:#FCA5A5;}
 .ch .ch-vf{display:inline-block;height:15px;width:auto;flex-shrink:0;vertical-align:-2px;color:#C98D12;}
 .ch-top .ch-vf,.cl-mid .ch-vf{color:#FCE27A;}
 .ch-tag{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:10.5px;line-height:16px;font-weight:800;letter-spacing:.03em;
@@ -430,7 +434,30 @@ window.CH = (function(){
       if(Date.now()-firedAt<700&&e.target.closest&&e.target.closest(selector)){ e.preventDefault(); e.stopPropagation(); }
     },true);
   }
-  return {menu:menu,confirm:confirm2,hold:hold,reveal:reveal,rise:rise,skel:skel,vf:vf,esc:esc,get:function(u){return req(u);},post:post,av:av,hm:hm,day:day,toast:toast,every:every,shrink:shrink};
+  /* drafts (like Telegram): what you typed and did not send stays in the chat's box and shows as "Draft:" in the chat list.
+     Kept on this phone only (localStorage "ofl_chat_drafts"), with the user id, so another account on a shared phone never sees it. */
+  var DKEY='ofl_chat_drafts', UID='{{ user.pk }}';
+  function dRead(){ try{ var o=JSON.parse(localStorage.getItem(DKEY)||'null'); if(o&&o.__uid===UID&&o.d) return o; }catch(e){} return {__uid:UID,d:{}}; }
+  var draft={
+    get:function(id){ var x=dRead().d[id]; return x&&x.t||''; },
+    set:function(id,t){
+      var o=dRead(), had=!!o.d[id]; t=String(t||'');
+      if(!t.trim()){ if(!had) return; delete o.d[id]; } else { if(had&&o.d[id].t===t) return; o.d[id]={t:t.slice(0,4000),at:Date.now()}; }
+      try{ localStorage.setItem(DKEY,JSON.stringify(o)); }catch(e){}
+    },
+    /* show "Draft: …" in the chat rows under root (not on the chat that is open: you see the box there) */
+    paint:function(root,skip){
+      var d=dRead().d;
+      Array.prototype.forEach.call((root||document).querySelectorAll('.ch-row[data-id]'),function(r){
+        var p=r.querySelector('.ch-row-p'); if(!p) return;
+        if(p.__orig==null) p.__orig=p.innerHTML;
+        var x=d[r.dataset.id], show=x&&x.t&&String(r.dataset.id)!==String(skip||'');
+        var t=show?String(x.t).replace(/\*\*|__|\+\+/g,'').replace(/\s+/g,' ').trim().slice(0,120):'';
+        p.innerHTML=show?'<span class="ch-draft">Draft:</span> '+esc(t):p.__orig;
+      });
+    }
+  };
+  return {menu:menu,confirm:confirm2,hold:hold,reveal:reveal,rise:rise,skel:skel,vf:vf,esc:esc,get:function(u){return req(u);},post:post,av:av,hm:hm,day:day,toast:toast,every:every,shrink:shrink,draft:draft};
 })();
 </script>
 

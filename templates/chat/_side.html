@@ -117,6 +117,7 @@ html #chRoot .sd-search input::placeholder{color:var(--ch-mut)!important;}
   var tab=st.tab||'all'; q.value=st.q||'';
   function save(){ try{ sessionStorage.setItem('ch-side',JSON.stringify({tab:tab,q:q.value,top:list.scrollTop})); }catch(e){} }
   function apply(){
+    CH.draft.paint(list,active);
     var term=q.value.trim().toLowerCase(), shown=0, unread=0;
     list.querySelectorAll('.ch-row').forEach(function(r){
       r.classList.toggle('is-active',r.dataset.id===active);

@@ -1025,8 +1025,22 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
   function grow(){ input.style.height='44px'; var h=input.scrollHeight+3; input.style.height=Math.min(h,120)+'px'; input.style.overflowY=h>120?'auto':'hidden'; }
   var mic=document.getElementById('rmMic');
   function ready(){ var has=!!(input.value.trim()||photo||(ctx&&ctx.kind==='edit'&&ctx.m.kind==='IMAGE')); send.disabled=sending||!has; send.hidden=mic?!has:false; if(mic) mic.hidden=has; }
+  /* draft (like Telegram): what you typed or pasted and did not send is kept when you leave the chat and is back in the box
+     when you come back (the chat list shows it as "Draft:"); sending clears it */
+  var CONV_ID='{{ conv.pk }}';
+  function keep(){
+    var pb=document.getElementById('rmPhoto'), pc=document.getElementById('rmPhotoCap');
+    CH.draft.set(CONV_ID,pb&&pb.classList.contains('is-open')?pc.value:(ctx&&ctx.kind==='edit'?draft:input.value));
+  }
+  (function(){
+    var saved=CH.draft.get(CONV_ID);
+    if(saved&&!input.value.trim()){ input.value=saved; grow(); ready(); try{ input.setSelectionRange(saved.length,saved.length); }catch(e){} }
+  })();
+  window.addEventListener('pagehide',keep);
+  document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='hidden') keep(); });
+  document.getElementById('rmPhotoCap').addEventListener('input',keep);
   input.addEventListener('input',function(){
-    grow(); ready(); typedAt=Date.now();
+    keep(); grow(); ready(); typedAt=Date.now();
     if(input.value.trim()&&Date.now()-pingAt>4500) poll();       /* tell the others "typing…" straight away */
   });
   /* bold / italic / underline: Ctrl+B, Ctrl+I, Ctrl+U (Cmd on a Mac) on a computer, or select words and tap B / I / U */
@@ -1127,7 +1141,7 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
     var m2={id:++tmp,pending:true,mine:true,kind:photo?'IMAGE':'TEXT',body:body,at:new Date().toISOString(),fd:fd,reply:rp,
            image:photo?URL.createObjectURL(photo):''};
     m2.t0=performance.now(); msgs.push(m2); animate['p'+m2.id]=1; unreadFrom=0; render(); toBottom();
-    input.value=''; grow(); photo=null; if(ctx) endCtx(); ready(); typedAt=0;
+    input.value=''; grow(); photo=null; if(ctx) endCtx(); ready(); typedAt=0; keep();
     input.focus({preventScroll:true});
     deliver(m2);
   });

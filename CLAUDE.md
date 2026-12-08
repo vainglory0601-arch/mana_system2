@@ -248,6 +248,10 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   `html[data-ch-theme=dark]` = Night): **add new chat colours as variables there, never as a literal** (`--ch-card` for white
   cards, `--ch-pri-ink` for navy text / icons on cards, `--ch-grad` for navy buttons and own bubbles, `--ch-glass` for pills on
   the wallpaper). Night wallpaper: `static/chat/wallpaper-dark.svg`. The call screen and staff pages are not themed.
+- Drafts (owner, like Telegram): text typed or pasted in a chat and not sent stays in the box when you leave and come back,
+  and the chat list / desktop side list show it as red "Draft: …" (not on the open chat). `CH.draft` in `_base.html`
+  (localStorage `ofl_chat_drafts` with `__uid`, saved on every input, pagehide and when the tab hides; while editing a
+  message the pre-edit text is kept; sending clears it). Colour `--ch-draft`.
 - Icons come from `chat/icons.py` (generated from @fortawesome/fontawesome-free@6.4.0) via `{% icon "name" %}`.
 - Inputs on chat pages are scoped with `#chRoot` so base.html's dark-mode input colours do not win.
 - Local demo data: `python manage.py seed_chat_demo` (DEBUG only): clients 09170000001–5 / demo1234, staff 09990000000 / staff1234.
