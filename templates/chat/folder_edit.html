@@ -1,0 +1,159 @@
+{% extends "chat/_base.html" %}
+{% load chat_icons %}
+{% block chat_title %}{% if f %}Edit folder{% else %}New folder{% endif %}{% endblock %}
+
+{% block chat_css %}
+<style>
+.fe-top{padding-bottom:70px;}
+.fe-card{margin:-46px 16px 0;padding:18px 16px;}
+.fe-card + .fe-card,.fe-err + .fe-card{margin-top:14px;}
+.fe-head{display:flex;align-items:flex-end;gap:12px;}
+.fe-cur{flex:none;width:58px;height:58px;border-radius:18px;display:flex;align-items:center;justify-content:center;font-size:28px;background:var(--ch-soft);margin-bottom:2px;}
+.fe-icons{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin-top:14px;}
+.fe-icons label{position:relative;display:flex;align-items:center;justify-content:center;aspect-ratio:1;border-radius:12px;font-size:20px;cursor:pointer;}
+.fe-icons input{position:absolute;opacity:0;pointer-events:none;}
+.fe-icons span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;line-height:1;border-radius:inherit;}
+.fe-icons span::before{content:'';position:absolute;inset:0;z-index:-1;border-radius:inherit;background:var(--ch-tint);box-shadow:inset 0 0 0 2px var(--ch-pri-ink);opacity:0;transform:scale(.8);transition:opacity .18s,transform .18s var(--ch-ease);}
+.fe-icons label{isolation:isolate;}
+.fe-icons input:checked + span::before{opacity:1;transform:none;}
+.fe-icons input:focus-visible + span{outline:2px solid var(--ch-pri-ink);outline-offset:2px;}
+.fe-t{margin:0 0 4px;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ch-mut2);}
+.fe-n{margin:0 0 6px;font-size:12.5px;line-height:18px;color:var(--ch-mut2);}
+.fe-sw{display:flex;align-items:center;gap:12px;padding:12px 2px;border-top:1px solid var(--ch-line);font-size:14px;color:var(--ch-ink);cursor:pointer;}
+.fe-sw:first-of-type{border-top:0;}
+.fe-sw .fe-ic{flex:none;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;color:var(--ch-pri-ink);background:var(--ch-tint);}
+.fe-sw span{flex:1;min-width:0;}
+.fe-sw small{display:block;font-size:12px;color:var(--ch-mut2);}
+.fe-sw input{position:absolute;opacity:0;pointer-events:none;}
+.fe-sw i{position:relative;width:46px;height:28px;flex-shrink:0;border-radius:999px;background:var(--ch-off);transition:background-color .2s;}
+.fe-sw i::after{content:'';position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .2s var(--ch-ease);}
+.fe-sw input:checked + i{background:var(--ch-grad);}
+.fe-sw input:checked + i::after{transform:translateX(18px);}
+.fe-sw input:focus-visible + i{outline:2px solid var(--ch-pri-ink);outline-offset:2px;}
+.fe-search{position:relative;display:block;margin:4px 0 6px;}
+.fe-search svg{position:absolute;left:18px;top:50%;transform:translateY(-50%);font-size:14px;color:var(--ch-mut);pointer-events:none;}
+html #chRoot .fe-search .ch-in{height:46px;padding-left:44px;font-size:16px;}
+.fe-row{cursor:pointer;}
+.fe-row input{position:absolute;opacity:0;pointer-events:none;}
+.fe-tick{width:26px;height:26px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:12px;color:transparent;border:2px solid var(--ch-off);transition:background-color .15s,border-color .15s,color .15s;}
+.fe-row input:checked ~ .fe-tick{color:#0A2470;background:linear-gradient(to top right,#E9B52A,#FCE27A);border-color:transparent;}
+.fe-row input:focus-visible ~ .fe-tick{outline:2px solid var(--ch-pri-ink);outline-offset:2px;}
+.fe-row[hidden]{display:none;}
+.fe-none{padding:14px 10px;font-size:13px;color:var(--ch-mut2);text-align:center;}
+.fe-count{float:right;font-weight:700;letter-spacing:0;text-transform:none;color:var(--ch-pri-ink);}
+.fe-err{margin:14px 16px 0;padding:12px 14px;border-radius:14px;font-size:13px;font-weight:600;color:var(--ch-bad-ink);background:var(--ch-bad-bg);}
+.fe-foot{position:sticky;bottom:0;z-index:5;margin-top:16px;padding:12px 16px calc(14px + env(safe-area-inset-bottom,0px));background:linear-gradient(to top,var(--ch-bg) 70%,transparent);display:flex;gap:10px;}
+.fe-foot .ch-btn.is-del{flex:none;width:52px;padding:0;color:var(--ch-bad-ink);background:var(--ch-bad-bg);}
+@media (prefers-reduced-motion:reduce){.fe-icons span::before,.fe-sw i,.fe-sw i::after,.fe-tick{transition:none;}}
+</style>
+{% endblock %}
+
+{% block chat_body %}
+<form method="post" id="feForm" novalidate>
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ next }}">
+  <header class="ch-top fe-top">
+    <div class="ch-bar">
+      <a class="ch-ib" href="{% url 'chat_folders' %}" data-back aria-label="Back">{% icon "back" %}</a>
+      <span class="ch-bar-t">{% if f %}Edit folder{% else %}New folder{% endif %}</span>
+      <span class="ch-ib is-ghost"></span>
+    </div>
+    <h1 class="ch-h1">{% if f %}{{ f.name }}{% else %}Create a folder{% endif %}</h1>
+    <p class="ch-sub">Pick an icon, a name and the chats that go in it. Only you see your folders.</p>
+  </header>
+
+  <div class="ch-card fe-card" data-rise>
+    <div class="fe-head">
+      <span class="fe-cur" id="feCur" aria-hidden="true">{{ v.icon }}</span>
+      <label class="ch-field" style="flex:1"><span>Folder name</span>
+        <input class="ch-in" name="name" id="feName" value="{{ v.name }}" maxlength="20" placeholder="e.g. Work, Family" autocomplete="off" required></label>
+    </div>
+    <div class="fe-icons" role="radiogroup" aria-label="Folder icon">
+      {% for i in icons %}<label><input type="radio" name="icon" value="{{ i }}"{% if i == v.icon %} checked{% endif %} aria-label="Icon {{ i }}"><span>{{ i }}</span></label>{% endfor %}
+    </div>
+  </div>
+
+  {% if error %}<p class="fe-err" role="alert">{{ error }}</p>{% endif %}
+
+  <div class="ch-card fe-card" data-rise>
+    <p class="fe-t">Include every</p>
+    <p class="fe-n">New chats of these kinds go in the folder by themselves.</p>
+    <label class="fe-sw"><span class="fe-ic">{% icon "user" %}</span><span>Private chats<small>One-to-one chats</small></span><input type="checkbox" name="with_private" value="1"{% if v.with_private %} checked{% endif %}><i></i></label>
+    <label class="fe-sw"><span class="fe-ic">{% icon "users" %}</span><span>Groups</span><input type="checkbox" name="with_groups" value="1"{% if v.with_groups %} checked{% endif %}><i></i></label>
+    <label class="fe-sw"><span class="fe-ic">{% icon "headset" %}</span><span>Support chat<small>Your chat with customer service</small></span><input type="checkbox" name="with_support" value="1"{% if v.with_support %} checked{% endif %}><i></i></label>
+  </div>
+
+  <div class="ch-card fe-card" data-rise>
+    <p class="fe-t">Leave out</p>
+    <label class="fe-sw"><span class="fe-ic">{% icon "bell-slash" %}</span><span>Muted chats</span><input type="checkbox" name="skip_muted" value="1"{% if v.skip_muted %} checked{% endif %}><i></i></label>
+    <label class="fe-sw"><span class="fe-ic">{% icon "check-double" %}</span><span>Read chats<small>Show only chats with new messages</small></span><input type="checkbox" name="skip_read" value="1"{% if v.skip_read %} checked{% endif %}><i></i></label>
+  </div>
+
+  <div class="ch-card fe-card" data-rise>
+    <p class="fe-t">Chats in this folder <span class="fe-count" id="feCount"></span></p>
+    {% if rows|length > 6 %}<label class="fe-search">{% icon "search" %}<input class="ch-in" type="search" id="feQ" placeholder="Search your chats" aria-label="Search your chats" autocomplete="off"></label>{% endif %}
+    <div id="feList">
+      {% for r in rows %}
+      <label class="ch-row fe-row" data-name="{{ r.name|lower }}">
+        <input type="checkbox" name="chat" value="{{ r.id }}"{% if r.on %} checked{% endif %}>
+        <span class="ch-av {% if r.service %}is-official{% elif r.photo %}is-photo{% else %}t{{ r.tone }}{% endif %}{% if r.group %} is-group{% endif %}" style="--s:42px;{% if r.photo and not r.service %}background-image:url('{{ r.photo }}');{% endif %}" aria-hidden="true">{% if r.service %}{% icon "headset" %}{% elif r.group and not r.photo %}{% icon "users" %}{% else %}{{ r.initials }}{% endif %}</span>
+        <span class="ch-row-m"><span class="ch-row-t"><b>{{ r.name }}</b>{% if r.service %}<span class="ch-tag is-svc">{% icon "headset" %}Service</span>{% elif r.official %}<span class="ch-tag">{% icon "shield" %}Official</span>{% endif %}</span>
+          <span class="ch-row-p">{% if r.service %}Support chat{% elif r.group %}Group{% else %}Private chat{% endif %}{% if r.muted %} · muted{% endif %}</span></span>
+        <span class="fe-tick">{% icon "check" %}</span>
+      </label>
+      {% empty %}
+      <p class="fe-none">You have no chats yet.</p>
+      {% endfor %}
+      <p class="fe-none" id="feNone" hidden></p>
+    </div>
+  </div>
+
+  <div class="fe-foot">
+    {% if f %}<button class="ch-btn is-del" type="button" id="feDel" aria-label="Delete folder">{% icon "trash" %}</button>{% endif %}
+    <button class="ch-btn is-gold is-full" id="feGo" type="submit">{% icon "check" %}<span>{% if f %}Save changes{% else %}Create folder{% endif %}</span></button>
+  </div>
+</form>
+{% if f %}<form method="post" action="{% url 'chat_folders' %}" id="feDelForm" hidden>{% csrf_token %}<input type="hidden" name="action" value="delete"><input type="hidden" name="folder" value="{{ f.id }}"></form>{% endif %}
+{% endblock %}
+
+{% block chat_js %}
+<script>
+(function(){
+  'use strict';
+  var form=document.getElementById('feForm'), cur=document.getElementById('feCur'), name=document.getElementById('feName');
+  var list=document.getElementById('feList'), count=document.getElementById('feCount'), none=document.getElementById('feNone');
+  form.addEventListener('change',function(e){
+    if(e.target.name==='icon') cur.textContent=e.target.value;
+    if(e.target.name==='chat') counted();
+  });
+  function counted(){
+    var n=list.querySelectorAll('input[name=chat]:checked').length;
+    count.textContent=n?(n===1?'1 chat':n+' chats'):'';
+  }
+  counted();
+  var q=document.getElementById('feQ');
+  if(q){
+    q.addEventListener('input',function(){
+      var v=q.value.trim().toLowerCase(), shown=0;
+      list.querySelectorAll('.fe-row').forEach(function(r){ var ok=!v||r.dataset.name.indexOf(v)>=0; r.hidden=!ok; if(ok) shown++; });
+      none.hidden=!!shown; if(!shown) none.textContent='No chat found for “'+q.value.trim()+'”.';
+    });
+    q.addEventListener('keydown',function(e){ if(e.key==='Enter') e.preventDefault(); });
+  }
+  var sent=false;
+  form.addEventListener('submit',function(e){
+    if(!name.value.trim()){ e.preventDefault(); CH.toast('Please give the folder a name.'); name.focus(); return; }
+    var any=list.querySelector('input[name=chat]:checked')||form.querySelector('input[name^=with_]:checked');
+    if(!any){ e.preventDefault(); CH.toast('Add at least one chat or one kind of chat.'); return; }
+    if(sent){ e.preventDefault(); return; } sent=true;
+    document.getElementById('feGo').disabled=true;
+  });
+  window.addEventListener('pageshow',function(){ sent=false; document.getElementById('feGo').disabled=false; });
+  var del=document.getElementById('feDel');
+  if(del) del.addEventListener('click',function(){
+    CH.confirm({title:'Delete this folder?',text:'Only the folder is deleted. The chats in it stay in your chat list.',ok:'Delete folder',bad:true})
+      .then(function(yes){ if(yes) document.getElementById('feDelForm').submit(); });
+  });
+})();
+</script>
+{% endblock %}

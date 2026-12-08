@@ -36,9 +36,11 @@ html body select,html body textarea,html body a{
   --ch-dark:#040E2B;--ch-navy:#061A4F;--ch-primary:#0A2470;--ch-gold:#E9B52A;--ch-gold-hv:#C98D12;
   --ch-gold-lt:#FCE27A;--ch-gold-dk:#9C6508;--ch-tint:#EAF1FD;--ch-ok:#16a34a;--ch-bad:#dc2626;
   --ch-ink:#111827;--ch-ink2:#374151;--ch-mut:#9ca3af;--ch-mut2:#6b7280;--ch-line:#f3f4f6;--ch-line2:#e5e7eb;
+  --ch-draft:#DC2626;
   --ch-bg:#f9fafb;--ch-field:#F4F6FB;--ch-float:0 20px 40px -10px rgba(0,0,0,.1);
   --ch-ease:cubic-bezier(.22,1,.36,1);
   /* surfaces and text that change at night */
+  --ch-media-bg:#0B1220;--ch-fi-zip:#7c3aed;--ch-fi-vid:#db2777;--ch-fi-aud:#0891b2;--ch-fi-img:#059669;--ch-fi-txt:#475569;--ch-fi-file:#64748b;
   --ch-shell:#e5e7eb;--ch-card:#fff;--ch-hover:#f8fafc;--ch-soft:#eef0f4;--ch-skel:#eceef1;--ch-off:#d1d5db;
   --ch-pri-ink:#0A2470;--ch-grad:linear-gradient(135deg,#0A2470,#061A4F);--ch-check:#0A2470;--ch-link:#2563EB;
   --ch-gold-bg:#FEF6DD;--ch-warm:#FFFBEB;--ch-warm-line:#fde68a;--ch-mark:#FEF3C7;--ch-chip-line:#c7d2e8;--ch-dash:#bfd0f5;
@@ -51,6 +53,7 @@ html[data-ch-theme=dark]{
   color-scheme:dark;
   --ch-tint:#1B2B58;--ch-gold-dk:#F2C54B;--ch-bad:#F87171;
   --ch-ink:#EEF2FA;--ch-ink2:#CBD4E6;--ch-mut:#7987A7;--ch-mut2:#9BA7C1;--ch-line:#1C2949;--ch-line2:#2A3961;
+  --ch-draft:#F87171;
   --ch-bg:#0A1330;--ch-field:#1A2750;--ch-float:0 20px 40px -10px rgba(0,0,0,.5);
   --ch-shell:#050B1E;--ch-card:#131E3E;--ch-hover:#18244A;--ch-soft:#1D2A4E;--ch-skel:#1B2747;--ch-off:#3A4874;
   --ch-pri-ink:#A9C1FF;--ch-grad:linear-gradient(135deg,#2C4FB0,#1B357F);--ch-check:#3B63D6;--ch-link:#7FB0FF;
@@ -162,6 +165,8 @@ html body,html[data-theme] body{padding-bottom:0!important;overflow-x:hidden!imp
 .ch-badge.is-muted{color:#fff;background:var(--ch-mut);}
 .ch .ch-mute svg{height:13px;color:var(--ch-mut);}
 .ch-row.is-unread .ch-row-p{color:var(--ch-ink);font-weight:600;}
+.ch-row-p .ch-draft{color:var(--ch-draft);font-weight:700;}
+.ch-row.is-active .ch-row-p .ch-draft{color:#FCA5A5;}
 .ch .ch-vf{display:inline-block;height:15px;width:auto;flex-shrink:0;vertical-align:-2px;color:#C98D12;}
 .ch-top .ch-vf,.cl-mid .ch-vf{color:#FCE27A;}
 .ch-tag{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:10.5px;line-height:16px;font-weight:800;letter-spacing:.03em;
@@ -268,6 +273,7 @@ html #chRoot .ch-in::placeholder{color:var(--ch-mut)!important;}
 }
 </style>
 {% block chat_css %}{% endblock %}
+{% chat_folders as ch_folders %}{{ ch_folders|json_script:"chFolders" }}
 <script>
 /* shared chat helpers */
 window.CH = (function(){
@@ -312,12 +318,13 @@ window.CH = (function(){
   /* phones: shrink big photos before upload (max 1600px JPEG) */
   function shrink(file){
     return new Promise(function(res){
-      if(!/^image\//.test(file.type)||file.size<900*1024){ res(file); return; }
+      /* only plain photos: GIF / PNG / WebP may be animated or see-through, and the server makes them small anyway */
+      if(!/^image\/(jpeg|jpg|pjpeg|heic|heif|bmp|tiff)$/.test(file.type)||file.size<900*1024){ res(file); return; }
       var img=new Image(), url=URL.createObjectURL(file);
       img.onload=function(){
         var m=1600, s=Math.min(1,m/Math.max(img.width,img.height)), c=document.createElement('canvas');
         c.width=Math.round(img.width*s); c.height=Math.round(img.height*s); c.getContext('2d').drawImage(img,0,0,c.width,c.height);
-        c.toBlob(function(b){ URL.revokeObjectURL(url); res(b?new File([b],'photo.jpg',{type:'image/jpeg'}):file); },'image/jpeg',.85);
+        c.toBlob(function(b){ URL.revokeObjectURL(url); res(b?new File([b],(file.name||'photo').replace(/\.[^.]*$/,'')+'.jpg',{type:'image/jpeg'}):file); },'image/jpeg',.85);
       };
       img.onerror=function(){ URL.revokeObjectURL(url); res(file); };
       img.src=url;
@@ -430,7 +437,52 @@ window.CH = (function(){
       if(Date.now()-firedAt<700&&e.target.closest&&e.target.closest(selector)){ e.preventDefault(); e.stopPropagation(); }
     },true);
   }
-  return {menu:menu,confirm:confirm2,hold:hold,reveal:reveal,rise:rise,skel:skel,vf:vf,esc:esc,get:function(u){return req(u);},post:post,av:av,hm:hm,day:day,toast:toast,every:every,shrink:shrink};
+  /* drafts (like Telegram): what you typed and did not send stays in the chat's box and shows as "Draft:" in the chat list.
+     Kept on this phone only (localStorage "ofl_chat_drafts"), with the user id, so another account on a shared phone never sees it. */
+  var DKEY='ofl_chat_drafts', UID='{{ user.pk }}';
+  function dRead(){ try{ var o=JSON.parse(localStorage.getItem(DKEY)||'null'); if(o&&o.__uid===UID&&o.d) return o; }catch(e){} return {__uid:UID,d:{}}; }
+  var draft={
+    get:function(id){ var x=dRead().d[id]; return x&&x.t||''; },
+    set:function(id,t){
+      var o=dRead(), had=!!o.d[id]; t=String(t||'');
+      if(!t.trim()){ if(!had) return; delete o.d[id]; } else { if(had&&o.d[id].t===t) return; o.d[id]={t:t.slice(0,4000),at:Date.now()}; }
+      try{ localStorage.setItem(DKEY,JSON.stringify(o)); }catch(e){}
+    },
+    /* show "Draft: …" in the chat rows under root (not on the chat that is open: you see the box there) */
+    paint:function(root,skip){
+      var d=dRead().d;
+      Array.prototype.forEach.call((root||document).querySelectorAll('.ch-row[data-id]'),function(r){
+        var p=r.querySelector('.ch-row-p'); if(!p) return;
+        if(p.__orig==null) p.__orig=p.innerHTML;
+        var x=d[r.dataset.id], show=x&&x.t&&String(r.dataset.id)!==String(skip||'');
+        var t=show?String(x.t).replace(/\*\*|__|\+\+/g,'').replace(/\s+/g,' ').trim().slice(0,120):'';
+        p.innerHTML=show?'<span class="ch-draft">Draft:</span> '+esc(t):p.__orig;
+      });
+    }
+  };
+  /* chat folders (Telegram): which rows a tab shows. Tabs are "all", "unread", "groups" or "f<id>". */
+  var folders=(function(){ try{ return JSON.parse(document.getElementById('chFolders').textContent)||[]; }catch(e){ return []; } })();
+  function folderOf(tab){ if(!/^f\d+$/.test(tab||'')) return null; var id=+tab.slice(1); for(var i=0;i<folders.length;i++) if(folders[i].id===id) return folders[i]; return null; }
+  function inFolder(f,r){
+    var k=r.dataset.kind, unread=+r.dataset.unread>0, muted=r.dataset.muted==='1';
+    if(!(f.chats.indexOf(+r.dataset.id)>-1||(f.priv&&k==='DIRECT')||(f.grp&&k==='GROUP')||(f.sup&&k==='SUPPORT'))) return false;
+    return !(f.xm&&muted)&&!(f.xr&&!unread);
+  }
+  function showsRow(tab,r){
+    if(tab==='unread') return +r.dataset.unread>0; if(tab==='groups') return r.dataset.kind==='GROUP';
+    var f=folderOf(tab); return f?inFolder(f,r):true;
+  }
+  /* tab badges: chats with unread messages (not muted) in each folder */
+  function countTabs(tabs,rows){
+    Array.prototype.forEach.call(tabs.querySelectorAll('[data-tab^="f"]'),function(b){
+      var f=folderOf(b.dataset.tab), n=0, badge=b.querySelector('b'); if(!f||!badge) return;
+      Array.prototype.forEach.call(rows,function(r){ if(+r.dataset.unread>0&&r.dataset.muted!=='1'&&inFolder(f,r)) n++; });
+      badge.hidden=!n; badge.textContent=n;
+    });
+  }
+  var folder={list:function(){ return folders; },set:function(a){ folders=a||[]; document.dispatchEvent(new Event('ch:folders')); },
+    of:folderOf,has:inFolder,shows:showsRow,count:countTabs};
+  return {folder:folder,menu:menu,confirm:confirm2,hold:hold,reveal:reveal,rise:rise,skel:skel,vf:vf,esc:esc,get:function(u){return req(u);},post:post,av:av,hm:hm,day:day,toast:toast,every:every,shrink:shrink,draft:draft};
 })();
 </script>
 
@@ -442,7 +494,39 @@ window.CH = (function(){
   'use strict';
   var LIST='{% url "chat_api_list" 0 %}';
   var IC={pin:'{% icon "thumbtack" %}',read:'{% icon "envelope-open" %}',unread:'{% icon "envelope" %}',mute:'{% icon "bell-slash" %}',
-    bell:'{% icon "bell" %}',trash:'{% icon "trash" %}',leave:'{% icon "leave" %}'};
+    bell:'{% icon "bell" %}',trash:'{% icon "trash" %}',leave:'{% icon "leave" %}',folder:'{% icon "folder-plus" %}',fopen:'{% icon "folder-open" %}',
+    fout:'{% icon "folder-minus" %}',check:'{% icon "check" %}',plus:'{% icon "plus" %}',pen:'{% icon "pen-line" %}'};
+  var FOLDERS_API='{% url "chat_api_folders" %}', NEW_FOLDER='{% url "chat_folder_new" %}', EDIT_FOLDER='{% url "chat_folder_edit" 0 %}';
+  /* which folder tab is open in the list this row belongs to */
+  function openTab(row){ var t=row.closest('.ch-side')?document.querySelector('#sdTabs [aria-selected=true]'):document.querySelector('#ibTabs [aria-selected=true]'); return t?t.dataset.tab:'all'; }
+  function folderPost(data){ return CH.post(FOLDERS_API,data).then(function(j){ if(!j.ok){ CH.toast(j.error||'Please try again.'); return null; } CH.folder.set(j.folders); return j; })
+    .catch(function(){ CH.toast('No connection. Please try again.'); return null; }); }
+  /* folders that take every chat of this kind (Private chats / Groups / Support) */
+  function byKind(f,kind){ return kind==='DIRECT'?f.priv:(kind==='GROUP'?f.grp:(kind==='SUPPORT'?f.sup:false)); }
+  function addToFolder(id,name,at,kind){
+    var fs=CH.folder.list(), items=fs.map(function(f){ var on=f.chats.indexOf(+id)>-1||byKind(f,kind);
+      return {k:'f'+f.id,icon:on?IC.check:IC.fopen,t:(f.icon?f.icon+' ':'')+f.name+(on?' (added)':'')}; });
+    if(fs.length<10) items.push({k:'new',icon:IC.plus,t:'New folder'});
+    return CH.menu(items,{x:at.x,y:at.y,touch:at.touch,title:'Add “'+name+'” to a folder'}).then(function(k){
+      if(!k) return;
+      if(k==='new'){ location.href=NEW_FOLDER+'?add='+id+'&next='+encodeURIComponent(location.pathname); return; }
+      var f=CH.folder.of(k); if(!f) return;
+      if(byKind(f,kind)&&f.chats.indexOf(+id)<0){
+        CH.toast('“'+f.name+'” already shows every '+(kind==='DIRECT'?'private chat':(kind==='GROUP'?'group':'Support chat'))+'. Edit the folder to change that.'); return; }
+      return folderPost({action:'toggle',folder:f.id,conv:id}).then(function(j){ if(j) CH.toast(j.on?'Added to “'+f.name+'”':'Removed from “'+f.name+'”'); });
+    });
+  }
+  /* hold / right-click a folder tab: edit or delete it */
+  CH.hold('[data-folder-tab]',function(tab,at){
+    var f=CH.folder.of(tab.dataset.tab); if(!f) return;
+    return CH.menu([{k:'edit',icon:IC.pen,t:'Edit folder'},{k:'all',icon:IC.fopen,t:'All chat folders'},{k:'delete',icon:IC.trash,t:'Delete folder',bad:true}],
+      {x:at.x,y:at.y,touch:at.touch,title:(f.icon?f.icon+' ':'')+f.name}).then(function(k){
+      if(k==='edit') location.href=EDIT_FOLDER.replace('/0/','/'+f.id+'/')+'?next='+encodeURIComponent(location.pathname);
+      else if(k==='all') location.href='{% url "chat_folders" %}';
+      else if(k==='delete') return CH.confirm({title:'Delete “'+f.name+'”?',text:'Only the folder is deleted. The chats in it stay in your chat list.',ok:'Delete folder',bad:true})
+        .then(function(yes){ if(yes) return folderPost({action:'delete',folder:f.id}).then(function(j){ if(j) CH.toast('Folder deleted'); }); });
+    });
+  });
   var DONE={pin:'Pinned to the top',unpin:'Unpinned',read:'Marked as read',unread:'Marked as unread',mute:'Muted',unmute:'Unmuted',
     delete:'Chat deleted',leave:'You left the group'};
   CH.hold('[data-menu-row]',function(row,at){
@@ -451,10 +535,15 @@ window.CH = (function(){
     var items=[{k:pinned?'unpin':'pin',icon:IC.pin,t:pinned?'Unpin from top':'Pin to top'},
       {k:unread?'read':'unread',icon:unread?IC.read:IC.unread,t:unread?'Mark as read':'Mark as unread'},
       {k:muted?'unmute':'mute',icon:muted?IC.bell:IC.mute,t:muted?'Unmute':'Mute'}];
+    var tf=CH.folder.of(openTab(row));
+    if(tf&&tf.chats.indexOf(+id)>-1) items.push({k:'fout',icon:IC.fout,t:'Remove from “'+tf.name+'”'});
+    items.push({k:'folder',icon:IC.folder,t:'Add to folder'});
     if(kind==='DIRECT') items.push({k:'delete',icon:IC.trash,t:'Delete chat',bad:true});
     if(kind==='GROUP') items.push({k:'leave',icon:IC.leave,t:'Leave group',bad:true});
     return CH.menu(items,{x:at.x,y:at.y,touch:at.touch,title:name}).then(function(k){
       if(!k) return;
+      if(k==='folder') return addToFolder(id,name,at,kind);
+      if(k==='fout') return folderPost({action:'toggle',folder:tf.id,conv:id}).then(function(j){ if(j) CH.toast('Removed from “'+tf.name+'”'); });
       var ask=k==='delete'?CH.confirm({title:'Delete this chat?',text:'The messages are removed for you only. '+name+' still has them. If '+name+' writes again, the chat comes back.',ok:'Delete chat',bad:true})
         :k==='leave'?CH.confirm({title:'Leave “'+name+'”?',text:'You will stop getting its messages.',ok:'Leave group',bad:true}):Promise.resolve(true);
       return ask.then(function(yes){

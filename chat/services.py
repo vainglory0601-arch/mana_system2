@@ -578,30 +578,76 @@ STICKERS = {
     "goodnight": ("🌙", "Good night", "navy"), "ingat": ("🤗", "Ingat!", "gold"), "sorry": ("🥺", "Sorry po", "navy"),
     "fighting": ("💪", "Kaya natin!", "gold"),
 }
-FILE_TYPES = {                     # extension -> allowed first bytes
-    "pdf": (b"%PDF",), "docx": (b"PK\x03\x04",), "xlsx": (b"PK\x03\x04",), "pptx": (b"PK\x03\x04",),
-    "doc": (b"\xd0\xcf\x11\xe0",), "xls": (b"\xd0\xcf\x11\xe0",),
+# Files (owner, Dec 2026: "support all files like Telegram"): every document, picture, video, music and archive file can be
+# sent, up to 50 MB. Only program files are refused: they can install malware on a phone or computer, and a fake "app" or
+# "invoice.exe" is a common scam. A program renamed to something harmless is caught by its first bytes.
+BLOCKED_EXT = {
+    # Windows programs / scripts
+    "exe", "msi", "msix", "msp", "bat", "cmd", "com", "scr", "pif", "cpl", "dll", "sys", "drv", "ocx", "msc", "gadget", "inf",
+    "vbs", "vbe", "js", "jse", "wsf", "wsh", "wsc", "hta", "ps1", "psm1", "psd1", "reg", "lnk", "url", "scf", "appx",
+    "appxbundle", "application", "appref-ms", "xll", "xbap", "iso", "img", "vhd", "vhdx",
+    # Android / iPhone / Mac / Linux apps and scripts
+    "apk", "xapk", "apks", "apkm", "aab", "ipa", "dmg", "pkg", "mpkg", "app", "command", "workflow", "action", "sh", "bash",
+    "csh", "ksh", "run", "bin", "elf", "deb", "rpm", "appimage", "jar", "jnlp",
+    # web pages (would open as a page on the storage's address: a ready-made fake login page)
+    "html", "htm", "xhtml", "shtml", "mht", "mhtml", "svgz", "xht",
 }
-MAX_FILE = 10 * 1024 * 1024
-MAX_VOICE_SECONDS = 120
+MAX_FILE = 50 * 1024 * 1024
+INLINE_EXT = {"pdf", "txt", "jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "mp4", "m4v", "webm", "mov", "mp3", "m4a",
+              "aac", "wav", "ogg", "oga", "opus", "flac"}      # open in the browser; everything else is downloaded
+
+
+def _is_program(head, f):
+    if head.startswith(b"MZ") or head.startswith(b"\x7fELF") or head[:4] in (b"\xca\xfe\xba\xbe", b"\xcf\xfa\xed\xfe",
+                                                                         b"\xce\xfa\xed\xfe", b"dex\n"):
+        return True        # Windows .exe / Linux / Mac program, Android code
+    if head.startswith(b"PK\x03\x04"):            # a zip: an Android app (.apk) renamed to .zip / .pdf / .docx …
+        import zipfile
+        try:
+            with zipfile.ZipFile(f) as z:
+                names = set(z.namelist()[:5000])
+            return "AndroidManifest.xml" in names and any(n.endswith(".dex") for n in names)
+        except Exception:
+            return False
+        finally:
+            f.seek(0)
+    return False
 
 
 def check_file(f):
-    """Return (safe display name, extension) or raise ValueError. Only office / PDF files, 10 MB."""
+    """Return (safe display name, extension) or raise ValueError. Any file up to 50 MB except program files."""
     import os
     import re as _re
-    name = os.path.basename(f.name or "file")
+    name = os.path.basename((f.name or "file").replace("\\", "/")).strip().lstrip(".") or "file"
     ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
-    if ext not in FILE_TYPES:
-        raise ValueError("Only PDF, Word, Excel or PowerPoint files can be sent.")
+    if not _re.fullmatch(r"[a-z0-9]{1,10}", ext or "x"):
+        ext = ""
+    if ext in BLOCKED_EXT:
+        raise ValueError(f"For everyone's safety, program and app files (.{ext}) cannot be sent.")
+    if not f.size:
+        raise ValueError("This file is empty.")
     if f.size > MAX_FILE:
-        raise ValueError("Files can be up to 10 MB.")
+        raise ValueError(f"Files can be up to {MAX_FILE // (1024 * 1024)} MB.")
     head = f.read(8)
     f.seek(0)
-    if not any(head.startswith(sig) for sig in FILE_TYPES[ext]):
-        raise ValueError("This file looks damaged or is not a real ." + ext + " file.")
-    clean = _re.sub(r"[^\w .()-]", "", name)[:100] or f"file.{ext}"
+    if _is_program(head, f):
+        raise ValueError("For everyone's safety, program and app files cannot be sent.")
+    clean = _re.sub(r"[^\w .,()\[\]&+'@!#=~-]", "", name).strip()[:120] or (f"file.{ext}" if ext else "file")
+    if ext and not clean.lower().endswith("." + ext):
+        clean = (clean[: 110] + "." + ext)
     return clean, ext
+
+
+def file_disposition(name, ext):
+    """Content-Disposition for the private storage: the real file name when it is saved, and only safe types open in the
+    browser (PDF, pictures, video, music); everything else is downloaded."""
+    from urllib.parse import quote
+    ascii_name = "".join(c if 32 <= ord(c) < 127 and c not in '"\\;' else "_" for c in name) or "file"
+    kind = "inline" if ext in INLINE_EXT else "attachment"
+    return f"{kind}; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}"
+
+
+MAX_VOICE_SECONDS = 120
 
 
 MP3_KBPS = {3: [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],          # MPEG-1 layer III
@@ -957,3 +1003,62 @@ def list_action(conv, mem, action):
     else:
         return "Unknown action."
     return ""
+
+
+# ── chat folders (Telegram) ───────────────────────────────────────────────
+FOLDER_ICONS = ["📁", "💼", "👤", "👥", "⭐", "❤️", "💰", "🏦", "🏠", "👨‍👩‍👧", "🤝", "🛒", "📌", "🔔", "💬", "🎓", "✈️", "🎉",
+                "⚽", "🐶", "📊", "🧾", "🌴", "🔥"]
+
+
+def folders_of(user):
+    """The client's folders as data for the page (only chats they still belong to)."""
+    from .models import ChatFolder
+    mine = set(Membership.objects.filter(user=user).values_list("conversation_id", flat=True))
+    out = []
+    for f in ChatFolder.objects.filter(user=user).prefetch_related("chats"):
+        out.append({"id": f.pk, "name": f.name, "icon": f.icon, "chats": [c.pk for c in f.chats.all() if c.pk in mine],
+                    "priv": f.with_private, "grp": f.with_groups, "sup": f.with_support, "xm": f.skip_muted, "xr": f.skip_read})
+    return out
+
+
+def folder_summary(f):
+    """"3 chats · Groups · no muted" for the folder list."""
+    parts = []
+    n = len(f["chats"])
+    if n:
+        parts.append(f"{n} chat{'s' if n != 1 else ''}")
+    parts += [t for k, t in (("priv", "Private chats"), ("grp", "Groups"), ("sup", "Support")) if f[k]]
+    if f["xm"]:
+        parts.append("no muted")
+    if f["xr"]:
+        parts.append("unread only")
+    return " · ".join(parts) or "Empty"
+
+
+def folder_toggle(user, folder, conv, on=None):
+    """Put a chat in a folder or take it out (on=None flips). Returns (in_folder, error)."""
+    from .models import ChatFolder
+    if not Membership.objects.filter(conversation=conv, user=user).exists():
+        return False, "Chat not found."
+    has = folder.chats.filter(pk=conv.pk).exists()
+    want = (not has) if on is None else bool(on)
+    if want and not has:
+        if folder.chats.count() >= ChatFolder.MAX_CHATS:
+            return False, f"A folder can hold up to {ChatFolder.MAX_CHATS} chats."
+        folder.chats.add(conv)
+    elif not want and has:
+        folder.chats.remove(conv)
+    return want, None
+
+
+def folder_move(user, folder, step):
+    from .models import ChatFolder
+    rows = list(ChatFolder.objects.filter(user=user))
+    i = next((k for k, r in enumerate(rows) if r.pk == folder.pk), None)
+    j = (i or 0) + step
+    if i is None or not 0 <= j < len(rows):
+        return
+    rows[i], rows[j] = rows[j], rows[i]
+    for k, r in enumerate(rows):
+        if r.position != k:
+            ChatFolder.objects.filter(pk=r.pk).update(position=k)

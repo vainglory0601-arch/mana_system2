@@ -73,40 +73,12 @@ def throttled(user, key, limit, seconds):
 
 
 def _clean_image(f):
-    from accounts.views import normalize_upload_image
-    if f.size > 8 * 1024 * 1024:
-        raise ValueError("Photo is too large (max 8 MB).")
-    out = normalize_upload_image(_Sized(f), max_side=1280, quality=75)
-    out.name = f"{uuid.uuid4().hex}.webp"      # never keep the phone's file name
-    return out
-
-
-def _photo_and_preview(f):
-    """The photo (1280 px WebP) and a small preview for the chat bubble (480 px, ~30 KB): the chat downloads the
-    preview, the full photo only opens when tapped. Returns (photo, preview, bytes of both)."""
-    from accounts.views import normalize_upload_image
-    photo = _clean_image(f)
-    photo.seek(0)
-    thumb = normalize_upload_image(_Sized(photo), max_side=480, quality=68)
-    thumb.name = photo.name.replace(".webp", "-s.webp")
-    photo.seek(0)
-    return photo, thumb, photo.size + thumb.size
-
-
-class _Sized:
-    """normalize_upload_image refuses files over 2.5 MB; the page already shrinks photos and
-    we resize here too, so pass the size check through and keep the 8 MB cap above."""
-    def __init__(self, f):
-        self._f, self.name, self.size = f, f.name, 0
-
-    def read(self, *a):
-        return self._f.read(*a)
-
-    def seek(self, *a):
-        return self._f.seek(*a)
-
-    def tell(self):
-        return self._f.tell()
+    """Profile / group photo: any picture type, as a 1280 px WebP with a random name."""
+    from .media import make_photo, NotAPhoto
+    try:
+        return make_photo(f)
+    except NotAPhoto as e:
+        raise ValueError("That file is not a photo.") from e
 
 
 # ── profile setup ───────────────────────────────────────────────────────────
@@ -270,6 +242,7 @@ def room(request, conv_id):
                 slow=conv.slow_mode if conv.kind == Conversation.GROUP and not mem.is_admin else 0)
     return render(request, "chat/room.html", {
         "conv": conv, "head": head, "data": data, "can_send": S.can(conv, mem, "send"), "can_media": S.can(conv, mem, "media"),
+        "blocked_ext": ",".join(sorted(S.BLOCKED_EXT)), "max_file_mb": S.MAX_FILE // (1024 * 1024),
         "can_call": conv.kind == Conversation.DIRECT and head.get("other") is not None,
         "stickers": S.STICKERS, "max_voice": S.MAX_VOICE_SECONDS, "active_conv": conv.pk, "restricted": mem.restricted and not mem.is_admin,
     })
@@ -378,16 +351,44 @@ def api_send(request, conv_id):
             m = _send_rich(conv, request.user, kind, request)
         except ValueError as e:
             return JsonResponse({"ok": False, "error": str(e)}, status=400)
+        except Exception as e:
+            from .storage import note_problem
+            note_problem(f"A {kind.lower()} message could not be sent: {type(e).__name__}: {str(e)[:300]}")
+            return JsonResponse({"ok": False, "error": "Could not send that. Please try again in a minute."}, status=400)
         if conv.kind == Conversation.SUPPORT:
             SUP.client_text(conv, request.user, m)
         return JsonResponse({"ok": True, "message": S.serialize(_with_reply(m, reply), request.user)})
     if img:
+        from .media import NotAPhoto, photo_and_preview
+        from .storage import note_problem
         try:
-            photo, thumb, size = _photo_and_preview(img)
+            photo, thumb, size, _anim = photo_and_preview(img)
+        except NotAPhoto as e:
+            # not a picture we can show (SVG, camera RAW, a very large file …): like Telegram, send it as a file instead
+            note_problem(f"A photo was sent as a file instead: {str(e)[:200]} (type {img.content_type}, {img.size} bytes)")
+            limit = daily_limit_error(request.user, Message.FILE)
+            if limit:
+                return JsonResponse({"ok": False, "error": limit}, status=429)
+            try:
+                m = _send_file(conv, request.user, img)
+            except ValueError as e2:
+                return JsonResponse({"ok": False, "error": str(e2)}, status=400)
+            except Exception as e2:
+                note_problem(f"A photo could not be sent: {type(e2).__name__}: {str(e2)[:300]}")
+                return JsonResponse({"ok": False, "error": "Could not send that photo. Please try again in a minute."}, status=400)
+            if body:      # the caption goes right after it
+                S.post(conv, request.user, Message.TEXT, body[:S.MAX_BODY])
+            if conv.kind == Conversation.SUPPORT:
+                SUP.client_text(conv, request.user, m)
+            return JsonResponse({"ok": True, "message": S.serialize(_with_reply(m, reply), request.user)})
+        except Exception as e:
+            note_problem(f"A photo could not be read: {type(e).__name__}: {str(e)[:300]} (type {img.content_type}, {img.size} bytes)")
+            return JsonResponse({"ok": False, "error": "Could not send that photo. Please try again in a minute."}, status=400)
+        try:
             m = S.post(conv, request.user, Message.IMAGE, body[:S.MAX_BODY], image=photo, thumb=thumb, image_size=size)
         except Exception as e:
-            print(f"[chat] photo not sent: {type(e).__name__}: {str(e)[:300]}", flush=True)
-            return JsonResponse({"ok": False, "error": "Could not send that photo."}, status=400)
+            note_problem(f"A photo could not be saved: {type(e).__name__}: {str(e)[:300]}")
+            return JsonResponse({"ok": False, "error": "Could not send that photo. Please try again in a minute."}, status=400)
     else:
         if not body:
             return JsonResponse({"ok": False, "error": "Empty message."}, status=400)
@@ -522,9 +523,15 @@ def _send_rich(conv, user, kind, request):
         size = f.size
         f.name = f"{uuid.uuid4().hex}.{ext}"
         return S.post(conv, user, Message.AUDIO, file=f, file_name="Voice message", file_size=size, duration=secs)
+    return _send_file(conv, user, f)
+
+
+def _send_file(conv, user, f):
+    """Any document, video, music, archive or picture file (dangerous program files are refused by check_file)."""
     name, ext = S.check_file(f)
     size = f.size
-    f.name = f"{uuid.uuid4().hex}.{ext}"
+    f.disposition = S.file_disposition(name, ext)      # private storage: right name when saved, PDFs / videos open in the browser
+    f.name = f"{uuid.uuid4().hex}.{ext}" if ext else uuid.uuid4().hex
     return S.post(conv, user, Message.FILE, file=f, file_name=name, file_size=size)
 
 
@@ -1075,3 +1082,95 @@ def api_verify(request):
     prof.verify_status, prof.verify_note, prof.verify_updated_at = ChatProfile.PENDING, "", timezone.now()
     prof.save(update_fields=["verify_status", "verify_note", "verify_updated_at"])
     return JsonResponse({"ok": True})
+
+
+# ── chat folders (Telegram) ───────────────────────────────────────────────
+@client_page
+def folders(request):
+    """Chat folders: list, reorder (↑ ↓), suggestions."""
+    from .models import ChatFolder
+    if request.method == "POST":
+        f = ChatFolder.objects.filter(user=request.user, pk=_int(request.POST.get("folder"))).first()
+        act = request.POST.get("action")
+        if act == "suggest" and ChatFolder.objects.filter(user=request.user).count() < ChatFolder.MAX_PER_USER:
+            ChatFolder.objects.create(user=request.user, name="Personal", icon="👤", with_private=True,
+                                      position=ChatFolder.objects.filter(user=request.user).count())
+        elif f and act in ("up", "down"):
+            S.folder_move(request.user, f, -1 if act == "up" else 1)
+        elif f and act == "delete":
+            f.delete()
+        return redirect("chat_folders")
+    rows = S.folders_of(request.user)
+    for r in rows:
+        r["summary"] = S.folder_summary(r)
+    has_personal = any(r["priv"] and not r["grp"] and not r["sup"] for r in rows)
+    return render(request, "chat/folders.html", {"folders": rows, "max": ChatFolder.MAX_PER_USER,
+                                                 "suggest": not has_personal and len(rows) < ChatFolder.MAX_PER_USER})
+
+
+@client_page
+def folder_edit(request, folder_id=None):
+    """New folder / edit folder: icon, name, chat kinds, chosen chats, hide muted / read."""
+    from .models import ChatFolder
+    f = get_object_or_404(ChatFolder, pk=folder_id, user=request.user) if folder_id else None
+    if f is None and ChatFolder.objects.filter(user=request.user).count() >= ChatFolder.MAX_PER_USER:
+        return redirect("chat_folders")
+    rows = S.inbox(request.user)
+    mine = {r["id"] for r in rows}
+    error = ""
+    if request.method == "POST":
+        name = " ".join((request.POST.get("name") or "").split())[:20]
+        icon = request.POST.get("icon") or "📁"
+        if icon not in S.FOLDER_ICONS:
+            icon = "📁"
+        kinds = {k: request.POST.get(k) == "1" for k in ("with_private", "with_groups", "with_support", "skip_muted", "skip_read")}
+        picked = [i for i in (_int(x) for x in request.POST.getlist("chat")) if i in mine][:ChatFolder.MAX_CHATS]
+        if not name:
+            error = "Please give the folder a name."
+        elif not (picked or kinds["with_private"] or kinds["with_groups"] or kinds["with_support"]):
+            error = "Add at least one chat or one kind of chat."
+        else:
+            if f is None:
+                f = ChatFolder(user=request.user, position=ChatFolder.objects.filter(user=request.user).count())
+            f.name, f.icon = name, icon
+            for k, v in kinds.items():
+                setattr(f, k, v)
+            f.save()
+            f.chats.set(Conversation.objects.filter(pk__in=picked))
+            nxt = request.POST.get("next") or ""
+            return redirect(nxt if nxt.startswith("/chat/") and not nxt.startswith("//") else reverse("chat_folders"))
+        chosen = set(picked)
+        values = {"name": name, "icon": icon, **kinds}
+    else:
+        add = _int(request.GET.get("add"))
+        chosen = set(f.chats.values_list("pk", flat=True)) if f else ({add} if add in mine else set())
+        values = {"name": f.name if f else "", "icon": f.icon if f else "📁",
+                  **{k: getattr(f, k) if f else False for k in ("with_private", "with_groups", "with_support", "skip_muted", "skip_read")}}
+    for r in rows:
+        r["on"] = r["id"] in chosen
+    rows.sort(key=lambda r: not r["on"])                     # chosen chats first
+    return render(request, "chat/folder_edit.html", {"f": f, "v": values, "rows": rows, "icons": S.FOLDER_ICONS,
+                                                     "error": error, "next": request.GET.get("next", "")})
+
+
+@require_POST
+@api
+def api_folders(request):
+    """From the chat list: put a chat in a folder / take it out, delete a folder. Answers with all folders."""
+    from .models import ChatFolder
+    f = ChatFolder.objects.filter(user=request.user, pk=_int(request.POST.get("folder"))).first()
+    if f is None:
+        return JsonResponse({"ok": False, "error": "Folder not found."}, status=404)
+    act = request.POST.get("action")
+    if act == "toggle":
+        conv = Conversation.objects.filter(pk=_int(request.POST.get("conv"))).first()
+        if conv is None:
+            return JsonResponse({"ok": False, "error": "Chat not found."}, status=404)
+        on, err = S.folder_toggle(request.user, f, conv)
+        if err:
+            return JsonResponse({"ok": False, "error": err}, status=400)
+        return JsonResponse({"ok": True, "on": on, "folders": S.folders_of(request.user)})
+    if act == "delete":
+        f.delete()
+        return JsonResponse({"ok": True, "folders": S.folders_of(request.user)})
+    return JsonResponse({"ok": False, "error": "Unknown action."}, status=400)

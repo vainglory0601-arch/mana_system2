@@ -109,10 +109,17 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   TURN server (open item below).
 - Message kinds: text, photo, **voice message** (recorded in the page as 16 kHz mono **MP3**, 32 kbps ≈ 4 KB/s, with the
   vendored lamejs 1.2.1 `static/chat/vendor/lame.min.js` (LGPL, licence file next to it), loaded on first mic press;
-  WAV fallback; `services.check_voice` reads both, 1 s – 2 min), **file** (PDF / Word / Excel / PowerPoint only, 10 MB,
-  extension + first-bytes check, stored under a random name, original name shown), **sticker** (`services.STICKERS`, drawn
+  WAV fallback; `services.check_voice` reads both, 1 s – 2 min), **file** (owner, Dec 2026: "all files like Telegram": any type up to 50 MB, `services.check_file`; only program / app
+  files are refused, `BLOCKED_EXT` plus first-bytes checks for a renamed .exe / ELF / Mach-O / .apk-in-a-zip; stored under a random
+  name, original name shown; on the private Space the type comes from our extension, never the browser, and `file_disposition`
+  gives the real name, only PDF / pictures / video / music open in the browser; mp4 / webm / mov play in the bubble and
+  mp3 / m4a / wav / ogg / flac get a player; a playing video survives redraws and a new message never ends full screen), **sticker** (`services.STICKERS`, drawn
   in navy / gold), **location** (Support chat only, Google Maps link, no map service needed). Photos are saved at 1280 px
   WebP plus a 480 px preview (`Message.thumb`, shown in bubbles; tap opens the full photo) and `image_size`.
+  Every photo type opens on the server (`chat/media.py`: JPEG, PNG, WebP, GIF, HEIC / HEIF via `pillow-heif`, AVIF, BMP, TIFF incl.
+  16-bit, ICO, JPEG 2000, TGA …; transparency kept; animated GIF / WebP stay animated, 480 px, 300 frames); anything that is
+  not a picture (SVG, camera RAW, over 25 MB) is sent as a file instead (`NotAPhoto`), caption after it. The page only shrinks
+  plain JPEG / HEIC / BMP / TIFF (never GIF / PNG / WebP) and shows "cannot show a preview" when the browser cannot draw it.
 - Storage and cost plan (owner, Dec 2026; site runs on DigitalOcean): `chat/storage.HybridStorage`. When the server has
   `CHAT_S3_ENDPOINT` (e.g. `https://sgp1.digitaloceanspaces.com`), `CHAT_S3_REGION` (`sgp1`), `CHAT_S3_BUCKET`,
   `CHAT_S3_KEY`, `CHAT_S3_SECRET`, new chat photos / voice / files go to that **private** Space (names start with `s3/`,
@@ -120,8 +127,9 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   the 4-hour window, so every server process gives the same link and phones reuse their cached photo; uploads carry
   `Cache-Control: private, max-age=1 year, immutable`); older files keep opening from Cloudinary / local.
   The endpoint is cleaned (a pasted bucket address `https://<bucket>.sgp1…` loses the bucket part; region taken from it);
-  if an upload to the Space fails, the file goes to the old storage instead (never a lost photo) and the Storage page shows
-  a red box with the reason in plain words (test upload every 2 min, "Check connection again"); logs say `[chat storage]`.
+  if an upload to the Space fails, the file goes to the old storage instead (never a lost photo; that server process then skips
+  the Space for 5 min, `DOWN_SECONDS`, and S3 waits are short so a hanging Space never times a photo out) and the Storage page shows
+  a red box with the reason in plain words, plus "Last sending problem" (`Housekeeping.problem`, `storage.note_problem`, kept in the database) (test upload every 2 min, "Check connection again"); logs say `[chat storage]`.
   Never put the keys in code. Chat photos, voice and files are **kept forever by default** (owner: clients scroll back
   like Telegram). The Boss can choose a keep time on the Storage page (`Housekeeping.client_days` / `support_days`,
   0 = forever; 6 months … 5 years); only then `chat/housekeeping.py` removes older media (text stays, bubble says
@@ -245,6 +253,18 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   `html[data-ch-theme=dark]` = Night): **add new chat colours as variables there, never as a literal** (`--ch-card` for white
   cards, `--ch-pri-ink` for navy text / icons on cards, `--ch-grad` for navy buttons and own bubbles, `--ch-glass` for pills on
   the wallpaper). Night wallpaper: `static/chat/wallpaper-dark.svg`. The call screen and staff pages are not themed.
+- Folders (owner, Dec 2026: "folder for adding the chat, similar as telegram"): `ChatFolder` (per client, max 10, max 100 chats
+  each; name ≤ 20, emoji icon from `services.FOLDER_ICONS`, `position`; chosen chats + "Include every" Private chats / Groups /
+  Support + "Leave out" muted / read). Folder tabs sit between All and Unread on the chat list and the desktop side list, with a
+  badge = unread non-muted chats; the open tab is kept in sessionStorage. Hold / right-click a chat → Add to folder (menu of
+  folders, ✓ when it is in one, "New folder" opens the form with that chat ticked) or Remove from the open folder; hold a tab
+  → Edit / All chat folders / Delete (the chats stay). Pages `/chat/folders/` (reorder ↑ ↓, suggested "Personal") and
+  `/chat/folders/new/`, `/chat/folders/<id>/`; API `/chat/api/folders/` (toggle, delete). Client side: `CH.folder` in
+  `_base.html` reads the `chFolders` json (template tag `chat_folders`); only chats the client still belongs to count.
+- Drafts (owner, like Telegram): text typed or pasted in a chat and not sent stays in the box when you leave and come back,
+  and the chat list / desktop side list show it as red "Draft: …" (not on the open chat). `CH.draft` in `_base.html`
+  (localStorage `ofl_chat_drafts` with `__uid`, saved on every input, pagehide and when the tab hides; while editing a
+  message the pre-edit text is kept; sending clears it). Colour `--ch-draft`.
 - Icons come from `chat/icons.py` (generated from @fortawesome/fontawesome-free@6.4.0) via `{% icon "name" %}`.
 - Inputs on chat pages are scoped with `#chRoot` so base.html's dark-mode input colours do not win.
 - Local demo data: `python manage.py seed_chat_demo` (DEBUG only): clients 09170000001–5 / demo1234, staff 09990000000 / staff1234.

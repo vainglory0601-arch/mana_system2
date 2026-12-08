@@ -74,11 +74,25 @@ def _s3_storage():
     if _s3 is None:
         from storages.backends.s3 import S3Storage
         from botocore.config import Config
+
+        class ChatS3(S3Storage):
+            def _get_write_parameters(self, name, content=None):
+                """The type comes from our own file name (never from the browser, which a sender controls), no
+                Content-Encoding (a .gz would be unpacked by the browser), and the sender's file name for downloads."""
+                import mimetypes
+                params = dict(self.get_object_parameters(name))
+                params["ContentType"] = mimetypes.guess_type(name)[0] or "application/octet-stream"
+                disp = getattr(content, "disposition", None) or getattr(getattr(content, "file", None), "disposition", None)
+                if disp:
+                    params["ContentDisposition"] = disp
+                return params
+
         cfg = s3_settings()
-        _s3 = S3Storage(
+        _s3 = ChatS3(
             # short waits: a storage problem must not hold a server worker for minutes (photo sending falls back instead)
+            # (a photo is two files; both together must stay well inside gunicorn's 60 s even when the Space hangs)
             client_config=Config(s3={"addressing_style": "virtual"}, signature_version="s3v4",
-                                 connect_timeout=5, read_timeout=20, retries={"max_attempts": 2, "mode": "standard"}),
+                                 connect_timeout=3, read_timeout=10, retries={"max_attempts": 1, "mode": "standard"}),
             bucket_name=cfg["CHAT_S3_BUCKET"], access_key=cfg["CHAT_S3_KEY"], secret_key=cfg["CHAT_S3_SECRET"],
             endpoint_url=cfg["CHAT_S3_ENDPOINT"], region_name=cfg["CHAT_S3_REGION"],
             # no ACL header: the Space keeps every file private by default, and DigitalOcean's per-bucket ("limited") keys
@@ -115,7 +129,7 @@ class HybridStorage(Storage):
         return _legacy(self.raw), name
 
     def _save(self, name, content):
-        if s3_enabled():
+        if s3_enabled() and time.monotonic() >= _down_until:
             try:
                 return S3_PREFIX + _s3_storage().save(name, content)
             except Exception as e:     # the private storage is set up wrong or down: never lose the client's photo
@@ -124,7 +138,11 @@ class HybridStorage(Storage):
                     content.seek(0)
                 except Exception:
                     pass
-        return _legacy(self.raw).save(name, content)
+        try:
+            return _legacy(self.raw).save(name, content)
+        except Exception as e:
+            note_problem(f"The old storage (Cloudinary) refused the file too: {type(e).__name__}: {str(e)[:200]}")
+            raise
 
     def _open(self, name, mode="rb"):
         st, n = self._for(name)
@@ -162,6 +180,8 @@ def signed_url(key, now=None):
     so a phone that opens the chat again finds the photo in its cache instead of downloading it again.
     A link works for 12 h from the start of its window, so at least 8 h after it was handed out."""
     cfg = s3_settings()
+    if not cfg:                        # the CHAT_S3_* settings were removed: the file cannot be opened (never crash the chat)
+        return ""
     now = int(time.time() if now is None else now)
     t = datetime.fromtimestamp(now - now % LINK_REUSE, dt_tz.utc)
     amz_date, day = t.strftime("%Y%m%dT%H%M%SZ"), t.strftime("%Y%m%d")
@@ -204,11 +224,34 @@ def explain(e):
     return f"{name}{(' ' + code) if code else ''}: {str(e)[:200]}"
 
 
+_down_until = 0.0
+DOWN_SECONDS = 300      # after a failed upload this server process sends files straight to the old storage for 5 minutes,
+                        # so a broken or hanging Space never makes every photo wait (the Storage page check retries at once)
+
+
 def _remember(e):
+    global _down_until
     from django.core.cache import cache
     reason = explain(e)
+    _down_until = time.monotonic() + DOWN_SECONDS
     print(f"[chat storage] upload to DigitalOcean Spaces failed, file saved to the old storage instead: {reason}", flush=True)
     cache.set("chat:s3_error", reason, 24 * 3600)
+    note_problem("DigitalOcean Spaces refused the upload (the file went to the old storage instead): " + reason)
+
+
+def note_problem(text):
+    """Keep the latest storage / sending problem in the database, so the Storage page shows it whichever server process
+    hit it (the cache is per process). Never raises."""
+    try:
+        from django.utils import timezone
+        from .models import Housekeeping
+        print(f"[chat storage] {text}", flush=True)
+        row = Housekeeping.objects.order_by("pk").first()
+        if row is None:
+            row = Housekeeping.objects.create()
+        Housekeeping.objects.filter(pk=row.pk).update(problem=text[:1000], problem_at=timezone.now())
+    except Exception:
+        pass
 
 
 def check():
@@ -227,8 +270,10 @@ def check():
         st.delete(name)
     except Exception as e:
         return False, f"{step} failed. {explain(e)}"
+    global _down_until
     from django.core.cache import cache
     cache.delete("chat:s3_error")
+    _down_until = 0.0
     return True, "Connected: a test file was saved, read and deleted."
 
 

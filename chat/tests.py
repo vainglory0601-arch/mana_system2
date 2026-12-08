@@ -372,7 +372,9 @@ def _wav(seconds=2, rate=16000):
 class RichMessageTests(TestCase):
     def setUp(self):
         from django.core.cache import cache
+        from chat import storage as ST
         cache.clear()
+        ST._down_until = 0.0
         self.a = client_user("09170000001", "Ana Cruz", "ana")
         self.b = client_user("09170000002", "Ben Reyes", "ben")
         self.d = S.direct_conversation(self.a, self.b)
@@ -1271,6 +1273,22 @@ class StorageAndCleanupTests(TestCase):
         with row.image.open() as f:
             self.assertLessEqual(max(Image.open(f).size), 1280)
 
+    def test_heic_photo_from_iphone_or_mac_sends(self):
+        """Owner (Dec 2026, "Not sent · tap to retry"): Chrome cannot shrink HEIC photos in the page, so the server opens them."""
+        import io
+        import pillow_heif
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        buf = io.BytesIO()
+        pillow_heif.from_pillow(Image.new("RGB", (64, 48), (10, 36, 112))).save(buf, format="HEIF")
+        r = self.send(self.d, image=SimpleUploadedFile("IMG_0001.HEIC", buf.getvalue(), content_type="image/heic"))
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertTrue(r.json()["message"]["image"])
+        # not a picture after all: like Telegram it still arrives, as a file
+        r = self.send(self.d, image=SimpleUploadedFile("scan.jpg", b"not a photo", content_type="image/jpeg"))
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual((r.json()["message"]["kind"], r.json()["message"]["file_name"]), ("FILE", "scan.jpg"))
+
     def test_mp3_voice_is_accepted(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
         # MPEG-2 layer III, 32 kbps, 16 kHz frame header; 3 s at 32 kbps = 12,000 bytes
@@ -1419,6 +1437,27 @@ class StorageAndCleanupTests(TestCase):
             self.assertEqual(hs.url("s3/chat_files/a.pdf"), link)          # reused from the cache
             # older files keep opening from where they were saved
             self.assertNotIn("digitaloceanspaces", hs.url("chat_files/old.pdf"))
+        ST._s3 = None
+
+    def test_broken_space_falls_back_skips_for_a_while_and_shows_the_reason(self):
+        """Owner (Dec 2026, "we can not send image"): a refusing or hanging Space must never stop photos; after one failure
+        this process skips the Space for a while, and the Storage page shows the last problem."""
+        from unittest import mock
+        from django.core.files.base import ContentFile
+        from chat import storage as ST
+        from chat.models import Housekeeping
+        env = {"CHAT_S3_ENDPOINT": "https://sgp1.digitaloceanspaces.com", "CHAT_S3_REGION": "sgp1",
+               "CHAT_S3_BUCKET": "loan-chat", "CHAT_S3_KEY": "KEY", "CHAT_S3_SECRET": "SECRET"}
+        with mock.patch.dict("os.environ", env):
+            ST._s3 = None
+            hs = ST.attachment_storage()
+            with mock.patch("storages.backends.s3.S3Storage.save", side_effect=OSError("timed out")) as save:
+                self.assertFalse(hs.save("chat_files/a.pdf", ContentFile(b"x")).startswith("s3/"))
+                self.assertFalse(hs.save("chat_files/b.pdf", ContentFile(b"y")).startswith("s3/"))
+                self.assertEqual(save.call_count, 1)                    # the second file did not wait on the Space
+            self.assertIn("DigitalOcean Spaces refused", Housekeeping.objects.get().problem)
+            ST._down_until = 0.0
+        self.assertEqual(ST.signed_url("chat_files/a.pdf"), "")          # settings removed: no crash, no link
         ST._s3 = None
 
 
@@ -1670,3 +1709,208 @@ class OfficialAccountTests(TestCase):
         ChatProfile.objects.update(last_seen=old, created_at=old)
         User.objects.update(last_login=old)
         self.assertNotIn(self.off.chat_profile.pk, list(H._away_since(timezone.now()).values_list("pk", flat=True)))
+
+
+class AllFileTypesTests(TestCase):
+    """Owner (Dec 2026): "support all the image and files like Telegram, I don't want to meet this issue again"."""
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.a = client_user("09170000001", "Ana Cruz", "ana")
+        self.b = client_user("09170000002", "Ben Reyes", "ben")
+        self.d = S.direct_conversation(self.a, self.b)
+        self.client.force_login(self.a)
+
+    def send(self, **data):
+        from django.core.cache import cache
+        cache.clear()                                  # the 30-a-minute send limit is not what these tests are about
+        return self.client.post(reverse("chat_api_send", args=[self.d.pk]), data)
+
+    def pic(self, fmt, mode="RGB", size=(40, 30), **save):
+        import io
+        from PIL import Image
+        im = Image.new(mode, size, (10, 36, 112, 128) if mode == "RGBA" else ((10, 36, 112) if mode in ("RGB",) else 7))
+        buf = io.BytesIO()
+        if fmt == "HEIF":
+            import pillow_heif
+            pillow_heif.from_pillow(im.convert("RGB")).save(buf, format="HEIF")
+        else:
+            im.save(buf, format=fmt, **save)
+        return buf.getvalue()
+
+    def test_every_photo_type_arrives_as_a_photo(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        cases = [("a.jpg", self.pic("JPEG")), ("a.png", self.pic("PNG", "RGBA")), ("a.webp", self.pic("WEBP")),
+                 ("a.gif", self.pic("GIF", "P")), ("a.bmp", self.pic("BMP")), ("a.tiff", self.pic("TIFF", "I;16")),
+                 ("a.avif", self.pic("AVIF")), ("a.ico", self.pic("ICO", size=(32, 32))), ("cmyk.jpg", self.pic("JPEG", "CMYK")),
+                 ("IMG_1.HEIC", self.pic("HEIF")), ("gray.png", self.pic("PNG", "L")), ("a.jp2", self.pic("JPEG2000")),
+                 ("a.tga", self.pic("TGA"))]
+        for name, data in cases:
+            r = self.send(image=SimpleUploadedFile(name, data, content_type="application/octet-stream"))
+            self.assertEqual(r.status_code, 200, (name, r.content))
+            self.assertEqual(r.json()["message"]["kind"], "IMAGE", name)
+
+    def test_transparent_png_stays_transparent_and_gif_stays_animated(self):
+        import io
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        m = self.send(image=SimpleUploadedFile("logo.png", self.pic("PNG", "RGBA"))).json()["message"]
+        with Message.objects.get(pk=m["id"]).image.open() as f:
+            self.assertEqual(Image.open(f).mode, "RGBA")
+        frames = [Image.new("RGB", (60, 40), c) for c in ((255, 0, 0), (0, 255, 0), (0, 0, 255))]
+        buf = io.BytesIO()
+        frames[0].save(buf, format="GIF", save_all=True, append_images=frames[1:], duration=120, loop=0)
+        m = self.send(image=SimpleUploadedFile("fun.gif", buf.getvalue())).json()["message"]
+        with Message.objects.get(pk=m["id"]).image.open() as f:
+            im = Image.open(f)
+            self.assertTrue(getattr(im, "is_animated", False))
+            self.assertEqual(im.n_frames, 3)
+
+    def test_not_a_picture_is_sent_as_a_file(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>'
+        r = self.send(image=SimpleUploadedFile("logo.svg", svg, content_type="image/svg+xml"), body="our logo")
+        self.assertEqual(r.json()["message"]["kind"], "FILE")
+        self.assertEqual(Message.objects.filter(conversation=self.d).last().body, "our logo")     # caption kept
+
+    def test_any_file_type_but_programs(self):
+        import io
+        import zipfile
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        ok = [("Report 2026.pdf", b"%PDF-1.4 x"), ("notes.txt", b"hello"), ("list.csv", b"a,b\n1,2"),
+              ("photos.zip", self._zip({"a.txt": "x"})), ("clip.mp4", b"\x00\x00\x00\x18ftypmp42"), ("song.mp3", b"ID3\x03"),
+              ("old.doc", b"\xd0\xcf\x11\xe0xxxx"), ("deck.key", b"anything"), ("README", b"no extension"),
+              ("contract.docx", self._zip({"word/document.xml": "<w/>"})), ("café menu.odt", b"PK\x03\x04odt")]
+        for name, data in ok:
+            r = self.send(kind="FILE", file=SimpleUploadedFile(name, data))
+            self.assertEqual(r.status_code, 200, (name, r.content))
+            self.assertEqual(r.json()["message"]["file_name"], name)
+        bad = [("setup.exe", b"MZ\x90\x00"), ("invoice.pdf", b"MZ\x90\x00"), ("page.html", b"<html>"),
+               ("app.apk", b"PK\x03\x04"), ("bonus.zip", self._zip({"AndroidManifest.xml": "x", "classes.dex": "x"})),
+               ("run.bat", b"echo"), ("empty.pdf", b"")]
+        for name, data in bad:
+            r = self.send(kind="FILE", file=SimpleUploadedFile(name, data))
+            self.assertEqual(r.status_code, 400, name)
+        big = SimpleUploadedFile("big.zip", b"0")
+        big.size = S.MAX_FILE + 1
+        with self.assertRaisesMessage(ValueError, "up to 50 MB"):
+            S.check_file(big)
+
+    def _zip(self, files):
+        import io
+        import zipfile
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            for n, t in files.items():
+                z.writestr(n, t)
+        return buf.getvalue()
+
+    def test_private_storage_gets_safe_type_and_real_name(self):
+        from unittest import mock
+        from chat import storage as ST
+        env = {"CHAT_S3_ENDPOINT": "https://sgp1.digitaloceanspaces.com", "CHAT_S3_REGION": "sgp1",
+               "CHAT_S3_BUCKET": "loan-chat", "CHAT_S3_KEY": "KEY", "CHAT_S3_SECRET": "SECRET"}
+        with mock.patch.dict("os.environ", env):
+            ST._s3 = None
+            st = ST._s3_storage()
+
+            class F:
+                content_type = "text/html"         # what a sender's browser claims
+                disposition = S.file_disposition("Résumé.txt", "txt")
+            p = st._get_write_parameters("chat_files/abc.txt", F())
+            self.assertEqual(p["ContentType"], "text/plain")
+            self.assertIn("filename*=UTF-8''R%C3%A9sum%C3%A9.txt", p["ContentDisposition"])
+            self.assertNotIn("ContentEncoding", st._get_write_parameters("chat_files/abc.gz", F()))
+            self.assertTrue(S.file_disposition("a.zip", "zip").startswith("attachment"))
+        ST._s3 = None
+
+
+class ChatFolderTests(TestCase):
+    """Owner (Dec 2026): "I also need to have a folder too, for adding the chat to the folder similar as telegram"."""
+    def setUp(self):
+        from chat.models import ChatFolder
+        self.F = ChatFolder
+        self.a = client_user("09170000001", "Ana Cruz", "ana")
+        self.b = client_user("09170000002", "Ben Reyes", "ben")
+        self.c = client_user("09170000003", "Cara Lim", "cara")
+        self.d = S.direct_conversation(self.a, self.b)
+        self.g = S.create_group(self.a, "Family", [self.b])
+        self.other = S.direct_conversation(self.b, self.c)          # Ana is not in this one
+        self.client.force_login(self.a)
+
+    def test_create_folder_page_and_save(self):
+        r = self.client.get(reverse("chat_folder_new") + f"?add={self.d.pk}&next=/chat/")
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, f'value="{self.d.pk}" checked')
+        r = self.client.post(reverse("chat_folder_new"), {"name": "  Work   stuff ", "icon": "💼", "chat": [self.d.pk, self.other.pk],
+                                                          "skip_muted": "1", "next": "/chat/"})
+        self.assertRedirects(r, "/chat/", fetch_redirect_response=False)
+        f = self.F.objects.get(user=self.a)
+        self.assertEqual((f.name, f.icon, f.skip_muted, f.with_groups), ("Work stuff", "💼", True, False))
+        self.assertEqual(list(f.chats.values_list("pk", flat=True)), [self.d.pk])     # someone else's chat is ignored
+
+    def test_form_errors_and_bad_values(self):
+        r = self.client.post(reverse("chat_folder_new"), {"name": " ", "chat": [self.d.pk]})
+        self.assertContains(r, "Please give the folder a name.")
+        r = self.client.post(reverse("chat_folder_new"), {"name": "Empty"})
+        self.assertContains(r, "Add at least one chat or one kind of chat.")
+        self.assertFalse(self.F.objects.exists())
+        r = self.client.post(reverse("chat_folder_new"), {"name": "Groups", "icon": "<b>", "with_groups": "1", "next": "//evil.example/"})
+        self.assertRedirects(r, reverse("chat_folders"), fetch_redirect_response=False)
+        self.assertEqual(self.F.objects.get().icon, "📁")
+
+    def test_limits(self):
+        for i in range(self.F.MAX_PER_USER):
+            self.F.objects.create(user=self.a, name=f"F{i}", with_private=True, position=i)
+        self.assertRedirects(self.client.get(reverse("chat_folder_new")), reverse("chat_folders"), fetch_redirect_response=False)
+        self.client.post(reverse("chat_folders"), {"action": "suggest"})
+        self.assertEqual(self.F.objects.filter(user=self.a).count(), self.F.MAX_PER_USER)
+        f = self.F.objects.filter(user=self.a).first()
+        old = self.F.MAX_CHATS
+        try:
+            self.F.MAX_CHATS = 1
+            self.assertEqual(S.folder_toggle(self.a, f, self.d), (True, None))
+            on, err = S.folder_toggle(self.a, f, self.g)
+            self.assertFalse(on)
+            self.assertIn("up to 1 chats", err)
+        finally:
+            self.F.MAX_CHATS = old
+
+    def test_api_toggle_delete_and_owner_only(self):
+        f = self.F.objects.create(user=self.a, name="Work", with_private=False)
+        url = reverse("chat_api_folders")
+        j = self.client.post(url, {"action": "toggle", "folder": f.pk, "conv": self.g.pk}).json()
+        self.assertTrue(j["ok"] and j["on"])
+        self.assertEqual(j["folders"][0]["chats"], [self.g.pk])
+        j = self.client.post(url, {"action": "toggle", "folder": f.pk, "conv": self.g.pk}).json()
+        self.assertFalse(j["on"])
+        r = self.client.post(url, {"action": "toggle", "folder": f.pk, "conv": self.other.pk})
+        self.assertEqual(r.status_code, 400)                                  # not a member
+        theirs = self.F.objects.create(user=self.b, name="Ben's", with_private=True)
+        self.assertEqual(self.client.post(url, {"action": "delete", "folder": theirs.pk}).status_code, 404)
+        self.assertEqual(self.client.get(reverse("chat_folder_edit", args=[theirs.pk])).status_code, 404)
+        self.assertTrue(self.client.post(url, {"action": "delete", "folder": f.pk}).json()["ok"])
+        self.assertTrue(self.F.objects.filter(pk=theirs.pk).exists())
+        self.assertFalse(self.F.objects.filter(pk=f.pk).exists())
+
+    def test_list_page_reorder_suggest_and_leaving_a_chat(self):
+        self.client.post(reverse("chat_folders"), {"action": "suggest"})
+        w = self.F.objects.create(user=self.a, name="Work", position=1)
+        w.chats.add(self.g)
+        r = self.client.get(reverse("chat_folders"))
+        self.assertContains(r, "Personal")
+        self.assertContains(r, "1 chat")
+        self.assertNotContains(r, "Suggested")
+        self.client.post(reverse("chat_folders"), {"action": "up", "folder": w.pk})
+        self.assertEqual([f.name for f in self.F.objects.filter(user=self.a)], ["Work", "Personal"])
+        Membership.objects.filter(conversation=self.g, user=self.a).delete()      # left the group
+        self.assertEqual(S.folders_of(self.a)[0]["chats"], [])
+
+    def test_tabs_on_chat_list(self):
+        f = self.F.objects.create(user=self.a, name="Work", icon="💼")
+        f.chats.add(self.d)
+        r = self.client.get(reverse("chat_inbox"))
+        self.assertContains(r, f'data-tab="f{f.pk}"')
+        self.assertContains(r, 'id="chFolders"')
+        self.client.force_login(self.b)
+        self.assertNotContains(self.client.get(reverse("chat_inbox")), f'data-tab="f{f.pk}"')

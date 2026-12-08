@@ -42,5 +42,18 @@ def chat_side(context):
     if not user or not user.is_authenticated or not S.is_client(user) or S.profile_of(user) is None:
         return {"show": False}
     wide = request.COOKIES.get("ch_wide") == "1"
-    return {"show": True, "request": request, "rows": S.inbox(user) if wide else None,
+    return {"show": True, "request": request, "rows": S.inbox(user) if wide else None, "folders": chat_folders(context),
             "me": S.person(user, user), "active": context.get("active_conv"), "csrf_token": context.get("csrf_token")}
+
+
+@register.simple_tag(takes_context=True)
+def chat_folders(context):
+    """The signed-in client's chat folders (Telegram), worked out once per page."""
+    from chat import services as S
+    request = context.get("request")
+    user = getattr(request, "user", None)
+    if not user or not user.is_authenticated or not S.is_client(user):
+        return []
+    if not hasattr(request, "_ch_folders"):
+        request._ch_folders = S.folders_of(user)
+    return request._ch_folders

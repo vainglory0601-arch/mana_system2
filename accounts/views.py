@@ -14,6 +14,12 @@ import json
 import urllib.request
 
 from PIL import Image, ImageOps
+
+try:    # iPhone / Mac / Samsung photos in HEIC / HEIF: Chrome cannot shrink them in the page, so the server opens them
+    from pillow_heif import register_heif_opener
+    register_heif_opener()
+except Exception:    # the package is missing: such photos are refused with a clear message instead
+    pass
 import requests
 
 from django.contrib.admin.views.decorators import staff_member_required
