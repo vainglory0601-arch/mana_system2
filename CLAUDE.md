@@ -224,7 +224,13 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   swallowed, and the phone's own callout / text selection is off on messages (Copy text is in the menu).
   Forwarded copies cannot be edited (a fake "Forwarded from Support Team" would be a scam tool).
 - Photos (owner): picking, pasting or dropping a photo opens a "Send photo" window (preview + caption; what was typed
-  becomes the caption); photo and caption show in one bubble. Tapping a person's picture or name in a chat opens their
+  becomes the caption); photo and caption show in one bubble. Several photos (owner, Dec 2026: "send many, paste 2 - 3 images"):
+  pick several, paste several (or paste again into the caption while the window is open), drop several, or "+ Add" in the
+  window; up to 10 (`services.ALBUM_MAX`), each with an × to remove. They are sent one after another as separate IMAGE
+  messages sharing `Message.album` (random key; caption and reply go with the first) and drawn as one bubble with a grid
+  (`albumRun` / `albumLayout` in room.html; each tile is its own message for the menu, reply, delete, forward, viewer).
+  Slow mode lets the rest of an album through, the Assistant and phone alerts react once per album, the chat list says
+  "📷 3 photos · caption". The 50-a-day photo limit still counts each photo. Tapping a person's picture or name in a chat opens their
   profile; the Support Team's opens the customer service card (Call us / Call me back). Group info has one Edit button:
   the pencil at the top right (owner's pick), shown to whoever may change group info; the tiles are Chat / Mute / Add / Leave.
   Pin works in every chat (owner): both people in a private chat, the client in Support, groups by the "Pin messages" rule. On a computer, chat-to-chat switches have **no animation** (owner: a fast click must open the chat at once;

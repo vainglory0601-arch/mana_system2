@@ -1914,3 +1914,60 @@ class ChatFolderTests(TestCase):
         self.assertContains(r, 'id="chFolders"')
         self.client.force_login(self.b)
         self.assertNotContains(self.client.get(reverse("chat_inbox")), f'data-tab="f{f.pk}"')
+
+
+class PhotoAlbumTests(TestCase):
+    """Owner (Dec 2026): "the image also can send many too ... can not paste 2 - 3 image"."""
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.a = client_user("09170000001", "Ana Cruz", "ana")
+        self.b = client_user("09170000002", "Ben Reyes", "ben")
+        self.d = S.direct_conversation(self.a, self.b)
+        self.client.force_login(self.a)
+
+    def send(self, conv=None, **data):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        data.setdefault("image", _jpeg())
+        return self.client.post(reverse("chat_api_send", args=[(conv or self.d).pk]), data)
+
+    def test_album_photos_are_linked_and_caption_on_first(self):
+        r = [self.send(album="abc123XYZ", body="Our trip" if i == 0 else "").json() for i in range(3)]
+        self.assertTrue(all(x["ok"] for x in r))
+        self.assertEqual([x["message"]["album"] for x in r], ["abc123XYZ"] * 3)
+        self.assertEqual(Message.objects.filter(album="abc123XYZ").count(), 3)
+        self.assertEqual(r[0]["message"]["body"], "Our trip")
+
+    def test_bad_album_key_and_limit(self):
+        self.assertEqual(self.send(album="<script>").json()["message"]["album"], "")
+        for _ in range(S.ALBUM_MAX):
+            self.send(album="tenphotos")
+        self.assertEqual(self.send(album="tenphotos").json()["message"]["album"], "")     # an 11th goes on its own
+        self.assertEqual(Message.objects.filter(album="tenphotos").count(), S.ALBUM_MAX)
+        r = self.client.post(reverse("chat_api_send", args=[self.d.pk]), {"body": "hi", "album": "textonly1"}).json()
+        self.assertEqual(r["message"]["album"], "")                                       # text never joins an album
+
+    def test_slow_mode_lets_the_whole_album_through(self):
+        g = S.create_group(self.b, "Club", [self.a])
+        g.slow_mode = 60
+        g.save(update_fields=["slow_mode"])
+        self.assertTrue(self.send(g, album="slowalbum").json()["ok"])
+        self.assertTrue(self.send(g, album="slowalbum").json()["ok"])
+        self.assertEqual(self.send(g, album="another1").status_code, 429)                 # a new send still waits
+
+    def test_one_phone_alert_per_album(self):
+        from unittest import mock
+        from push import notify
+        with mock.patch.object(notify, "later", lambda fn, *a: None):
+            ids = [self.send(album="alertalb").json()["message"]["id"] for _ in range(3)]
+        with mock.patch.object(notify, "deliver") as dl:
+            for i in ids:
+                notify.message_alert(i)
+        self.assertEqual(dl.call_count, 1)
+        self.assertIn("Photos", dl.call_args[0][1]["b"])
+
+    def test_chat_list_says_how_many_photos(self):
+        for i in range(3):
+            self.send(album="listalbum", body="Trip" if i == 0 else "")
+        row = [r for r in S.inbox(self.a) if r["id"] == self.d.pk][0]
+        self.assertEqual(row["preview"], "You: 📷 3 photos · Trip")

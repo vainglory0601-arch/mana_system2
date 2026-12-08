@@ -339,6 +339,12 @@ def preview_of(m, me):
         p = profile_of(m.sender)
         who = f"{p.display_name}: " if p else ""
     if m.kind == Message.IMAGE:
+        if m.album:              # several photos sent together: "📷 4 photos · caption"
+            same = Message.objects.filter(conversation_id=m.conversation_id, album=m.album, sender_id=m.sender_id, kind=Message.IMAGE)
+            n = same.count()
+            cap = plain(m.body) or plain(same.exclude(body="").values_list("body", flat=True).first() or "")
+            if n > 1:
+                return (who + f"📷 {n} photos" + (f" · {cap}" if cap else ""))[:90]
         return (who + "📷 " + (plain(m.body) or "Photo"))[:90]
     if m.kind == Message.CALL:
         return "📞 " + m.body
@@ -409,7 +415,7 @@ def serialize(m, me, staff_view=False):
          "at": timezone.localtime(m.created_at).isoformat(), "from_staff": m.from_staff, "sender": None,
          "sid": None if m.from_staff else m.sender_id,   # Support replies never show which staff member wrote them
          "edited": bool(m.edited_at), "fwd": m.fwd_name, "bot": m.is_bot, "buttons": m.buttons if m.is_bot else [],
-         "agent": m.agent_name,
+         "agent": m.agent_name, "album": m.album,
          "reply": quote_of(m.reply_to, me, staff_view) if m.reply_to_id and m.reply_to else None}
     if m.kind in (Message.AUDIO, Message.FILE):
         d.update(file=_url(m.file), file_name=m.file_name, file_size=m.file_size, duration=m.duration)
@@ -712,9 +718,23 @@ def can(conv, mem, what):
     return getattr(conv, PERMS[what])
 
 
-def slow_wait(conv, mem):
-    """Seconds this member must still wait in slow mode (0 = may send now)."""
+ALBUM_MAX = 10                  # photos in one album (like Telegram)
+ALBUM_RE = re.compile(r"^[A-Za-z0-9]{6,24}$")
+
+
+def album_started(conv, user, album):
+    """True when this album already has a photo from this client (the next photos of the same send)."""
+    if not album:
+        return False
+    return Message.objects.filter(conversation=conv, sender=user, album=album,
+                                  created_at__gte=timezone.now() - timedelta(minutes=30)).exists()
+
+
+def slow_wait(conv, mem, album=""):
+    """Seconds this member must still wait in slow mode (0 = may send now). The rest of an album counts as one send."""
     if conv.kind != Conversation.GROUP or not conv.slow_mode or mem is None or mem.is_admin:
+        return 0
+    if album and album_started(conv, mem.user, album):
         return 0
     last = (Message.objects.filter(conversation=conv, sender_id=mem.user_id)
             .exclude(kind__in=[Message.SYSTEM, Message.CALL]).order_by("-id").values_list("created_at", flat=True).first())

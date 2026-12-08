@@ -280,9 +280,27 @@ html #chRoot .rm-fwdq .ch-in{height:44px;padding-left:42px;font-size:14px;}
 .rm-cap{padding:7px 10px 5px;font-size:14.5px;line-height:20px;color:var(--ch-ink);white-space:pre-wrap;overflow-wrap:anywhere;}
 .rm-msg.is-mine .rm-cap{color:#fff;}
 @media (min-width:900px){ .rm-pc{max-width:340px;} }
+/* several photos sent together: one bubble with a grid (Telegram album) */
+.rm-pc.is-album{width:min(280px,72vw);}
+.rm-alb{display:grid;grid-template-columns:repeat(6,1fr);gap:2px;border-radius:16px;overflow:hidden;}
+.rm-alb .rm-img{max-width:none;border:0;border-radius:0;height:136px;grid-column:span 3;}
+.rm-alb .rm-img.w6{grid-column:span 6;height:176px;}
+.rm-alb .rm-img.w2{grid-column:span 2;height:92px;}
+.rm-alb .rm-img img{width:100%;height:100%;max-height:none;object-fit:cover;}
+.rm-alb .rm-img.is-sel{outline:3px solid var(--ch-gold);outline-offset:-3px;}
+@media (min-width:900px){ .rm-pc.is-album{width:340px;} .rm-alb .rm-img{height:166px;} .rm-alb .rm-img.w6{height:210px;} .rm-alb .rm-img.w2{height:112px;} }
 /* send-photo window */
 .rm-ph-img{display:flex;justify-content:center;margin:0 0 12px;border-radius:18px;overflow:hidden;background:var(--ch-soft);}
 .rm-ph-img img{display:block;max-width:100%;max-height:min(46vh,380px);object-fit:contain;}
+.rm-ph-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:0 0 12px;max-height:min(46vh,380px);overflow-y:auto;}
+.rm-ph-grid[hidden]{display:none;}
+.rm-ph-img[hidden]{display:none;}
+.rm-ph-t{position:relative;height:0;padding-bottom:100%;border-radius:14px;overflow:hidden;background:var(--ch-soft);}
+.rm-ph-t img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
+.rm-ph-t span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:6px;font-size:11px;font-weight:700;text-align:center;color:var(--ch-mut2);}
+.rm-ph-t button{position:absolute;top:5px;right:5px;width:26px;height:26px;border:0;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;color:#fff;background:rgba(6,21,54,.62);}
+.rm-ph-add{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:4px;border:2px dashed var(--ch-chip-line);border-radius:14px;background:none;font-size:12px;font-weight:700;color:var(--ch-pri-ink);min-height:80px;}
+.rm-ph-add svg{font-size:18px;}
 html #chRoot .rm-ph-cap{min-height:52px;height:auto;margin-bottom:14px;padding:13px 18px;border-radius:22px;resize:none;line-height:1.4;}
 /* tap a person in the chat */
 .rm-avl{display:block;flex-shrink:0;align-self:flex-end;margin-bottom:18px;border:0;padding:0;background:none;border-radius:50%;}
@@ -416,8 +434,8 @@ html #chRoot .rm-callnote{min-height:64px;height:auto;margin-bottom:14px;padding
 {% endif %}
 <form class="rm-bar" id="rmForm" autocomplete="off" {% if not can_send %}hidden{% endif %}>
   {% if can_media or conv.kind == 'SUPPORT' %}<button type="button" class="rm-att" id="rmPlus" aria-label="Photo, file, sticker and more" aria-haspopup="dialog">{% icon "plus" %}</button>{% endif %}
-  <input type="file" accept="image/*" id="rmFile" hidden>
-  <input type="file" id="rmDoc" hidden>
+  <input type="file" accept="image/*" id="rmFile" multiple hidden>
+  <input type="file" id="rmDoc" multiple hidden>
   <textarea class="rm-in" id="rmIn" rows="1" maxlength="2000" placeholder="{% if data.slow %}Message · slow mode {{ data.slow }} s{% else %}Write a message…{% endif %}" aria-label="Message"></textarea>
   <button type="button" class="rm-emo" id="rmEmoB" aria-label="Emoji" aria-expanded="false" aria-controls="rmEmoji">{% icon "face-smile" %}</button>
   <button class="rm-send" id="rmSend" type="submit" aria-label="Send" hidden>{% icon "send" %}</button>
@@ -476,6 +494,7 @@ html #chRoot .rm-callnote{min-height:64px;height:auto;margin-bottom:14px;padding
     <div class="rm-handle"></div>
     <h3 id="rmPhotoT">Send photo</h3>
     <div class="rm-ph-img"><img id="rmPhotoImg" alt="Photo to send"><span id="rmPhotoNo" hidden>This browser cannot show a preview of this photo.<br>It will still be sent.</span></div>
+    <div class="rm-ph-grid" id="rmPhotoGrid" hidden></div>
     <textarea class="ch-in rm-ph-cap" id="rmPhotoCap" rows="1" maxlength="2000" placeholder="Add a caption…" aria-label="Caption"></textarea>
     <div class="rm-row2"><button type="button" class="ch-btn is-line" data-no>Cancel</button><button type="button" class="ch-btn" data-yes>{% icon "send" %}Send</button></div>
   </div>
@@ -632,11 +651,30 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
   }
   ['fullscreenchange','webkitfullscreenchange'].forEach(function(ev){ document.addEventListener(ev,function(){ if(renderLater&&!fullVideo()){ renderLater=false; render(); } }); });
   list.addEventListener('webkitendfullscreen',function(){ setTimeout(function(){ if(renderLater&&!fullVideo()){ renderLater=false; render(); } },0); },true);
+  /* photos sent together (same album, same person, one after another) are drawn as one bubble */
+  function albumRun(i){
+    var m=msgs[i], run=[m];
+    if(!m.album||m.kind!=='IMAGE'||!m.image||m.expired) return run;
+    for(var j=i+1;j<msgs.length;j++){
+      var x=msgs[j];
+      if(x.album===m.album&&x.kind==='IMAGE'&&x.image&&!x.expired&&(m.mine?x.mine:!x.mine&&x.sid===m.sid)) run.push(x); else break;
+    }
+    return run;
+  }
+  /* rows of 2 or 3 photos (3 photos: one wide on top, two under it) */
+  function albumLayout(n){
+    if(n===3) return ['w6','',''];
+    var rows=n%3===1?[2,2]:(n%3===2?[2]:[]), left=n-rows.reduce(function(a,b){ return a+b; },0), out=[];
+    while(left>0){ rows.push(3); left-=3; }
+    rows.forEach(function(c){ for(var k=0;k<c;k++) out.push(c===3?'w2':''); });
+    return out;
+  }
   function render(){
     if(fullVideo()){ renderLater=true; return; }      /* a new message must not throw you out of a full-screen video */
-    var html='', prevDay='', prevSender=null, lastBot=0;
+    var html='', prevDay='', prevSender=null, lastBot=0, skipTo=-1;
     msgs.forEach(function(m){ if(m.bot&&!m.pending) lastBot=m.id; });
-    msgs.forEach(function(m){
+    msgs.forEach(function(m,i){
+      if(i<=skipTo) return;                        /* already drawn in the album above */
       var d=new Date(m.at), day=CH.day(d);
       if(day!==prevDay){ html+='<div class="rm-day"><span>'+day+'</span></div>'; prevDay=day; prevSender=null; }
       if(unreadFrom&&m.id===unreadFrom&&!m.pending){ html+='<div class="rm-unread" id="rmUnread"><span>Unread messages</span></div>'; prevSender=null; }
@@ -646,9 +684,12 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
         var missed=/Missed|Declined|Cancelled/.test(m.body);
         html+='<div class="rm-call" data-id="'+rid+'"><span class="'+(missed?'is-missed':'')+'">'+(missed?IC.slash:IC.phone)+CH.esc(m.body)+' <time>'+CH.hm(d)+'</time></span></div>'; prevSender=null; return;
       }
+      var run=albumRun(i); if(run.length>1){ skipTo=i+run.length-1; }
+      var tail=run[run.length-1], bad=run.filter(function(x){ return x.failed; })[0];
+      if(bad) rid='p'+bad.id;                      /* "Not sent · tap to retry" retries that photo */
       var who=m.mine?'me':(m.from_staff?'staff':(m.sender&&m.sender.handle)||'?');
       var cont=who===prevSender; prevSender=who;
-      var cls='rm-msg'+(m.mine?' is-mine':'')+(m.from_staff&&!m.mine?' is-staff':'')+(cont?' is-cont':'')+(m.pending?' rm-pending':'')+(sel&&sel===m?' is-sel':'');
+      var cls='rm-msg'+(m.mine?' is-mine':'')+(m.from_staff&&!m.mine?' is-staff':'')+(cont?' is-cont':'')+(tail.pending?' rm-pending':'')+(sel&&run.indexOf(sel)>-1?' is-sel':'');
       html+='<div class="'+cls+'" data-id="'+rid+'">';
       if(!m.mine) html+=cont?'<span class="rm-sp"></span>':personLink(m,m.bot?'<span class="ch-av is-official is-bot" style="--s:30px" aria-hidden="true">'+IC.robot+'</span>':CH.av(m.sender,30),'rm-avl');
       html+='<div class="rm-col rm-swipe">';
@@ -661,6 +702,13 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
       }
       var rich=gone?'':richHtml(m), textual=!gone&&!rich&&!m.image&&m.body;
       if(gone){}
+      else if(run.length>1){   /* several photos sent together: one bubble with a grid, the caption under it */
+        var lay=albumLayout(run.length), cap=run.filter(function(x){ return x.body; })[0];
+        html+='<div class="rm-pc is-album">'+(fwd?'<span class="rm-fwd">'+fwd+'</span>':'')+quoteHtml(m.reply,false)+'<div class="rm-alb">'+
+          run.map(function(x,k){ return '<a class="rm-img '+lay[k]+(sel===x?' is-sel':'')+'" href="'+CH.esc(x.image)+'" data-view data-am="'+(x.pending||x.failed?'p':'')+x.id+'">'+
+            '<img src="'+CH.esc(x.thumb||x.image)+'" alt="Photo '+(k+1)+' of '+run.length+'" loading="lazy"></a>'; }).join('')+'</div>'+
+          (cap?'<div class="rm-cap">'+linkify(cap.body)+'</div>':'')+'</div>';
+      }
       else if(m.image){   /* photo and caption in one bubble */
         html+='<div class="rm-pc">'+(fwd?'<span class="rm-fwd">'+fwd+'</span>':'')+quoteHtml(m.reply,false)+
           '<a class="rm-img" href="'+CH.esc(m.image)+'" data-view><img src="'+CH.esc(m.thumb||m.image)+'" alt="Photo" loading="lazy"></a>'+
@@ -672,9 +720,9 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
       /* the assistant's buttons: only under its latest message */
       if(m.bot&&m.id===lastBot&&m.buttons&&m.buttons.length) html+='<div class="rm-chips" role="group" aria-label="Choose an answer">'+m.buttons.map(function(b){
         return b[0].charAt(0)==='/'?'<a class="rm-chip is-link" href="'+CH.esc(b[0])+'">'+CH.esc(b[1])+'</a>':'<button type="button" class="rm-chip" data-chip="'+CH.esc(b[0])+'">'+CH.esc(b[1])+'</button>'; }).join('')+'</div>';
-      var tick='';
-      if(m.mine){ tick=m.failed?'<span class="is-fail">Not sent · tap to retry</span>':(m.pending?IC.clock:(m.id<=readUpto?'<span class="is-read">'+IC.dbl+'</span>':IC.check)); }
-      html+='<span class="rm-meta">'+(m.edited?'<em>edited</em> · ':'')+CH.hm(d)+' '+tick+'</span></div>';
+      var tick='', busy=run.some(function(x){ return x.pending; });
+      if(m.mine){ tick=bad?'<span class="is-fail">Not sent · tap to retry</span>':(busy?IC.clock:(tail.id<=readUpto?'<span class="is-read">'+IC.dbl+'</span>':IC.check)); }
+      html+='<span class="rm-meta">'+(run.some(function(x){ return x.edited; })?'<em>edited</em> · ':'')+CH.hm(new Date(tail.at))+' '+tick+'</span></div>';
       if(mouse&&!m.pending&&!m.failed) html+='<span class="rm-hv">'+(canReply(m)?'<button type="button" data-hv="reply" aria-label="Reply">'+IC.reply+'</button>':'')+
         '<button type="button" data-hv="more" aria-label="More">'+IC.more+'</button></span>';
       html+='</div>';
@@ -732,14 +780,14 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
   /* jump to a message (quote, pinned bar, search): load the gap first when it is older than what is shown */
   function flash(el){ el.scrollIntoView({behavior:SMOOTH,block:'center'}); el.classList.remove('is-flash'); void el.offsetWidth; el.classList.add('is-flash'); }
   function jump(id){
-    var el=list.querySelector('.rm-msg[data-id="'+id+'"],.rm-sys[data-id="'+id+'"]');
-    if(el){ flash(el); return; }
+    var el=list.querySelector('.rm-msg[data-id="'+id+'"],.rm-sys[data-id="'+id+'"],[data-am="'+id+'"]');
+    if(el){ flash(el.closest('.rm-msg')||el); return; }
     if(+id>lastId){ CH.toast('That message is no longer here.'); return; }
     var h=scroller.scrollHeight;
     CH.get(URLS.msgs+'?before='+firstId+'&from='+id).then(function(j){
       if(!j.ok){ CH.toast(j.error==='far'?'That message is very old. Use “Load earlier messages”.':'Please try again.'); return; }
       add(j.messages,true); render(); more.hidden=!j.more; scroller.scrollTop=scroller.scrollHeight-h;
-      var e2=list.querySelector('.rm-msg[data-id="'+id+'"]'); if(e2) requestAnimationFrame(function(){ flash(e2); }); else CH.toast('That message was deleted.');
+      var e2=list.querySelector('.rm-msg[data-id="'+id+'"],[data-am="'+id+'"]'); if(e2) e2=e2.closest('.rm-msg')||e2; if(e2) requestAnimationFrame(function(){ flash(e2); }); else CH.toast('That message was deleted.');
     }).catch(function(){ CH.toast('No connection. Please try again.'); });
   }
 
@@ -828,7 +876,8 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
       }).catch(function(){ CH.toast('No connection. Please try again.'); });
     });
   }
-  function msgOf(el){ var row=el&&el.closest('.rm-msg'); return row?byId(row.dataset.id):null; }
+  function msgOf(el){ var t=el&&el.closest('[data-am]'); if(t) return byId(t.dataset.am);   /* one photo of an album */
+    var row=el&&el.closest('.rm-msg'); return row?byId(row.dataset.id):null; }
   [act,menu].forEach(function(box){
     box.addEventListener('click',function(e){
       if(Date.now()-actAt<400){ e.preventDefault(); e.stopPropagation(); return; }
@@ -869,9 +918,9 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
     list.addEventListener('touchstart',function(e){
       clearTimeout(timer); if(e.touches.length>1) return;
       var row=e.target.closest('.rm-msg'); if(!row) return;
-      var t=e.touches[0]; sx=t.clientX; sy=t.clientY;
+      var t=e.touches[0]; sx=t.clientX; sy=t.clientY; var tgt=e.target;
       timer=setTimeout(function(){
-        var m=byId(row.dataset.id); if(!m||m.pending||m.failed||!actions(m).length) return;
+        var m=msgOf(tgt); if(!m||m.pending||m.failed||!actions(m).length) return;
         heldAt=Date.now(); if(navigator.vibrate) try{ navigator.vibrate(8); }catch(x){}
         if(window.getSelection) getSelection().removeAllRanges();
         openActions(m);
@@ -1114,26 +1163,70 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
   var phBox=document.getElementById('rmPhoto'), phCap=document.getElementById('rmPhotoCap'), phImg=document.getElementById('rmPhotoImg'), phAt=0, phUrl='';
   phImg.addEventListener('error',function(){ if(!phImg.getAttribute('src')) return;     /* e.g. HEIC in Chrome: the server still opens it */
     phImg.hidden=true; document.getElementById('rmPhotoNo').hidden=false; phImg.parentNode.classList.add('is-noprev'); });
-  function takePhoto(f){
-    if(!CAN_MEDIA){ CH.toast('Only admins can send photos here.'); return; }
-    /* not a picture the chat can show (SVG, camera RAW, very large): send it as a file, like Telegram */
-    if(!isPhoto(f)) { sendDoc(f); return; }
+  /* photos picked / pasted / dropped together go in one window (up to 10, like Telegram) and are sent as one album */
+  var ALBUM_MAX=10, phList=[], phGrid=document.getElementById('rmPhotoGrid');
+  phGrid.addEventListener('error',function(e){ var t=e.target; if(t.tagName!=='IMG') return;      /* no preview (e.g. HEIC in Chrome) */
+    t.insertAdjacentHTML('afterend','<span>No preview</span>'); t.remove(); },true);
+  function phDraw(){
+    var n=phList.length, one=n===1;
+    document.getElementById('rmPhotoT').textContent=one?'Send photo':'Send '+n+' photos';
+    phImg.parentNode.hidden=!one; phGrid.hidden=one;
+    if(one){
+      if(phUrl!==phList[0].url){ phUrl=phList[0].url; phImg.hidden=false; document.getElementById('rmPhotoNo').hidden=true; phImg.parentNode.classList.remove('is-noprev'); phImg.src=phUrl; }
+    } else {
+      phGrid.innerHTML=phList.map(function(p,k){ return '<div class="rm-ph-t"><img src="'+p.url+'" alt="Photo '+(k+1)+'"><button type="button" data-rm="'+k+'" aria-label="Remove photo '+(k+1)+'">{% icon "x" %}</button></div>'; }).join('')+
+        (n<ALBUM_MAX?'<button type="button" class="rm-ph-add" data-add>{% icon "plus" %}Add</button>':'');
+    }
+  }
+  function takeFiles(files){
+    files=Array.prototype.slice.call(files||[]); if(!files.length) return;
+    if(!CAN_MEDIA){ CH.toast('Only admins can send photos and files here.'); return; }
+    /* not a picture the chat can show (SVG, camera RAW, very large): sent as a file, like Telegram */
+    files.filter(function(f){ return !isPhoto(f); }).forEach(sendDoc);
+    var pics=files.filter(isPhoto), room=ALBUM_MAX-phList.length;
+    if(!pics.length) return;
+    if(pics.length>room){ CH.toast('You can send up to '+ALBUM_MAX+' photos at a time.'); pics=pics.slice(0,Math.max(room,0)); if(!pics.length) return; }
     if(ctx&&ctx.kind==='edit') endCtx();
-    CH.shrink(f).then(function(s){
-      photo=s; if(phUrl) URL.revokeObjectURL(phUrl); phUrl=URL.createObjectURL(s); phImg.hidden=false; document.getElementById('rmPhotoNo').hidden=true; phImg.parentNode.classList.remove('is-noprev'); phImg.src=phUrl;
-      phCap.value=input.value; input.value=''; grow(); ready(); emoOpen(false);
-      phBox.classList.add('is-open'); phAt=Date.now(); if(mouse) phCap.focus({preventScroll:true});
+    Promise.all(pics.map(function(f){ return CH.shrink(f); })).then(function(got){
+      var open=phBox.classList.contains('is-open');
+      got.slice(0,ALBUM_MAX-phList.length).forEach(function(f){ phList.push({f:f,url:URL.createObjectURL(f)}); });
+      phDraw();
+      if(!open){ phCap.value=input.value; input.value=''; grow(); ready(); emoOpen(false);
+        phBox.classList.add('is-open'); phAt=Date.now(); if(mouse) phCap.focus({preventScroll:true}); }
     });
   }
+  function takePhoto(f){ takeFiles([f]); }
   function closePhoto(send){
     if(!phBox.classList.contains('is-open')) return;
     phBox.classList.remove('is-open');
-    input.value=phCap.value; phCap.value='';
-    if(send){ ready(); form.requestSubmit(); }
+    var cap=phCap.value, list=phList; phCap.value=''; phList=[];
+    setTimeout(function(){ list.forEach(function(p){ URL.revokeObjectURL(p.url); });
+      if(!phBox.classList.contains('is-open')){ phUrl=''; phImg.removeAttribute('src'); phGrid.innerHTML=''; } },400);   /* after the window slid away */
+    if(send&&list.length>1){ sendAlbum(list.map(function(p){ return p.f; }),cap); return; }
+    input.value=cap;
+    if(send&&list.length){ photo=list[0].f; ready(); form.requestSubmit(); }
     else { photo=null; grow(); ready(); }
+  }
+  /* one album: the caption and the reply go with the first photo; photos are sent one after another so they stay in order */
+  function sendAlbum(files,cap){
+    var album=Date.now().toString(36)+Math.random().toString(36).slice(2,8), rp=replyOf(), t0=performance.now();
+    cap=cap.replace(/\r\n/g,'\n').trim();
+    var arr=files.map(function(f,k){
+      var fd=new FormData(); fd.append('body',k?'':cap); fd.append('image',f,f.name||'photo.jpg'); fd.append('album',album);
+      if(!k&&rp) fd.append('reply_to',rp.id);
+      return {id:++tmp,pending:true,mine:true,kind:'IMAGE',album:album,body:k?'':cap,at:new Date().toISOString(),fd:fd,reply:k?null:rp,
+              image:URL.createObjectURL(f),t0:t0};
+    });
+    arr.forEach(function(m){ msgs.push(m); }); animate['p'+arr[0].id]=1; unreadFrom=0; render(); toBottom();
+    input.value=''; grow(); photo=null; if(ctx) endCtx(); ready(); typedAt=0; keep();
+    arr.reduce(function(p,m){ return p.then(function(){ return deliver(m); }); },Promise.resolve());
   }
   phBox.addEventListener('click',function(e){
     if(Date.now()-phAt<400){ e.preventDefault(); e.stopPropagation(); return; }
+    var r=e.target.closest('[data-rm]');
+    if(r){ e.stopPropagation(); var k=+r.dataset.rm, gone=phList.splice(k,1)[0]; if(gone) URL.revokeObjectURL(gone.url);
+      if(!phList.length) closePhoto(false); else phDraw(); return; }
+    if(e.target.closest('[data-add]')){ e.stopPropagation(); fileIn.click(); return; }
     if(e.target===phBox||e.target.closest('[data-no]')) closePhoto(false);
     else if(e.target.closest('[data-yes]')) closePhoto(true);
   },true);
@@ -1141,15 +1234,17 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
     if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!('ontouchstart' in window)){ e.preventDefault(); closePhoto(true); }
     if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); closePhoto(false); }
   });
-  fileIn.addEventListener('change',function(){ var f=fileIn.files[0]; fileIn.value=''; if(f) takePhoto(f); });
-  /* paste a screenshot / photo (Ctrl+V) */
-  input.addEventListener('paste',function(e){
-    var fs=e.clipboardData&&e.clipboardData.files||[], f=fs[0];
-    if(f){ e.preventDefault(); if(isPhoto(f)) takePhoto(f); else sendDoc(f); }
-  });
+  fileIn.addEventListener('change',function(){ var fs=Array.prototype.slice.call(fileIn.files||[]); fileIn.value=''; takeFiles(fs); });
+  /* paste screenshots / photos (Ctrl+V): several at once, or one after another while the window is open */
+  function pasted(e){
+    var fs=e.clipboardData&&e.clipboardData.files;
+    if(fs&&fs.length){ e.preventDefault(); takeFiles(fs); }
+  }
+  input.addEventListener('paste',pasted);
+  phCap.addEventListener('paste',pasted);
   var tmp=0;
   function deliver(m){
-    CH.post(URLS.send,m.fd).then(function(j){
+    return CH.post(URLS.send,m.fd).then(function(j){
       msgs=msgs.filter(function(x){ return x!==m; });
       if(j.ok){ add([j.message]);   /* continue the rise-in where the "sending" bubble left it (no jump) */
         var t=performance.now()-(m.t0||0); if(t<400) animate[j.message.id]=-t; else delete animate[j.message.id]; }
@@ -1247,9 +1342,7 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
     app.addEventListener('dragover',function(e){ if(drop.classList.contains('is-on')) e.preventDefault(); });
     app.addEventListener('drop',function(e){
       dragN=0; drop.classList.remove('is-on'); if(!e.dataTransfer||!e.dataTransfer.files.length) return; e.preventDefault();
-      var f=e.dataTransfer.files[0];
-      if(isPhoto(f)) takePhoto(f); else sendDoc(f);
-      if(e.dataTransfer.files.length>1) CH.toast('One file at a time.');
+      takeFiles(e.dataTransfer.files);
     });
   }
 
@@ -1285,7 +1378,7 @@ if (window.OFLPush) OFLPush.clear('chat-{{ conv.pk }}');
     if(!find.hidden){ closeFind(); return; }
     if(ctx) endCtx();
   });
-  document.getElementById('rmDoc').addEventListener('change',function(){ var f=this.files[0]; this.value=''; if(f) sendDoc(f); });
+  document.getElementById('rmDoc').addEventListener('change',function(){ var fs=Array.prototype.slice.call(this.files||[]); this.value=''; fs.forEach(sendDoc); });
   function shareLocation(){
     if(!navigator.geolocation){ CH.toast('Location is not available on this device.'); return; }
     CH.toast('Getting your location…');

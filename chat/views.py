@@ -340,7 +340,12 @@ def api_send(request, conv_id):
     limit = daily_limit_error(request.user, Message.IMAGE if img else kind)
     if limit:
         return JsonResponse({"ok": False, "error": limit}, status=429)
-    wait = S.slow_wait(conv, mem)
+    album = request.POST.get("album") or ""
+    album = album if (img and S.ALBUM_RE.match(album)) else ""
+    more_of_album = S.album_started(conv, request.user, album)
+    if more_of_album and conv.messages.filter(sender=request.user, album=album).count() >= S.ALBUM_MAX:
+        album, more_of_album = "", False             # an 11th photo is sent on its own
+    wait = S.slow_wait(conv, mem, album)
     if wait:
         return JsonResponse({"ok": False, "error": f"Slow mode is on. You can send again in {wait} s.", "wait": wait}, status=429)
     reply = _int(request.POST.get("reply_to"))
@@ -385,7 +390,8 @@ def api_send(request, conv_id):
             note_problem(f"A photo could not be read: {type(e).__name__}: {str(e)[:300]} (type {img.content_type}, {img.size} bytes)")
             return JsonResponse({"ok": False, "error": "Could not send that photo. Please try again in a minute."}, status=400)
         try:
-            m = S.post(conv, request.user, Message.IMAGE, body[:S.MAX_BODY], image=photo, thumb=thumb, image_size=size)
+            m = S.post(conv, request.user, Message.IMAGE, body[:S.MAX_BODY], image=photo, thumb=thumb, image_size=size,
+                       album=album)
         except Exception as e:
             note_problem(f"A photo could not be saved: {type(e).__name__}: {str(e)[:300]}")
             return JsonResponse({"ok": False, "error": "Could not send that photo. Please try again in a minute."}, status=400)
@@ -395,8 +401,8 @@ def api_send(request, conv_id):
         if len(body) > S.MAX_BODY:
             return JsonResponse({"ok": False, "error": f"Messages can be up to {S.MAX_BODY} characters."}, status=400)
         m = S.post(conv, request.user, Message.TEXT, body)
-    if conv.kind == Conversation.SUPPORT:
-        SUP.client_text(conv, request.user, m)        # the assistant answers while no person is on the chat
+    if conv.kind == Conversation.SUPPORT and not (more_of_album and not body):
+        SUP.client_text(conv, request.user, m)        # the assistant answers while no person is on the chat (once per album)
     return JsonResponse({"ok": True, "message": S.serialize(_with_reply(m, reply), request.user)})
 
 
