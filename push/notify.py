@@ -82,7 +82,7 @@ def _what(m):
     from chat.models import Message
     k = m.kind
     if k == Message.IMAGE:
-        return "📷 " + (_short(S.plain(m.body), 120) or "Photo")
+        return "📷 " + (_short(S.plain(m.body), 120) or ("Photos" if m.album else "Photo"))
     if k == Message.AUDIO:
         return "🎤 Voice message"
     if k == Message.FILE:
@@ -106,6 +106,8 @@ def message_alert(msg_id):
         return                         # the call itself was answered / declined in the page
     if m.kind == Message.SYSTEM and conv.kind != Conversation.SUPPORT:
         return                         # "X joined the group" and the like
+    if m.album and Message.objects.filter(conversation=conv, album=m.album, sender_id=m.sender_id, id__lt=m.pk).exists():
+        return                         # several photos sent together: one alert (the first photo)
     mems = Membership.objects.filter(conversation=conv, muted=False).exclude(user_id=m.sender_id)
     if not missed:
         recent = timezone.now() - timedelta(seconds=VIEWING_SECONDS)

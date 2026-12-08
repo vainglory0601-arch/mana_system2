@@ -176,6 +176,7 @@ class Message(models.Model):
     is_bot = models.BooleanField(default=False)
     buttons = models.JSONField(default=list, blank=True)        # assistant quick replies: [[key, label], ...]
     agent_name = models.CharField(max_length=40, blank=True, default="")
+    album = models.CharField(max_length=24, blank=True, default="")    # photos sent together show as one grid
 
     class Meta:
         indexes = [models.Index(fields=["conversation", "id"])]
