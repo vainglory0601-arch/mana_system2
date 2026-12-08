@@ -19,11 +19,17 @@ html #chRoot .sd-search input{width:100%;height:42px;padding:0 14px 0 38px;borde
   color:var(--ch-ink)!important;background:var(--ch-field)!important;box-shadow:none!important;transition:border-color .15s,background-color .15s;}
 html #chRoot .sd-search input:focus{border-color:var(--ch-pri-ink)!important;background:var(--ch-card)!important;}
 html #chRoot .sd-search input::placeholder{color:var(--ch-mut)!important;}
-.sd-tabs{display:flex;gap:2px;padding:0 10px;border-bottom:1px solid var(--ch-line);}
-.sd-tabs button{position:relative;flex:1;height:40px;border:0;background:none;font-size:13px;font-weight:700;color:var(--ch-mut2);border-radius:10px 10px 0 0;}
+.sd-tabs-w{display:flex;align-items:stretch;border-bottom:1px solid var(--ch-line);}
+.sd-tabs{flex:1;min-width:0;display:flex;gap:2px;padding:0 4px 0 10px;overflow-x:auto;scrollbar-width:none;}
+.sd-tabs::-webkit-scrollbar{display:none;}
+.sd-tabs button{position:relative;flex:1 0 auto;min-width:56px;height:40px;padding:0 12px;border:0;background:none;font-size:13px;font-weight:700;color:var(--ch-mut2);border-radius:10px 10px 0 0;white-space:nowrap;}
+.sd-tabs button i{font-style:normal;margin-right:5px;}
+.sd-tabs-add{flex:none;width:40px;display:flex;align-items:center;justify-content:center;font-size:15px;color:var(--ch-mut2);}
+.sd-tabs-add:hover{color:var(--ch-pri-ink);background:var(--ch-hover);}
 .sd-tabs button:hover{background:var(--ch-hover);}
 .sd-tabs button[aria-selected=true]{color:var(--ch-pri-ink);}
 .sd-tabs button[aria-selected=true]::after{content:'';position:absolute;left:22%;right:22%;bottom:0;height:3px;border-radius:3px 3px 0 0;background:linear-gradient(90deg,#E9B52A,#FCE27A);}
+.sd-tabs b[hidden]{display:none;}
 .sd-tabs b{display:inline-block;min-width:18px;margin-left:4px;padding:0 5px;border-radius:999px;font-size:10.5px;line-height:17px;color:#0A2470;background:var(--ch-gold);}
 .sd-list{flex:1;min-height:0;overflow-y:auto;padding:6px 8px 80px;scrollbar-width:thin;overscroll-behavior:contain;}
 .sd-list .ch-row{padding:9px 10px;border-radius:14px;}
@@ -74,10 +80,14 @@ html #chRoot .sd-search input::placeholder{color:var(--ch-mut)!important;}
     <button type="button" class="sd-ib" id="sdMenuB" aria-label="Menu" aria-haspopup="menu" aria-expanded="false" aria-controls="sdMenu">{% icon "bars" %}</button>
     <label class="sd-search">{% icon "search" %}<input type="search" id="sdQ" placeholder="Search chats" aria-label="Search chats" autocomplete="off"></label>
   </div>
-  <div class="sd-tabs" role="tablist" id="sdTabs">
-    <button type="button" role="tab" aria-selected="true" data-tab="all">All</button>
-    <button type="button" role="tab" aria-selected="false" data-tab="unread">Unread<b id="sdUn" hidden></b></button>
-    <button type="button" role="tab" aria-selected="false" data-tab="groups">Groups</button>
+  <div class="sd-tabs-w">
+    <div class="sd-tabs" role="tablist" id="sdTabs" aria-label="Chat folders">
+      <button type="button" role="tab" aria-selected="true" data-tab="all">All</button>
+      {% for f in folders %}<button type="button" role="tab" aria-selected="false" data-tab="f{{ f.id }}" data-folder-tab data-name="{{ f.name }}">{% if f.icon %}<i aria-hidden="true">{{ f.icon }}</i>{% endif %}{{ f.name }}<b hidden></b></button>{% endfor %}
+      <button type="button" role="tab" aria-selected="false" data-tab="unread">Unread<b id="sdUn" hidden></b></button>
+      <button type="button" role="tab" aria-selected="false" data-tab="groups">Groups</button>
+    </div>
+    <a class="sd-tabs-add" href="{% url 'chat_folders' %}" title="Chat folders" aria-label="Chat folders: create or edit">{% icon "folder-plus" %}</a>
   </div>
   <nav class="sd-list" id="sdList" data-active="{{ active|default:'' }}"{% if rows is not None %} data-loaded="1"{% endif %}>{% if rows is not None %}{% include "chat/_rows.html" with rows=rows side=1 active=active %}{% endif %}</nav>
   <p class="sd-empty" id="sdEmpty" hidden></p>
@@ -92,6 +102,7 @@ html #chRoot .sd-search input::placeholder{color:var(--ch-mut)!important;}
     <a class="sd-it" href="{% url 'chat_people' %}" role="menuitem">{% icon "user-group" %}People</a>
     <a class="sd-it" href="{% url 'chat_people' %}?tab=following" role="menuitem">{% icon "user-check" %}Following</a>
     <a class="sd-it" href="{% url 'chat_group_new' %}" role="menuitem">{% icon "users" %}New group</a>
+    <a class="sd-it" href="{% url 'chat_folders' %}" role="menuitem">{% icon "folder" %}Chat folders</a>
     <a class="sd-it" href="{% url 'chat_support' %}" role="menuitem">{% icon "headset" %}Message Support</a>
     <button type="button" class="sd-it sd-night" role="menuitemcheckbox" aria-checked="false" data-ch-theme-toggle>{% icon "moon" %}Night mode<span class="sd-sw" aria-hidden="true"></span></button>
     {% if not me.verified and not me.official %}<a class="sd-it is-gold" href="{% url 'chat_verify' %}" role="menuitem">{% icon "circle-check" %}Get verified</a>{% endif %}
@@ -115,6 +126,7 @@ html #chRoot .sd-search input::placeholder{color:var(--ch-mut)!important;}
   remember(); wide.addEventListener&&wide.addEventListener('change',function(){ remember(); if(wide.matches) refresh(); });
   var st={}; try{ st=JSON.parse(sessionStorage.getItem('ch-side')||'{}'); }catch(e){}
   var tab=st.tab||'all'; q.value=st.q||'';
+  if(!document.querySelector('#sdTabs [data-tab="'+tab+'"]')) tab='all';
   function save(){ try{ sessionStorage.setItem('ch-side',JSON.stringify({tab:tab,q:q.value,top:list.scrollTop})); }catch(e){} }
   function apply(){
     CH.draft.paint(list,active);
@@ -122,12 +134,14 @@ html #chRoot .sd-search input::placeholder{color:var(--ch-mut)!important;}
     list.querySelectorAll('.ch-row').forEach(function(r){
       r.classList.toggle('is-active',r.dataset.id===active);
       if(+r.dataset.unread>0&&!r.querySelector('.is-muted')) unread++;
-      var ok=(!term||r.dataset.name.indexOf(term)>-1)&&(tab==='all'||(tab==='unread'&&+r.dataset.unread>0)||(tab==='groups'&&r.dataset.kind==='GROUP'));
+      var ok=(!term||r.dataset.name.indexOf(term)>-1)&&CH.folder.shows(tab,r);
       r.hidden=!ok; if(ok) shown++;
     });
+    CH.folder.count(document.getElementById('sdTabs'),list.querySelectorAll('.ch-row'));
     un.hidden=!unread; un.textContent=unread;
     empty.hidden=!!shown||!list.dataset.loaded;
-    empty.textContent=term?'No chats match “'+q.value.trim()+'”':(tab==='unread'?'You are all caught up.':(tab==='groups'?'No groups yet. Use the pen button to create one.':'No chats yet.'));
+    var fo=CH.folder.of(tab);
+    empty.textContent=term?'No chats match “'+q.value.trim()+'”':(tab==='unread'?'You are all caught up.':(tab==='groups'?'No groups yet. Use the pen button to create one.':(fo?'No chats in “'+fo.name+'” yet. Right-click a chat and choose Add to folder.':'No chats yet.')));
     document.querySelectorAll('#sdTabs button').forEach(function(b){ b.setAttribute('aria-selected',b.dataset.tab===tab?'true':'false'); });
   }
   apply();
@@ -139,6 +153,11 @@ html #chRoot .sd-search input::placeholder{color:var(--ch-mut)!important;}
     if(e.key==='Escape'&&q.value){ q.value=''; apply(); save(); }
   });
   document.getElementById('sdTabs').addEventListener('click',function(e){ var b=e.target.closest('button'); if(!b) return; tab=b.dataset.tab; apply(); save(); });
+  (function(){ var b=document.querySelector('#sdTabs [data-tab="'+tab+'"]'), t=document.getElementById('sdTabs'); if(b&&b.offsetLeft+b.offsetWidth>t.clientWidth) t.scrollLeft=b.offsetLeft-12; })();
+  document.addEventListener('ch:folders',function(){
+    Array.prototype.forEach.call(document.querySelectorAll('#sdTabs [data-folder-tab]'),function(b){ if(!CH.folder.of(b.dataset.tab)) b.remove(); });
+    if(!document.querySelector('#sdTabs [data-tab="'+tab+'"]')) tab='all'; apply(); save();
+  });
   list.addEventListener('scroll',function(){ clearTimeout(list.__t); list.__t=setTimeout(save,120); },{passive:true});
   addEventListener('pagehide',save);
   var last='', pressed=false;

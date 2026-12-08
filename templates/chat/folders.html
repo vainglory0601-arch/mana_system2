@@ -1,0 +1,85 @@
+{% extends "chat/_base.html" %}
+{% load chat_icons %}
+{% block chat_title %}Chat folders{% endblock %}
+
+{% block chat_css %}
+<style>
+.fo-top{padding-bottom:84px;}
+.fo-hero{display:flex;align-items:center;gap:14px;margin-top:14px;}
+.fo-hero-i{flex:none;width:58px;height:58px;border-radius:20px;display:flex;align-items:center;justify-content:center;font-size:26px;
+  color:#0A2470;background:linear-gradient(to top right,#E9B52A,#FCE27A);}
+.fo-hero .ch-h1{margin:0 0 4px;}
+.fo-card{margin:-58px 16px 0;padding:6px 6px;}
+.fo-card + .fo-sec{margin-top:22px;}
+.fo-sec{margin:22px 20px 10px;}
+.fo-row{display:flex;align-items:center;gap:10px;padding:10px 8px 10px 10px;border-radius:18px;}
+.fo-row + .fo-row{border-top:1px solid var(--ch-line);border-radius:0 0 18px 18px;}
+.fo-ic{flex:none;width:44px;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:21px;background:var(--ch-soft);}
+.fo-m{flex:1;min-width:0;text-decoration:none!important;color:var(--ch-ink)!important;}
+.fo-m b{display:block;font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.fo-m small{display:block;margin-top:2px;font-size:12.5px;color:var(--ch-mut2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.fo-act{display:flex;align-items:center;gap:2px;}
+.fo-act form{margin:0;}
+.fo-act button,.fo-act a{width:36px;height:36px;border:0;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;
+  color:var(--ch-mut2);background:none;}
+.fo-act button:hover,.fo-act a:hover{background:var(--ch-hover);color:var(--ch-pri-ink);}
+.fo-act button:disabled{opacity:.3;pointer-events:none;}
+.fo-empty{padding:22px 16px;text-align:center;font-size:14px;line-height:21px;color:var(--ch-mut2);}
+.fo-new{margin:14px 16px 0;}
+.fo-sug{margin:0 16px;padding:6px;}
+.fo-sug .ch-btn{height:38px;padding:0 16px;font-size:13px;}
+.fo-tip{margin:16px 22px 30px;font-size:13px;line-height:20px;color:var(--ch-mut2);}
+.fo-tip b{color:var(--ch-ink2);}
+</style>
+{% endblock %}
+
+{% block chat_body %}
+<header class="ch-top fo-top">
+  <div class="ch-bar">
+    <a class="ch-ib" href="{% url 'chat_inbox' %}" data-back aria-label="Back">{% icon "back" %}</a>
+    <span class="ch-bar-t">Chat folders</span>
+    <span class="ch-ib is-ghost"></span>
+  </div>
+  <div class="fo-hero">
+    <span class="fo-hero-i">{% icon "folder-open" %}</span>
+    <div><h1 class="ch-h1">Chat folders</h1><p class="ch-sub">Sort your chats into folders, like Work or Family, and switch between them with the tabs on top of your chat list.</p></div>
+  </div>
+</header>
+
+<div class="ch-card fo-card" data-rise>
+  {% for f in folders %}
+  <div class="fo-row">
+    <span class="fo-ic" aria-hidden="true">{{ f.icon|default:"📁" }}</span>
+    <a class="fo-m" href="{% url 'chat_folder_edit' f.id %}"><b>{{ f.name }}</b><small>{{ f.summary }}</small></a>
+    <div class="fo-act">
+      <form method="post">{% csrf_token %}<input type="hidden" name="folder" value="{{ f.id }}"><button type="submit" name="action" value="up" aria-label="Move {{ f.name }} up"{% if forloop.first %} disabled{% endif %}>{% icon "arrow-up" %}</button></form>
+      <form method="post">{% csrf_token %}<input type="hidden" name="folder" value="{{ f.id }}"><button type="submit" name="action" value="down" aria-label="Move {{ f.name }} down"{% if forloop.last %} disabled{% endif %}>{% icon "arrow-down" %}</button></form>
+      <a href="{% url 'chat_folder_edit' f.id %}" aria-label="Edit {{ f.name }}">{% icon "pen-line" %}</a>
+    </div>
+  </div>
+  {% empty %}
+  <p class="fo-empty">You have no folders yet.<br>Create one and pick the chats that go in it.</p>
+  {% endfor %}
+</div>
+
+<div class="fo-new">
+  {% if folders|length < max %}
+  <a class="ch-btn is-gold is-full" href="{% url 'chat_folder_new' %}">{% icon "folder-plus" %}Create new folder</a>
+  {% else %}
+  <p class="fo-tip">You have {{ max }} folders, the most you can have. Delete one to make a new one.</p>
+  {% endif %}
+</div>
+
+{% if suggest %}
+<p class="ch-sec fo-sec"><span>Suggested</span></p>
+<div class="ch-card fo-sug" data-rise>
+  <div class="fo-row">
+    <span class="fo-ic" aria-hidden="true">👤</span>
+    <div class="fo-m"><b>Personal</b><small>Only your private chats</small></div>
+    <form method="post">{% csrf_token %}<button class="ch-btn" type="submit" name="action" value="suggest">Add</button></form>
+  </div>
+</div>
+{% endif %}
+
+<p class="fo-tip"><b>Tip:</b> on your chat list, hold a chat (or right-click it on a computer) and choose <b>Add to folder</b>. Hold a folder tab to edit or delete it. Your folders are only visible to you.</p>
+{% endblock %}

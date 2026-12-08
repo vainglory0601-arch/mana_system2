@@ -335,3 +335,27 @@ class Housekeeping(models.Model):
     class Meta:
         # the Boss ticks this per staff account in /admin → Staff accounts (the Boss always has it)
         permissions = [("manage_storage", "Can use the Storage page (chat storage settings)")]
+
+
+class ChatFolder(models.Model):
+    """A chat folder, like Telegram (owner, Dec 2026): a tab on the chat list that shows the chats the client put in it and / or
+    every chat of some kinds (private chats, groups, Support), optionally without muted or read chats. Each client has their own."""
+    MAX_PER_USER = 10
+    MAX_CHATS = 100
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="chat_folders")
+    name = models.CharField(max_length=20)
+    icon = models.CharField(max_length=16, blank=True, default="")          # an emoji
+    position = models.PositiveIntegerField(default=0)
+    with_private = models.BooleanField(default=False)
+    with_groups = models.BooleanField(default=False)
+    with_support = models.BooleanField(default=False)
+    skip_muted = models.BooleanField(default=False)
+    skip_read = models.BooleanField(default=False)
+    chats = models.ManyToManyField(Conversation, blank=True, related_name="in_folders")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["position", "id"]
+
+    def __str__(self):
+        return f"{self.name} ({self.user_id})"

@@ -1082,3 +1082,95 @@ def api_verify(request):
     prof.verify_status, prof.verify_note, prof.verify_updated_at = ChatProfile.PENDING, "", timezone.now()
     prof.save(update_fields=["verify_status", "verify_note", "verify_updated_at"])
     return JsonResponse({"ok": True})
+
+
+# ── chat folders (Telegram) ───────────────────────────────────────────────
+@client_page
+def folders(request):
+    """Chat folders: list, reorder (↑ ↓), suggestions."""
+    from .models import ChatFolder
+    if request.method == "POST":
+        f = ChatFolder.objects.filter(user=request.user, pk=_int(request.POST.get("folder"))).first()
+        act = request.POST.get("action")
+        if act == "suggest" and ChatFolder.objects.filter(user=request.user).count() < ChatFolder.MAX_PER_USER:
+            ChatFolder.objects.create(user=request.user, name="Personal", icon="👤", with_private=True,
+                                      position=ChatFolder.objects.filter(user=request.user).count())
+        elif f and act in ("up", "down"):
+            S.folder_move(request.user, f, -1 if act == "up" else 1)
+        elif f and act == "delete":
+            f.delete()
+        return redirect("chat_folders")
+    rows = S.folders_of(request.user)
+    for r in rows:
+        r["summary"] = S.folder_summary(r)
+    has_personal = any(r["priv"] and not r["grp"] and not r["sup"] for r in rows)
+    return render(request, "chat/folders.html", {"folders": rows, "max": ChatFolder.MAX_PER_USER,
+                                                 "suggest": not has_personal and len(rows) < ChatFolder.MAX_PER_USER})
+
+
+@client_page
+def folder_edit(request, folder_id=None):
+    """New folder / edit folder: icon, name, chat kinds, chosen chats, hide muted / read."""
+    from .models import ChatFolder
+    f = get_object_or_404(ChatFolder, pk=folder_id, user=request.user) if folder_id else None
+    if f is None and ChatFolder.objects.filter(user=request.user).count() >= ChatFolder.MAX_PER_USER:
+        return redirect("chat_folders")
+    rows = S.inbox(request.user)
+    mine = {r["id"] for r in rows}
+    error = ""
+    if request.method == "POST":
+        name = " ".join((request.POST.get("name") or "").split())[:20]
+        icon = request.POST.get("icon") or "📁"
+        if icon not in S.FOLDER_ICONS:
+            icon = "📁"
+        kinds = {k: request.POST.get(k) == "1" for k in ("with_private", "with_groups", "with_support", "skip_muted", "skip_read")}
+        picked = [i for i in (_int(x) for x in request.POST.getlist("chat")) if i in mine][:ChatFolder.MAX_CHATS]
+        if not name:
+            error = "Please give the folder a name."
+        elif not (picked or kinds["with_private"] or kinds["with_groups"] or kinds["with_support"]):
+            error = "Add at least one chat or one kind of chat."
+        else:
+            if f is None:
+                f = ChatFolder(user=request.user, position=ChatFolder.objects.filter(user=request.user).count())
+            f.name, f.icon = name, icon
+            for k, v in kinds.items():
+                setattr(f, k, v)
+            f.save()
+            f.chats.set(Conversation.objects.filter(pk__in=picked))
+            nxt = request.POST.get("next") or ""
+            return redirect(nxt if nxt.startswith("/chat/") and not nxt.startswith("//") else reverse("chat_folders"))
+        chosen = set(picked)
+        values = {"name": name, "icon": icon, **kinds}
+    else:
+        add = _int(request.GET.get("add"))
+        chosen = set(f.chats.values_list("pk", flat=True)) if f else ({add} if add in mine else set())
+        values = {"name": f.name if f else "", "icon": f.icon if f else "📁",
+                  **{k: getattr(f, k) if f else False for k in ("with_private", "with_groups", "with_support", "skip_muted", "skip_read")}}
+    for r in rows:
+        r["on"] = r["id"] in chosen
+    rows.sort(key=lambda r: not r["on"])                     # chosen chats first
+    return render(request, "chat/folder_edit.html", {"f": f, "v": values, "rows": rows, "icons": S.FOLDER_ICONS,
+                                                     "error": error, "next": request.GET.get("next", "")})
+
+
+@require_POST
+@api
+def api_folders(request):
+    """From the chat list: put a chat in a folder / take it out, delete a folder. Answers with all folders."""
+    from .models import ChatFolder
+    f = ChatFolder.objects.filter(user=request.user, pk=_int(request.POST.get("folder"))).first()
+    if f is None:
+        return JsonResponse({"ok": False, "error": "Folder not found."}, status=404)
+    act = request.POST.get("action")
+    if act == "toggle":
+        conv = Conversation.objects.filter(pk=_int(request.POST.get("conv"))).first()
+        if conv is None:
+            return JsonResponse({"ok": False, "error": "Chat not found."}, status=404)
+        on, err = S.folder_toggle(request.user, f, conv)
+        if err:
+            return JsonResponse({"ok": False, "error": err}, status=400)
+        return JsonResponse({"ok": True, "on": on, "folders": S.folders_of(request.user)})
+    if act == "delete":
+        f.delete()
+        return JsonResponse({"ok": True, "folders": S.folders_of(request.user)})
+    return JsonResponse({"ok": False, "error": "Unknown action."}, status=400)

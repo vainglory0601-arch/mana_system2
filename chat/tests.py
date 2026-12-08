@@ -1823,3 +1823,94 @@ class AllFileTypesTests(TestCase):
             self.assertNotIn("ContentEncoding", st._get_write_parameters("chat_files/abc.gz", F()))
             self.assertTrue(S.file_disposition("a.zip", "zip").startswith("attachment"))
         ST._s3 = None
+
+
+class ChatFolderTests(TestCase):
+    """Owner (Dec 2026): "I also need to have a folder too, for adding the chat to the folder similar as telegram"."""
+    def setUp(self):
+        from chat.models import ChatFolder
+        self.F = ChatFolder
+        self.a = client_user("09170000001", "Ana Cruz", "ana")
+        self.b = client_user("09170000002", "Ben Reyes", "ben")
+        self.c = client_user("09170000003", "Cara Lim", "cara")
+        self.d = S.direct_conversation(self.a, self.b)
+        self.g = S.create_group(self.a, "Family", [self.b])
+        self.other = S.direct_conversation(self.b, self.c)          # Ana is not in this one
+        self.client.force_login(self.a)
+
+    def test_create_folder_page_and_save(self):
+        r = self.client.get(reverse("chat_folder_new") + f"?add={self.d.pk}&next=/chat/")
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, f'value="{self.d.pk}" checked')
+        r = self.client.post(reverse("chat_folder_new"), {"name": "  Work   stuff ", "icon": "💼", "chat": [self.d.pk, self.other.pk],
+                                                          "skip_muted": "1", "next": "/chat/"})
+        self.assertRedirects(r, "/chat/", fetch_redirect_response=False)
+        f = self.F.objects.get(user=self.a)
+        self.assertEqual((f.name, f.icon, f.skip_muted, f.with_groups), ("Work stuff", "💼", True, False))
+        self.assertEqual(list(f.chats.values_list("pk", flat=True)), [self.d.pk])     # someone else's chat is ignored
+
+    def test_form_errors_and_bad_values(self):
+        r = self.client.post(reverse("chat_folder_new"), {"name": " ", "chat": [self.d.pk]})
+        self.assertContains(r, "Please give the folder a name.")
+        r = self.client.post(reverse("chat_folder_new"), {"name": "Empty"})
+        self.assertContains(r, "Add at least one chat or one kind of chat.")
+        self.assertFalse(self.F.objects.exists())
+        r = self.client.post(reverse("chat_folder_new"), {"name": "Groups", "icon": "<b>", "with_groups": "1", "next": "//evil.example/"})
+        self.assertRedirects(r, reverse("chat_folders"), fetch_redirect_response=False)
+        self.assertEqual(self.F.objects.get().icon, "📁")
+
+    def test_limits(self):
+        for i in range(self.F.MAX_PER_USER):
+            self.F.objects.create(user=self.a, name=f"F{i}", with_private=True, position=i)
+        self.assertRedirects(self.client.get(reverse("chat_folder_new")), reverse("chat_folders"), fetch_redirect_response=False)
+        self.client.post(reverse("chat_folders"), {"action": "suggest"})
+        self.assertEqual(self.F.objects.filter(user=self.a).count(), self.F.MAX_PER_USER)
+        f = self.F.objects.filter(user=self.a).first()
+        old = self.F.MAX_CHATS
+        try:
+            self.F.MAX_CHATS = 1
+            self.assertEqual(S.folder_toggle(self.a, f, self.d), (True, None))
+            on, err = S.folder_toggle(self.a, f, self.g)
+            self.assertFalse(on)
+            self.assertIn("up to 1 chats", err)
+        finally:
+            self.F.MAX_CHATS = old
+
+    def test_api_toggle_delete_and_owner_only(self):
+        f = self.F.objects.create(user=self.a, name="Work", with_private=False)
+        url = reverse("chat_api_folders")
+        j = self.client.post(url, {"action": "toggle", "folder": f.pk, "conv": self.g.pk}).json()
+        self.assertTrue(j["ok"] and j["on"])
+        self.assertEqual(j["folders"][0]["chats"], [self.g.pk])
+        j = self.client.post(url, {"action": "toggle", "folder": f.pk, "conv": self.g.pk}).json()
+        self.assertFalse(j["on"])
+        r = self.client.post(url, {"action": "toggle", "folder": f.pk, "conv": self.other.pk})
+        self.assertEqual(r.status_code, 400)                                  # not a member
+        theirs = self.F.objects.create(user=self.b, name="Ben's", with_private=True)
+        self.assertEqual(self.client.post(url, {"action": "delete", "folder": theirs.pk}).status_code, 404)
+        self.assertEqual(self.client.get(reverse("chat_folder_edit", args=[theirs.pk])).status_code, 404)
+        self.assertTrue(self.client.post(url, {"action": "delete", "folder": f.pk}).json()["ok"])
+        self.assertTrue(self.F.objects.filter(pk=theirs.pk).exists())
+        self.assertFalse(self.F.objects.filter(pk=f.pk).exists())
+
+    def test_list_page_reorder_suggest_and_leaving_a_chat(self):
+        self.client.post(reverse("chat_folders"), {"action": "suggest"})
+        w = self.F.objects.create(user=self.a, name="Work", position=1)
+        w.chats.add(self.g)
+        r = self.client.get(reverse("chat_folders"))
+        self.assertContains(r, "Personal")
+        self.assertContains(r, "1 chat")
+        self.assertNotContains(r, "Suggested")
+        self.client.post(reverse("chat_folders"), {"action": "up", "folder": w.pk})
+        self.assertEqual([f.name for f in self.F.objects.filter(user=self.a)], ["Work", "Personal"])
+        Membership.objects.filter(conversation=self.g, user=self.a).delete()      # left the group
+        self.assertEqual(S.folders_of(self.a)[0]["chats"], [])
+
+    def test_tabs_on_chat_list(self):
+        f = self.F.objects.create(user=self.a, name="Work", icon="💼")
+        f.chats.add(self.d)
+        r = self.client.get(reverse("chat_inbox"))
+        self.assertContains(r, f'data-tab="f{f.pk}"')
+        self.assertContains(r, 'id="chFolders"')
+        self.client.force_login(self.b)
+        self.assertNotContains(self.client.get(reverse("chat_inbox")), f'data-tab="f{f.pk}"')

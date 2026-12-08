@@ -273,6 +273,7 @@ html #chRoot .ch-in::placeholder{color:var(--ch-mut)!important;}
 }
 </style>
 {% block chat_css %}{% endblock %}
+{% chat_folders as ch_folders %}{{ ch_folders|json_script:"chFolders" }}
 <script>
 /* shared chat helpers */
 window.CH = (function(){
@@ -459,7 +460,29 @@ window.CH = (function(){
       });
     }
   };
-  return {menu:menu,confirm:confirm2,hold:hold,reveal:reveal,rise:rise,skel:skel,vf:vf,esc:esc,get:function(u){return req(u);},post:post,av:av,hm:hm,day:day,toast:toast,every:every,shrink:shrink,draft:draft};
+  /* chat folders (Telegram): which rows a tab shows. Tabs are "all", "unread", "groups" or "f<id>". */
+  var folders=(function(){ try{ return JSON.parse(document.getElementById('chFolders').textContent)||[]; }catch(e){ return []; } })();
+  function folderOf(tab){ if(!/^f\d+$/.test(tab||'')) return null; var id=+tab.slice(1); for(var i=0;i<folders.length;i++) if(folders[i].id===id) return folders[i]; return null; }
+  function inFolder(f,r){
+    var k=r.dataset.kind, unread=+r.dataset.unread>0, muted=r.dataset.muted==='1';
+    if(!(f.chats.indexOf(+r.dataset.id)>-1||(f.priv&&k==='DIRECT')||(f.grp&&k==='GROUP')||(f.sup&&k==='SUPPORT'))) return false;
+    return !(f.xm&&muted)&&!(f.xr&&!unread);
+  }
+  function showsRow(tab,r){
+    if(tab==='unread') return +r.dataset.unread>0; if(tab==='groups') return r.dataset.kind==='GROUP';
+    var f=folderOf(tab); return f?inFolder(f,r):true;
+  }
+  /* tab badges: chats with unread messages (not muted) in each folder */
+  function countTabs(tabs,rows){
+    Array.prototype.forEach.call(tabs.querySelectorAll('[data-tab^="f"]'),function(b){
+      var f=folderOf(b.dataset.tab), n=0, badge=b.querySelector('b'); if(!f||!badge) return;
+      Array.prototype.forEach.call(rows,function(r){ if(+r.dataset.unread>0&&r.dataset.muted!=='1'&&inFolder(f,r)) n++; });
+      badge.hidden=!n; badge.textContent=n;
+    });
+  }
+  var folder={list:function(){ return folders; },set:function(a){ folders=a||[]; document.dispatchEvent(new Event('ch:folders')); },
+    of:folderOf,has:inFolder,shows:showsRow,count:countTabs};
+  return {folder:folder,menu:menu,confirm:confirm2,hold:hold,reveal:reveal,rise:rise,skel:skel,vf:vf,esc:esc,get:function(u){return req(u);},post:post,av:av,hm:hm,day:day,toast:toast,every:every,shrink:shrink,draft:draft};
 })();
 </script>
 
@@ -471,7 +494,39 @@ window.CH = (function(){
   'use strict';
   var LIST='{% url "chat_api_list" 0 %}';
   var IC={pin:'{% icon "thumbtack" %}',read:'{% icon "envelope-open" %}',unread:'{% icon "envelope" %}',mute:'{% icon "bell-slash" %}',
-    bell:'{% icon "bell" %}',trash:'{% icon "trash" %}',leave:'{% icon "leave" %}'};
+    bell:'{% icon "bell" %}',trash:'{% icon "trash" %}',leave:'{% icon "leave" %}',folder:'{% icon "folder-plus" %}',fopen:'{% icon "folder-open" %}',
+    fout:'{% icon "folder-minus" %}',check:'{% icon "check" %}',plus:'{% icon "plus" %}',pen:'{% icon "pen-line" %}'};
+  var FOLDERS_API='{% url "chat_api_folders" %}', NEW_FOLDER='{% url "chat_folder_new" %}', EDIT_FOLDER='{% url "chat_folder_edit" 0 %}';
+  /* which folder tab is open in the list this row belongs to */
+  function openTab(row){ var t=row.closest('.ch-side')?document.querySelector('#sdTabs [aria-selected=true]'):document.querySelector('#ibTabs [aria-selected=true]'); return t?t.dataset.tab:'all'; }
+  function folderPost(data){ return CH.post(FOLDERS_API,data).then(function(j){ if(!j.ok){ CH.toast(j.error||'Please try again.'); return null; } CH.folder.set(j.folders); return j; })
+    .catch(function(){ CH.toast('No connection. Please try again.'); return null; }); }
+  /* folders that take every chat of this kind (Private chats / Groups / Support) */
+  function byKind(f,kind){ return kind==='DIRECT'?f.priv:(kind==='GROUP'?f.grp:(kind==='SUPPORT'?f.sup:false)); }
+  function addToFolder(id,name,at,kind){
+    var fs=CH.folder.list(), items=fs.map(function(f){ var on=f.chats.indexOf(+id)>-1||byKind(f,kind);
+      return {k:'f'+f.id,icon:on?IC.check:IC.fopen,t:(f.icon?f.icon+' ':'')+f.name+(on?' (added)':'')}; });
+    if(fs.length<10) items.push({k:'new',icon:IC.plus,t:'New folder'});
+    return CH.menu(items,{x:at.x,y:at.y,touch:at.touch,title:'Add “'+name+'” to a folder'}).then(function(k){
+      if(!k) return;
+      if(k==='new'){ location.href=NEW_FOLDER+'?add='+id+'&next='+encodeURIComponent(location.pathname); return; }
+      var f=CH.folder.of(k); if(!f) return;
+      if(byKind(f,kind)&&f.chats.indexOf(+id)<0){
+        CH.toast('“'+f.name+'” already shows every '+(kind==='DIRECT'?'private chat':(kind==='GROUP'?'group':'Support chat'))+'. Edit the folder to change that.'); return; }
+      return folderPost({action:'toggle',folder:f.id,conv:id}).then(function(j){ if(j) CH.toast(j.on?'Added to “'+f.name+'”':'Removed from “'+f.name+'”'); });
+    });
+  }
+  /* hold / right-click a folder tab: edit or delete it */
+  CH.hold('[data-folder-tab]',function(tab,at){
+    var f=CH.folder.of(tab.dataset.tab); if(!f) return;
+    return CH.menu([{k:'edit',icon:IC.pen,t:'Edit folder'},{k:'all',icon:IC.fopen,t:'All chat folders'},{k:'delete',icon:IC.trash,t:'Delete folder',bad:true}],
+      {x:at.x,y:at.y,touch:at.touch,title:(f.icon?f.icon+' ':'')+f.name}).then(function(k){
+      if(k==='edit') location.href=EDIT_FOLDER.replace('/0/','/'+f.id+'/')+'?next='+encodeURIComponent(location.pathname);
+      else if(k==='all') location.href='{% url "chat_folders" %}';
+      else if(k==='delete') return CH.confirm({title:'Delete “'+f.name+'”?',text:'Only the folder is deleted. The chats in it stay in your chat list.',ok:'Delete folder',bad:true})
+        .then(function(yes){ if(yes) return folderPost({action:'delete',folder:f.id}).then(function(j){ if(j) CH.toast('Folder deleted'); }); });
+    });
+  });
   var DONE={pin:'Pinned to the top',unpin:'Unpinned',read:'Marked as read',unread:'Marked as unread',mute:'Muted',unmute:'Unmuted',
     delete:'Chat deleted',leave:'You left the group'};
   CH.hold('[data-menu-row]',function(row,at){
@@ -480,10 +535,15 @@ window.CH = (function(){
     var items=[{k:pinned?'unpin':'pin',icon:IC.pin,t:pinned?'Unpin from top':'Pin to top'},
       {k:unread?'read':'unread',icon:unread?IC.read:IC.unread,t:unread?'Mark as read':'Mark as unread'},
       {k:muted?'unmute':'mute',icon:muted?IC.bell:IC.mute,t:muted?'Unmute':'Mute'}];
+    var tf=CH.folder.of(openTab(row));
+    if(tf&&tf.chats.indexOf(+id)>-1) items.push({k:'fout',icon:IC.fout,t:'Remove from “'+tf.name+'”'});
+    items.push({k:'folder',icon:IC.folder,t:'Add to folder'});
     if(kind==='DIRECT') items.push({k:'delete',icon:IC.trash,t:'Delete chat',bad:true});
     if(kind==='GROUP') items.push({k:'leave',icon:IC.leave,t:'Leave group',bad:true});
     return CH.menu(items,{x:at.x,y:at.y,touch:at.touch,title:name}).then(function(k){
       if(!k) return;
+      if(k==='folder') return addToFolder(id,name,at,kind);
+      if(k==='fout') return folderPost({action:'toggle',folder:tf.id,conv:id}).then(function(j){ if(j) CH.toast('Removed from “'+tf.name+'”'); });
       var ask=k==='delete'?CH.confirm({title:'Delete this chat?',text:'The messages are removed for you only. '+name+' still has them. If '+name+' writes again, the chat comes back.',ok:'Delete chat',bad:true})
         :k==='leave'?CH.confirm({title:'Leave “'+name+'”?',text:'You will stop getting its messages.',ok:'Leave group',bad:true}):Promise.resolve(true);
       return ask.then(function(yes){

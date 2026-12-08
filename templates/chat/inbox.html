@@ -19,10 +19,24 @@
 .ib-search{position:relative;margin:0 4px;}
 .ib-search svg{position:absolute;left:18px;top:50%;transform:translateY(-50%);font-size:14px;color:var(--ch-mut);pointer-events:none;}
 html #chRoot .ib-search .ch-in{height:46px;padding-left:44px;font-size:14px;}
-.ib-tabs{position:relative;display:flex;gap:4px;margin:12px 4px 4px;padding:4px;border-radius:999px;background:var(--ch-line);}
-.ib-tabs button{position:relative;z-index:1;flex:1;height:36px;border:0;border-radius:999px;background:none;font-size:13px;font-weight:700;color:var(--ch-mut2);transition:color .2s;}
+.ib-tabs-w{display:flex;align-items:center;gap:6px;margin:12px 4px 4px;}
+.ib-tabs{position:relative;flex:1;min-width:0;display:flex;gap:4px;padding:4px;border-radius:999px;background:var(--ch-line);
+  overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;}
+.ib-tabs::-webkit-scrollbar{display:none;}
+.ib-tabs button{position:relative;z-index:1;flex:1 0 auto;min-width:64px;height:36px;padding:0 14px;border:0;border-radius:999px;background:none;
+  font-size:13px;font-weight:700;color:var(--ch-mut2);white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:5px;transition:color .2s;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}
+.ib-tabs button::before{content:'';position:absolute;inset:0;z-index:-1;border-radius:inherit;background:var(--ch-grad);opacity:0;transform:scale(.92);
+  transition:opacity .22s,transform .22s var(--ch-ease);}
 .ib-tabs button[aria-selected=true]{color:#fff;}
-.ib-pill{position:absolute;z-index:0;top:4px;bottom:4px;left:4px;width:calc((100% - 16px)/3);border-radius:999px;background:var(--ch-grad);transition:transform .3s var(--ch-ease);}
+.ib-tabs button[aria-selected=true]::before{opacity:1;transform:none;}
+.ib-tabs button i{font-style:normal;font-size:14px;line-height:1;}
+.ib-tabs button b[hidden]{display:none;}
+.ib-tabs button b{min-width:18px;padding:0 5px;border-radius:999px;font-size:10.5px;line-height:17px;color:#0A2470;background:var(--ch-gold);}
+.ib-tabs button.is-held{transform:scale(.96);}
+.ib-tabs-add{flex:none;width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:17px;
+  color:var(--ch-pri-ink);background:var(--ch-line);}
+@media (prefers-reduced-motion:reduce){.ib-tabs button::before{transition:none;}}
 .ib-people{display:flex;gap:14px;overflow-x:auto;scrollbar-width:none;padding:2px 4px 4px;margin:0 -4px;}
 .ib-people::-webkit-scrollbar{display:none;}
 .ib-person{width:58px;flex-shrink:0;text-align:center;font-size:11.5px;font-weight:600;color:var(--ch-ink2);}
@@ -82,11 +96,15 @@ html #chRoot .ib-search .ch-in{height:46px;padding-left:44px;font-size:14px;}
 
 <div class="ch-card ib-card" data-rise>
   <label class="ib-search">{% icon "search" %}<input class="ch-in" type="search" id="ibQ" placeholder="Search chats" aria-label="Search chats" autocomplete="off"></label>
-  <div class="ib-tabs" role="tablist" id="ibTabs">
-    <span class="ib-pill" id="ibPill"></span>
-    <button type="button" role="tab" aria-selected="true" data-tab="all">All</button>
-    <button type="button" role="tab" aria-selected="false" data-tab="unread">Unread</button>
-    <button type="button" role="tab" aria-selected="false" data-tab="groups">Groups</button>
+  {% chat_folders as folders %}
+  <div class="ib-tabs-w">
+    <div class="ib-tabs" role="tablist" id="ibTabs" aria-label="Chat folders">
+      <button type="button" role="tab" aria-selected="true" data-tab="all">All</button>
+      {% for f in folders %}<button type="button" role="tab" aria-selected="false" data-tab="f{{ f.id }}" data-folder-tab data-name="{{ f.name }}">{% if f.icon %}<i aria-hidden="true">{{ f.icon }}</i>{% endif %}{{ f.name }}<b hidden></b></button>{% endfor %}
+      <button type="button" role="tab" aria-selected="false" data-tab="unread">Unread</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="groups">Groups</button>
+    </div>
+    <a class="ib-tabs-add" href="{% url 'chat_folders' %}" aria-label="Chat folders: create or edit">{% icon "folder-plus" %}</a>
   </div>
 </div>
 
@@ -130,27 +148,36 @@ html #chRoot .ib-search .ch-in{height:46px;padding-left:44px;font-size:14px;}
 <script>
 (function(){
   'use strict';
-  var list=document.getElementById('ibList'), q=document.getElementById('ibQ'), tab='all';
-  var empty=document.getElementById('ibEmpty'), pill=document.getElementById('ibPill');
+  var list=document.getElementById('ibList'), q=document.getElementById('ibQ'), tabs=document.getElementById('ibTabs');
+  var empty=document.getElementById('ibEmpty');
+  var tab='all'; try{ tab=sessionStorage.getItem('ch-ib-tab')||'all'; }catch(e){}
+  if(!tabs.querySelector('[data-tab="'+tab+'"]')) tab='all';          /* that folder was deleted */
   function apply(){
     CH.draft.paint(list);
-    var term=q.value.trim().toLowerCase(), shown=0;
+    var term=q.value.trim().toLowerCase(), shown=0, f=CH.folder.of(tab);
     list.querySelectorAll('.ch-row').forEach(function(r){
-      var ok=(!term||r.dataset.name.indexOf(term)>-1)&&(tab==='all'||(tab==='unread'&&+r.dataset.unread>0)||(tab==='groups'&&r.dataset.kind==='GROUP'));
+      var ok=(!term||r.dataset.name.indexOf(term)>-1)&&CH.folder.shows(tab,r);
       r.style.display=ok?'':'none'; if(ok) shown++;
     });
+    CH.folder.count(tabs,list.querySelectorAll('.ch-row'));
     list.style.display=shown?'':'none'; empty.classList.toggle('ib-none',!!shown);
-    document.getElementById('ibEmptyT').textContent=term?'No chats match “'+q.value.trim()+'”':(tab==='unread'?'You are all caught up':(tab==='groups'?'No groups yet':'No chats here'));
-    document.getElementById('ibEmptyS').textContent=tab==='groups'&&!term?'Tap the pen icon to create a group.':'Start a chat from People or create a group.';
+    document.getElementById('ibEmptyT').textContent=term?'No chats match “'+q.value.trim()+'”':(tab==='unread'?'You are all caught up':(tab==='groups'?'No groups yet':(f?'No chats in “'+f.name+'”':'No chats here')));
+    document.getElementById('ibEmptyS').textContent=tab==='groups'&&!term?'Tap the pen icon to create a group.':(f&&!term?'Hold a chat and choose “Add to folder”, or edit the folder.':'Start a chat from People or create a group.');
+  }
+  function pick(b,smooth){
+    tab=b.dataset.tab; try{ sessionStorage.setItem('ch-ib-tab',tab); }catch(e){}
+    Array.prototype.forEach.call(tabs.querySelectorAll('button'),function(x){ x.setAttribute('aria-selected',x===b?'true':'false'); });
+    var l=b.offsetLeft-tabs.clientWidth/2+b.offsetWidth/2;     /* keep the chosen tab in view */
+    if(tabs.scrollTo) tabs.scrollTo({left:l,behavior:smooth?'smooth':'auto'}); else tabs.scrollLeft=l;
+    apply();
   }
   q.addEventListener('input',apply);
   window.addEventListener('pageshow',function(){ CH.draft.paint(list); });   /* back from a chat (page kept in memory) */
-  document.querySelectorAll('#ibTabs button').forEach(function(b,i){
-    b.addEventListener('click',function(){
-      tab=b.dataset.tab; pill.style.transform='translateX(calc('+i+'00% + '+(i*4)+'px))';
-      document.querySelectorAll('#ibTabs button').forEach(function(x){ x.setAttribute('aria-selected',x===b?'true':'false'); });
-      apply();
-    });
+  tabs.addEventListener('click',function(e){ var b=e.target.closest('button[data-tab]'); if(b) pick(b,!matchMedia('(prefers-reduced-motion: reduce)').matches); });
+  pick(tabs.querySelector('[data-tab="'+tab+'"]'),false);
+  document.addEventListener('ch:folders',function(){
+    Array.prototype.forEach.call(tabs.querySelectorAll('[data-folder-tab]'),function(b){ if(!CH.folder.of(b.dataset.tab)) b.remove(); });
+    if(!tabs.querySelector('[data-tab="'+tab+'"]')) pick(tabs.querySelector('[data-tab="all"]'),false); else apply();
   });
   /* live refresh */
   var desk=window.matchMedia('(min-width: 900px)'), pressed=false;

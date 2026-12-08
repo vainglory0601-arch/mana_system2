@@ -253,6 +253,14 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   `html[data-ch-theme=dark]` = Night): **add new chat colours as variables there, never as a literal** (`--ch-card` for white
   cards, `--ch-pri-ink` for navy text / icons on cards, `--ch-grad` for navy buttons and own bubbles, `--ch-glass` for pills on
   the wallpaper). Night wallpaper: `static/chat/wallpaper-dark.svg`. The call screen and staff pages are not themed.
+- Folders (owner, Dec 2026: "folder for adding the chat, similar as telegram"): `ChatFolder` (per client, max 10, max 100 chats
+  each; name ≤ 20, emoji icon from `services.FOLDER_ICONS`, `position`; chosen chats + "Include every" Private chats / Groups /
+  Support + "Leave out" muted / read). Folder tabs sit between All and Unread on the chat list and the desktop side list, with a
+  badge = unread non-muted chats; the open tab is kept in sessionStorage. Hold / right-click a chat → Add to folder (menu of
+  folders, ✓ when it is in one, "New folder" opens the form with that chat ticked) or Remove from the open folder; hold a tab
+  → Edit / All chat folders / Delete (the chats stay). Pages `/chat/folders/` (reorder ↑ ↓, suggested "Personal") and
+  `/chat/folders/new/`, `/chat/folders/<id>/`; API `/chat/api/folders/` (toggle, delete). Client side: `CH.folder` in
+  `_base.html` reads the `chFolders` json (template tag `chat_folders`); only chats the client still belongs to count.
 - Drafts (owner, like Telegram): text typed or pasted in a chat and not sent stays in the box when you leave and come back,
   and the chat list / desktop side list show it as red "Draft: …" (not on the open chat). `CH.draft` in `_base.html`
   (localStorage `ofl_chat_drafts` with `__uid`, saved on every input, pagehide and when the tab hides; while editing a

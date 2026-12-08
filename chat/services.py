@@ -1003,3 +1003,62 @@ def list_action(conv, mem, action):
     else:
         return "Unknown action."
     return ""
+
+
+# ── chat folders (Telegram) ───────────────────────────────────────────────
+FOLDER_ICONS = ["📁", "💼", "👤", "👥", "⭐", "❤️", "💰", "🏦", "🏠", "👨‍👩‍👧", "🤝", "🛒", "📌", "🔔", "💬", "🎓", "✈️", "🎉",
+                "⚽", "🐶", "📊", "🧾", "🌴", "🔥"]
+
+
+def folders_of(user):
+    """The client's folders as data for the page (only chats they still belong to)."""
+    from .models import ChatFolder
+    mine = set(Membership.objects.filter(user=user).values_list("conversation_id", flat=True))
+    out = []
+    for f in ChatFolder.objects.filter(user=user).prefetch_related("chats"):
+        out.append({"id": f.pk, "name": f.name, "icon": f.icon, "chats": [c.pk for c in f.chats.all() if c.pk in mine],
+                    "priv": f.with_private, "grp": f.with_groups, "sup": f.with_support, "xm": f.skip_muted, "xr": f.skip_read})
+    return out
+
+
+def folder_summary(f):
+    """"3 chats · Groups · no muted" for the folder list."""
+    parts = []
+    n = len(f["chats"])
+    if n:
+        parts.append(f"{n} chat{'s' if n != 1 else ''}")
+    parts += [t for k, t in (("priv", "Private chats"), ("grp", "Groups"), ("sup", "Support")) if f[k]]
+    if f["xm"]:
+        parts.append("no muted")
+    if f["xr"]:
+        parts.append("unread only")
+    return " · ".join(parts) or "Empty"
+
+
+def folder_toggle(user, folder, conv, on=None):
+    """Put a chat in a folder or take it out (on=None flips). Returns (in_folder, error)."""
+    from .models import ChatFolder
+    if not Membership.objects.filter(conversation=conv, user=user).exists():
+        return False, "Chat not found."
+    has = folder.chats.filter(pk=conv.pk).exists()
+    want = (not has) if on is None else bool(on)
+    if want and not has:
+        if folder.chats.count() >= ChatFolder.MAX_CHATS:
+            return False, f"A folder can hold up to {ChatFolder.MAX_CHATS} chats."
+        folder.chats.add(conv)
+    elif not want and has:
+        folder.chats.remove(conv)
+    return want, None
+
+
+def folder_move(user, folder, step):
+    from .models import ChatFolder
+    rows = list(ChatFolder.objects.filter(user=user))
+    i = next((k for k, r in enumerate(rows) if r.pk == folder.pk), None)
+    j = (i or 0) + step
+    if i is None or not 0 <= j < len(rows):
+        return
+    rows[i], rows[j] = rows[j], rows[i]
+    for k, r in enumerate(rows):
+        if r.position != k:
+            ChatFolder.objects.filter(pk=r.pk).update(position=k)
