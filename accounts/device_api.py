@@ -78,3 +78,41 @@ def device_action(request):
         return JsonResponse({"ok": True, "message": f"🗑 Staff account {phone} deleted."})
 
     return JsonResponse({"ok": False, "message": "Unknown action."})
+
+
+def _bot_allowed(request) -> bool:
+    secret = getattr(settings, "DEVICE_ACTION_SECRET", "") or ""
+    given = request.POST.get("secret") or request.headers.get("X-Device-Secret", "")
+    return bool(secret) and hmac.compare_digest(str(given), str(secret))
+
+
+@csrf_exempt
+@require_POST
+def loan_check(request):
+    """/loancheck in the owner's bot (Jasmine): every staff account's loan approvals / declines of the day.
+
+    POST secret=<DEVICE_ACTION_SECRET> [&date=YYYY-MM-DD | yesterday]
+    -> {"ok": true, "messages": ["<HTML text for staff 1>", ...]}  (send each as its own message, parse_mode=HTML)
+    """
+    if not _bot_allowed(request):
+        return JsonResponse({"ok": False, "message": "unauthorized"}, status=403)
+    from datetime import date, datetime, timedelta
+    from .decision_alert import all_staff_messages
+    from .watchdog import WATCH_TZ
+    raw = (request.POST.get("date") or "").strip().lower()
+    today = datetime.now(WATCH_TZ).date()
+    day = None
+    if raw == "yesterday":
+        day = today - timedelta(days=1)
+    elif raw:
+        try:
+            day = date.fromisoformat(raw)
+        except ValueError:
+            return JsonResponse({"ok": False, "message": "Date must look like 2026-12-29 or yesterday."}, status=400)
+        if day == today:
+            day = None
+    msgs = all_staff_messages(day)
+    if not msgs:
+        when = "today" if day is None else f"on {day:%d %b %Y}"
+        msgs = [f"📋 No loans were approved or declined by staff {when}."]
+    return JsonResponse({"ok": True, "messages": msgs})
