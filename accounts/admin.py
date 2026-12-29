@@ -249,7 +249,7 @@ class StaffAccountForm(forms.ModelForm):
         help_text="Can see chat storage use and change the keep time, away-account and warning settings.")
     agent_name = forms.CharField(
         required=False, max_length=20, label="Name shown to clients",
-        help_text="First name clients see in the Support chat, e.g. “Emily”. Staff with Support desk access can also change it themselves.")
+        help_text="First name clients see in the Support chat, e.g. “Emily”. Also the name in the owner's Telegram loan-decision alerts (empty = the login phone). Staff with Support desk access can also change it themselves.")
 
     PERMS = {"support_desk": "use_support_desk", "verifications": "review_verifications", "storage": "manage_storage"}
 
