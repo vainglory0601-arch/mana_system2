@@ -320,6 +320,16 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
 - Bottom sheets: build the content first and slide up on the next frame; ignore taps for
   ~400 ms after opening (the second tap of a double tap would hit a list item).
 
+## Loan decision alerts (owner's Telegram, Dec 2026)
+- Every time a **staff account** (staff / control / view / superuser) sets a loan to APPROVED or REJECTED, the bot sends the
+  owner a private message (`send_owner_dm` → `TELEGRAM_OWNER_CHAT_ID`, several ids comma-separated) with that staff member's
+  decisions of the day (owner's time zone `TELEGRAM_ALERT_TZ`): `Staff : Linda` then `CS : <client phone> / <name on the loan
+  application> / Approved|Declined`, one line per client (a changed decision moves to the end), today's totals, max 40 lines.
+  `accounts/decision_alert.py`, called from the watchdog's LoanApplication signal, so every page that changes a loan is
+  covered; built from `StaffActivityLog` LOAN_STATUS rows and sent after commit. Staff name = /admin → Staff accounts →
+  "Name shown to clients" (`AgentProfile.name`), else the login phone. Clients, REVIEW / PENDING and shell changes send nothing.
+  The group topic alerts (`send_alert`) are unchanged (approval stays silent there).
+
 ## Phone notifications (web push, app `push/`; owner, Dec 2026: "clearly we need notification to client")
 - Clients allow notifications once per phone; alerts then arrive while the site is closed. Sent for: chat messages (not to the
   sender, muted chats, or a chat the client has open: `Membership.seen_at`, set by the room poll at most every 3 s, 6 s window),

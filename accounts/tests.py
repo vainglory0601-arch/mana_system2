@@ -66,3 +66,70 @@ class HomePageTests(TestCase):
         self.assertContains(r, "Office photo")
         self.client.get("/admin/accounts/companyinfo/")
         self.assertEqual(CompanyInfo.objects.count(), 1)                    # never a second row
+
+
+class LoanDecisionAlertTests(TestCase):
+    """Owner (Dec 2026): when a staff account approves or declines a loan, the bot sends the owner
+    "Staff : Linda / CS : <phone> / <name> / Approved" lines for that staff member's day."""
+    def setUp(self):
+        from unittest import mock
+        from accounts import telegram_alert
+        User = get_user_model()
+        self.staff = User.objects.create_user(phone="09990000001", password="x", is_staff=True)
+        from chat.models import AgentProfile
+        AgentProfile.objects.create(user=self.staff, name="Linda")
+        self.sent = []
+        p = mock.patch.object(telegram_alert, "send_owner_dm", lambda text, reply_markup=None: self.sent.append(text))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def loan(self, phone, name):
+        from accounts.models import LoanApplication
+        u = get_user_model().objects.create_user(phone=phone, password="x")
+        return LoanApplication.objects.create(user=u, full_name=name, age=30, current_living="Manila", hometown="Cebu",
+                                              guarantor_contact="0917", guarantor_current_living="Manila",
+                                              identity_name="Passport", identity_number="1", status="PENDING", amount=50000)
+
+    def decide(self, loan, status, actor=None):
+        from accounts.current_actor import _current_actor
+        token = _current_actor.set(actor or self.staff)
+        try:
+            with self.captureOnCommitCallbacks(execute=True):
+                loan.status = status
+                loan.save()
+        finally:
+            _current_actor.reset(token)
+
+    def test_staff_day_list_is_sent_to_the_owner(self):
+        a, b = self.loan("09525422451", "John Mery"), self.loan("095245645", "Madam Da")
+        self.decide(a, "APPROVED")
+        self.decide(b, "REJECTED")
+        self.assertEqual(len(self.sent), 2)
+        msg = self.sent[-1]
+        self.assertIn("Staff : Linda", msg)
+        self.assertIn("CS : 09525422451 / John Mery / <b>Approved</b>", msg)
+        self.assertIn("CS : 095245645 / Madam Da / <b>Declined</b>", msg)
+        self.assertLess(msg.index("John Mery"), msg.index("Madam Da"))
+        self.assertIn("1 approved", msg)
+        self.assertIn("1 declined", msg)
+
+    def test_changed_decision_shows_once_and_other_staff_separate(self):
+        a = self.loan("0911", "Ana")
+        self.decide(a, "REJECTED")
+        self.decide(a, "APPROVED")
+        self.assertEqual(self.sent[-1].count("CS : 0911"), 1)
+        self.assertIn("Ana / <b>Approved</b>", self.sent[-1])
+        other = get_user_model().objects.create_user(phone="09990000002", password="x", is_staff=True)
+        self.decide(self.loan("0922", "Ben"), "APPROVED", other)
+        self.assertIn("Staff : 09990000002", self.sent[-1])          # no name set: the login phone
+        self.assertNotIn("Ana", self.sent[-1])
+
+    def test_no_alert_for_clients_review_or_system(self):
+        a = self.loan("0933", "Cy")
+        self.decide(a, "REVIEW")
+        self.decide(a, "APPROVED", a.user)                            # not a staff account
+        from accounts.current_actor import _current_actor
+        with self.captureOnCommitCallbacks(execute=True):             # shell / no web login
+            a.status = "REJECTED"
+            a.save()
+        self.assertEqual(self.sent, [])

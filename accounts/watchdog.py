@@ -319,6 +319,9 @@ def connect_signals():
         user = instance.user
         for field, code, ov, nv in ch:
             _log_row(actor, user, code, ov, nv)
+            if field == "status":
+                from .decision_alert import loan_decided
+                loan_decided(actor, instance, nv)     # owner's own Telegram: staff + client list of the day
         # Client editing their own application is not a staff action — skip alert.
         if actor is not None and actor.pk == user.pk:
             return
