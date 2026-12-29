@@ -329,6 +329,11 @@ financing / lending companies.** Internal names keep the old prefix (`ofl_*` loc
   covered; built from `StaffActivityLog` LOAN_STATUS rows and sent after commit. Staff name = /admin → Staff accounts →
   "Name shown to clients" (`AgentProfile.name`), else the login phone. Clients, REVIEW / PENDING and shell changes send nothing.
   The group topic alerts (`send_alert`) are unchanged (approval stays silent there).
+- `/loancheck` in the owner's bot (Jasmine PC; the bot code is not in this repo): the bot POSTs to `/bot/loancheck/`
+  (`accounts/device_api.loan_check`) with `secret=DEVICE_ACTION_SECRET` (same secret as `/device-action/`) and optional
+  `date=YYYY-MM-DD|yesterday`; the answer `{"ok": true, "messages": [...]}` holds one HTML message per staff account that
+  decided a loan that day (`decision_alert.all_staff_messages`, same format), or one "No loans…" line. The bot should only
+  answer the owner's chat ids and send each message with `parse_mode=HTML`.
 
 ## Phone notifications (web push, app `push/`; owner, Dec 2026: "clearly we need notification to client")
 - Clients allow notifications once per phone; alerts then arrive while the site is closed. Sent for: chat messages (not to the

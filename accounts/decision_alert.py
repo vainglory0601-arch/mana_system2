@@ -45,14 +45,21 @@ def _client_name(user) -> str:
         return ""
 
 
-def build_message(actor) -> str:
-    """This staff member's approvals / declines today (owner's time zone), one line per client, latest decision wins."""
+def _day_rows(day=None, actor=None):
+    """Staff approvals / declines on one day (owner's time zone; default today), oldest first."""
+    from datetime import timedelta
     from .models import StaffActivityLog
     from .watchdog import WATCH_TZ
-    now = datetime.now(WATCH_TZ)
-    start = datetime.combine(now.date(), time.min, tzinfo=WATCH_TZ)
-    rows = (StaffActivityLog.objects.filter(actor=actor, action="LOAN_STATUS", created_at__gte=start,
-                                            new_value__in=list(WORD)).select_related("target").order_by("created_at"))
+    day = day or datetime.now(WATCH_TZ).date()
+    start = datetime.combine(day, time.min, tzinfo=WATCH_TZ)
+    qs = StaffActivityLog.objects.filter(action="LOAN_STATUS", new_value__in=list(WORD), created_at__gte=start,
+                                         created_at__lt=start + timedelta(days=1))
+    if actor is not None:
+        qs = qs.filter(actor=actor)
+    return qs.select_related("target", "actor").order_by("created_at")
+
+
+def _items(rows):
     latest = {}                                    # client -> decision; a changed decision moves to the end
     for r in rows:
         key = r.target_id or r.target_label
@@ -63,10 +70,25 @@ def build_message(actor) -> str:
         u = r.target
         phone = str(u.phone) if u is not None else (r.target_label or "—")
         items.append((phone, _client_name(u) if u is not None else "", r.new_value))
-    return format_message(staff_name(actor), items)
+    return items
 
 
-def format_message(staff, items) -> str:
+def build_message(actor, day=None) -> str:
+    """This staff member's approvals / declines of the day, one line per client, latest decision wins."""
+    return format_message(staff_name(actor), _items(_day_rows(day, actor)), day)
+
+
+def all_staff_messages(day=None):
+    """/loancheck in the owner's bot: one message per staff account that approved or declined a loan that day,
+    in the order they made their first decision. Empty list = nobody decided anything."""
+    by_staff = {}
+    for r in _day_rows(day):
+        if r.actor is not None and is_staff_account(r.actor):
+            by_staff.setdefault(r.actor_id, (r.actor, []))[1].append(r)
+    return [format_message(staff_name(actor), _items(rows), day) for actor, rows in by_staff.values()]
+
+
+def format_message(staff, items, day=None) -> str:
     """items = [(client phone, client name, "APPROVED" | "REJECTED"), ...] oldest first."""
     from .watchdog import _now_str
     lines = [f"CS : {html.escape(phone)}" + (f" / {html.escape(name)}" if name else "") + f" / <b>{WORD[st]}</b>"
@@ -75,9 +97,9 @@ def format_message(staff, items) -> str:
     no = len(items) - ok
     more = len(lines) - MAX_LINES
     if more > 0:
-        lines = [f"… {more} earlier today"] + lines[-MAX_LINES:]
+        lines = [f"… {more} earlier"] + lines[-MAX_LINES:]
     return "\n".join([f"👤 <b>Staff : {html.escape(staff)}</b>", "━━━━━━━━━━━━━━"] + lines + [
-        "━━━━━━━━━━━━━━", f"Today: ✅ {ok} approved · ❌ {no} declined", f"🕒 {_now_str()}"])
+        "━━━━━━━━━━━━━━", (f"{day:%d %b %Y}" if day else "Today") + f": ✅ {ok} approved · ❌ {no} declined", f"🕒 {_now_str()}"])
 
 
 def loan_decided(actor, loan, new_status) -> None:

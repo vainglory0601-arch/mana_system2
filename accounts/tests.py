@@ -133,3 +133,37 @@ class LoanDecisionAlertTests(TestCase):
             a.status = "REJECTED"
             a.save()
         self.assertEqual(self.sent, [])
+
+
+class LoanCheckBotTests(LoanDecisionAlertTests):
+    """/loancheck in the owner's bot: every staff member's decisions of the day, one message each."""
+    def post(self, **data):
+        from django.test import override_settings
+        with override_settings(DEVICE_ACTION_SECRET="s3cret"):
+            return self.client.post(reverse("bot_loan_check"), data)
+
+    def test_secret_is_required(self):
+        self.assertEqual(self.post().status_code, 403)
+        self.assertEqual(self.post(secret="wrong").status_code, 403)
+
+    def test_one_message_per_staff(self):
+        sima = get_user_model().objects.create_user(phone="09990000003", password="x", is_staff=True)
+        from chat.models import AgentProfile
+        AgentProfile.objects.create(user=sima, name="Sima")
+        self.decide(self.loan("09525422451", "John Mery"), "APPROVED")
+        self.decide(self.loan("095245645", "Madam Da"), "REJECTED", sima)
+        self.decide(self.loan("0944", "Dee"), "APPROVED", sima)
+        msgs = self.post(secret="s3cret").json()["messages"]
+        self.assertEqual(len(msgs), 2)
+        self.assertIn("Staff : Linda", msgs[0])
+        self.assertIn("John Mery / <b>Approved</b>", msgs[0])
+        self.assertIn("Staff : Sima", msgs[1])
+        self.assertIn("Madam Da / <b>Declined</b>", msgs[1])
+        self.assertIn("Today: ✅ 1 approved · ❌ 1 declined", msgs[1])
+
+    def test_nothing_today_and_other_days(self):
+        r = self.post(secret="s3cret").json()
+        self.assertIn("No loans were approved or declined", r["messages"][0])
+        self.decide(self.loan("0955", "Eve"), "APPROVED")
+        self.assertIn("No loans", self.post(secret="s3cret", date="yesterday").json()["messages"][0])
+        self.assertEqual(self.post(secret="s3cret", date="29-12").status_code, 400)
