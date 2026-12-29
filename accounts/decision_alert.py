@@ -48,7 +48,7 @@ def _client_name(user) -> str:
 def build_message(actor) -> str:
     """This staff member's approvals / declines today (owner's time zone), one line per client, latest decision wins."""
     from .models import StaffActivityLog
-    from .watchdog import WATCH_TZ, _now_str
+    from .watchdog import WATCH_TZ
     now = datetime.now(WATCH_TZ)
     start = datetime.combine(now.date(), time.min, tzinfo=WATCH_TZ)
     rows = (StaffActivityLog.objects.filter(actor=actor, action="LOAN_STATUS", created_at__gte=start,
@@ -58,19 +58,25 @@ def build_message(actor) -> str:
         key = r.target_id or r.target_label
         latest.pop(key, None)
         latest[key] = r
-    lines = []
+    items = []
     for r in latest.values():
         u = r.target
         phone = str(u.phone) if u is not None else (r.target_label or "—")
-        name = _client_name(u) if u is not None else ""
-        lines.append(f"CS : {html.escape(phone)}" + (f" / {html.escape(name)}" if name else "")
-                     + f" / <b>{WORD[r.new_value]}</b>")
-    ok = sum(1 for r in latest.values() if r.new_value == "APPROVED")
-    no = len(latest) - ok
+        items.append((phone, _client_name(u) if u is not None else "", r.new_value))
+    return format_message(staff_name(actor), items)
+
+
+def format_message(staff, items) -> str:
+    """items = [(client phone, client name, "APPROVED" | "REJECTED"), ...] oldest first."""
+    from .watchdog import _now_str
+    lines = [f"CS : {html.escape(phone)}" + (f" / {html.escape(name)}" if name else "") + f" / <b>{WORD[st]}</b>"
+             for phone, name, st in items]
+    ok = sum(1 for _p, _n, st in items if st == "APPROVED")
+    no = len(items) - ok
     more = len(lines) - MAX_LINES
     if more > 0:
         lines = [f"… {more} earlier today"] + lines[-MAX_LINES:]
-    return "\n".join([f"👤 <b>Staff : {html.escape(staff_name(actor))}</b>", "━━━━━━━━━━━━━━"] + lines + [
+    return "\n".join([f"👤 <b>Staff : {html.escape(staff)}</b>", "━━━━━━━━━━━━━━"] + lines + [
         "━━━━━━━━━━━━━━", f"Today: ✅ {ok} approved · ❌ {no} declined", f"🕒 {_now_str()}"])
 
 
